@@ -1,0 +1,272 @@
+import { supabase } from "./supabaseClient";
+
+/* All Supabase reads/writes live here. Components stay in camelCase;
+   the snake_case <-> camelCase mapping is local to this module. */
+
+export class PermissionError extends Error {}
+
+const PROJECT_FIELDS = {
+  name: "name",
+  phase: "phase",
+  health: "health",
+  trend: "trend",
+  variance: "variance",
+  nextMilestone: "next_milestone",
+  nextDate: "next_date",
+  contractStatus: "contract_status",
+  budgetStage1: "budget_stage1",
+  budgetStage2: "budget_stage2",
+  commitments: "commitments",
+  payments: "payments",
+  startDate: "start_date",
+  pcDate: "pc_date",
+  topRisk: "top_risk",
+};
+
+function toSnakeRow(patch, fieldMap) {
+  const row = {};
+  for (const [camel, val] of Object.entries(patch)) {
+    const col = fieldMap[camel];
+    if (col) row[col] = val;
+  }
+  return row;
+}
+
+function projectFromRow(row) {
+  return {
+    id: row.id,
+    name: row.name ?? "",
+    phase: row.phase ?? "",
+    health: row.health,
+    trend: row.trend,
+    variance: row.variance ?? "",
+    nextMilestone: row.next_milestone ?? "",
+    nextDate: row.next_date ?? "",
+    contractStatus: row.contract_status ?? "",
+    budgetStage1: row.budget_stage1 ?? "",
+    budgetStage2: row.budget_stage2 ?? "",
+    commitments: row.commitments ?? "",
+    payments: row.payments ?? "",
+    startDate: row.start_date ?? "",
+    pcDate: row.pc_date ?? "",
+    topRisk: row.top_risk ?? "",
+    actions: [],
+    milestones: [],
+    decisions: [],
+  };
+}
+
+function actionFromRow(row) {
+  return { id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed };
+}
+
+function registerItemFromRow(row) {
+  return { id: row.id, name: row.name ?? "", date: row.date ?? "", code: row.code };
+}
+
+/** Update calls succeed-but-return-zero-rows when RLS filters the row out (no thrown error).
+    Every write goes through here so a blocked edit surfaces as a clear, catchable error. */
+async function assertWritten(promise, what) {
+  const { data, error } = await promise;
+  if (error) throw new PermissionError(`Couldn't save ${what} — you may not have permission to edit this.`);
+  if (Array.isArray(data) && data.length === 0) {
+    throw new PermissionError(`That change to ${what} was blocked — you don't have permission to edit this.`);
+  }
+  return data;
+}
+
+export async function loadProgramIdsForUser(userId) {
+  const { data, error } = await supabase
+    .from("program_members")
+    .select("program_id, role, programs(name)")
+    .eq("user_id", userId);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ id: r.program_id, name: r.programs?.name ?? "Program", role: r.role }));
+}
+
+export async function loadProgramData(programId) {
+  const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }] =
+    await Promise.all([
+      supabase.from("programs").select("*").eq("id", programId).single(),
+      supabase.from("projects").select("*").eq("program_id", programId).order("sort"),
+      supabase.from("priorities").select("*").eq("program_id", programId).order("position"),
+    ]);
+  if (pErr) throw pErr;
+  if (prErr) throw prErr;
+  if (prioErr) throw prioErr;
+
+  const projectIds = (projectRows ?? []).map((p) => p.id);
+  let actionRows = [];
+  let itemRows = [];
+  if (projectIds.length) {
+    const [{ data: a, error: aErr }, { data: it, error: itErr }] = await Promise.all([
+      supabase.from("actions").select("*").in("project_id", projectIds).order("created_at"),
+      supabase.from("register_items").select("*").in("project_id", projectIds).order("sort"),
+    ]);
+    if (aErr) throw aErr;
+    if (itErr) throw itErr;
+    actionRows = a ?? [];
+    itemRows = it ?? [];
+  }
+
+  const projects = (projectRows ?? []).map(projectFromRow);
+  const byId = new Map(projects.map((p) => [p.id, p]));
+  for (const row of actionRows) byId.get(row.project_id)?.actions.push(actionFromRow(row));
+  for (const row of itemRows) {
+    const list = row.kind === "milestone" ? "milestones" : "decisions";
+    byId.get(row.project_id)?.[list].push(registerItemFromRow(row));
+  }
+
+  const priorities = ["", "", "", "", ""];
+  for (const row of priorityRows ?? []) {
+    if (row.position >= 0 && row.position < 5) priorities[row.position] = row.body ?? "";
+  }
+
+  return {
+    program: {
+      id: program.id,
+      name: program.name ?? "",
+      weekEnding: program.week_ending ?? "",
+      rev: program.rev ?? 1,
+      logos: { consultant: program.logo_consultant_url ?? "", client: program.logo_client_url ?? "" },
+    },
+    sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
+    priorities,
+    projects,
+  };
+}
+
+export async function upsertProgram(id, patch) {
+  const row = {};
+  if ("name" in patch) row.name = patch.name;
+  if ("weekEnding" in patch) row.week_ending = patch.weekEnding || null;
+  if ("rev" in patch) row.rev = patch.rev;
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("programs").update(row).eq("id", id).select("id"), "the program");
+}
+
+export async function upsertSinceLastWeek(id, patch) {
+  const row = {};
+  if ("met" in patch) row.since_met = patch.met;
+  if ("slipped" in patch) row.since_slipped = patch.slipped;
+  if ("risks" in patch) row.since_risks = patch.risks;
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("programs").update(row).eq("id", id).select("id"), "this week's notes");
+}
+
+export async function upsertPriority(programId, position, body) {
+  const { error } = await supabase
+    .from("priorities")
+    .upsert({ program_id: programId, position, body }, { onConflict: "program_id,position" });
+  if (error) throw new PermissionError("Couldn't save that priority — you don't have permission to edit this program.");
+}
+
+export async function upsertProject(id, patch) {
+  const row = toSnakeRow(patch, PROJECT_FIELDS);
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("projects").update(row).eq("id", id).select("id"), "the project");
+}
+
+export async function insertAction(projectId) {
+  const { data, error } = await supabase
+    .from("actions")
+    .insert({ project_id: projectId, body: "", owner: "", due: "", status: "new", closed: false })
+    .select()
+    .single();
+  if (error) throw new PermissionError("Couldn't add an action — you don't have permission to edit this project.");
+  return actionFromRow(data);
+}
+
+export async function updateAction(id, patch) {
+  const row = {};
+  if ("text" in patch) row.body = patch.text;
+  if ("owner" in patch) row.owner = patch.owner;
+  if ("due" in patch) row.due = patch.due;
+  if ("status" in patch) row.status = patch.status;
+  if ("closed" in patch) row.closed = patch.closed;
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("actions").update(row).eq("id", id).select("id"), "that action");
+}
+
+export async function deleteAction(id) {
+  const { error } = await supabase.from("actions").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't remove that action.");
+}
+
+export async function insertRegisterItem(projectId, kind, nextSort) {
+  const { data, error } = await supabase
+    .from("register_items")
+    .insert({ project_id: projectId, kind, name: "", date: "", code: kind === "decision" ? "P" : "IP", sort: nextSort })
+    .select()
+    .single();
+  if (error) throw new PermissionError(`Couldn't add a ${kind} — you don't have permission to edit this project.`);
+  return registerItemFromRow(data);
+}
+
+export async function updateRegisterItem(id, patch) {
+  const row = {};
+  if ("name" in patch) row.name = patch.name;
+  if ("date" in patch) row.date = patch.date;
+  if ("code" in patch) row.code = patch.code;
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("register_items").update(row).eq("id", id).select("id"), "that item");
+}
+
+export async function deleteRegisterItem(id) {
+  const { error } = await supabase.from("register_items").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't remove that item.");
+}
+
+export async function rollProgramWeek(programId) {
+  const { error } = await supabase.rpc("roll_program_week", { p_program: programId });
+  if (error) throw new PermissionError("Couldn't roll the week — only a program lead can do this.");
+}
+
+export async function uploadLogo(programId, which, file) {
+  const ext = file.name.split(".").pop() || "png";
+  const path = `${programId}/${which}-${Date.now()}.${ext}`;
+  const { error: upErr } = await supabase.storage.from("logos").upload(path, file, { upsert: true });
+  if (upErr) throw new PermissionError("Couldn't upload that logo.");
+  const { data } = supabase.storage.from("logos").getPublicUrl(path);
+  const column = which === "consultant" ? "logo_consultant_url" : "logo_client_url";
+  await assertWritten(
+    supabase.from("programs").update({ [column]: data.publicUrl }).eq("id", programId).select("id"),
+    "the logo"
+  );
+  return data.publicUrl;
+}
+
+export async function clearLogo(programId, which) {
+  const column = which === "consultant" ? "logo_consultant_url" : "logo_client_url";
+  await assertWritten(
+    supabase.from("programs").update({ [column]: null }).eq("id", programId).select("id"),
+    "the logo"
+  );
+}
+
+/** Debounced per-row writes: patches to the same key within the window are merged into
+    one call instead of overwriting each other (so two fast edits to different fields on
+    the same row don't drop the earlier one). */
+export function createPatchDebouncer(delay = 400) {
+  const pending = new Map();
+  const timers = new Map();
+  function schedule(key, patch, save) {
+    const merged = { ...(pending.get(key) || {}), ...patch };
+    pending.set(key, merged);
+    clearTimeout(timers.get(key));
+    const t = setTimeout(() => {
+      pending.delete(key);
+      timers.delete(key);
+      save(merged);
+    }, delay);
+    timers.set(key, t);
+  }
+  // Drop any pending write for `key` — call before deleting a row so a stale
+  // debounced update can't fire against a row that no longer exists.
+  schedule.cancel = (key) => {
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    pending.delete(key);
+  };
+  return schedule;
+}

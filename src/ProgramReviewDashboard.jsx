@@ -1,0 +1,552 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
+  Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut,
+} from "lucide-react";
+import * as db from "./db.js";
+
+const ACCENT = "#92D050";
+
+// RAG stays a traffic-light system because the colour *is* the data.
+// Green is the brand #92D050; amber/red remain for at-risk / off-track so the read is instant.
+const RAG = {
+  green: { dot: ACCENT, bg: "#EAF6DA", fg: "#4F7A1F", label: "On track" },
+  amber: { dot: "#F59E0B", bg: "#FEF3E2", fg: "#B45309", label: "At risk" },
+  red:   { dot: "#EF4444", bg: "#FDECEC", fg: "#C81E1E", label: "Off track" },
+};
+const RAG_ORDER = ["green", "amber", "red"];
+const TREND = { up: ArrowUpRight, flat: ArrowRight, down: ArrowDownRight };
+const TREND_ORDER = ["up", "flat", "down"];
+const TREND_COLOR = { up: "#4F7A1F", flat: "#6B7280", down: "#EF4444" };
+
+const CODES = { P: "Pending", C: "Completed", IP: "In progress", A: "In abeyance", R: "In review", V: "Void", PA: "Pending approval" };
+const CODE_KEYS = Object.keys(CODES);
+
+const CSS = `
+.xb-root{font-family:'Segoe UI Light','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;font-weight:300}
+.xb-root input,.xb-root textarea,.xb-root select,.xb-root button{font-family:inherit;font-weight:inherit;color:inherit}
+.xb-head{font-family:'Segoe UI Semibold','Segoe UI',system-ui,sans-serif;font-weight:600}
+.xb-accent{background:${ACCENT};color:#000}
+.xb-accent:hover{background:#83BC46}
+.xb-navactive{background:#F1F8E6 !important;border-color:${ACCENT} !important;color:#3F6B16 !important}
+.xb-root input::placeholder,.xb-root textarea::placeholder{color:#cbd5e1}
+`;
+
+export default function ProgramReviewDashboard({ session, onSignOut }) {
+  const [programs, setPrograms] = useState(null);
+  const [programId, setProgramId] = useState(null);
+  const [state, setState] = useState(null);
+  const [view, setView] = useState("overview");
+  const [notice, setNotice] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const schedule = useRef(db.createPatchDebouncer(400)).current;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const ids = await db.loadProgramIdsForUser(session.user.id);
+        if (cancelled) return;
+        setPrograms(ids);
+        if (ids.length === 0) { setLoadError("no-program"); return; }
+        setProgramId(ids[0].id);
+      } catch (e) {
+        if (!cancelled) setLoadError(e.message || "Couldn't load your programs.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [session.user.id]);
+
+  useEffect(() => {
+    if (!programId) return;
+    let cancelled = false;
+    setState(null);
+    (async () => {
+      try {
+        const data = await db.loadProgramData(programId);
+        if (!cancelled) setState(data);
+      } catch (e) {
+        if (!cancelled) setLoadError(e.message || "Couldn't load this program.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [programId]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 6000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  if (loadError === "no-program") return <NoProgramScreen onSignOut={onSignOut} />;
+  if (loadError) return <div className="p-8 text-sm text-red-500">{loadError}</div>;
+  if (!state) return <div className="p-8 text-gray-400 text-sm">Loading dashboard…</div>;
+
+  const notify = (msg) => setNotice(msg);
+  const reload = async () => {
+    try { setState(await db.loadProgramData(programId)); } catch (e) { notify(e.message); }
+  };
+
+  const setProgram = (patch) => {
+    setState((s) => ({ ...s, program: { ...s.program, ...patch } }));
+    schedule(`program:${programId}`, patch, (merged) => {
+      db.upsertProgram(programId, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const setSLW = (patch) => {
+    setState((s) => ({ ...s, sinceLastWeek: { ...s.sinceLastWeek, ...patch } }));
+    schedule(`slw:${programId}`, patch, (merged) => {
+      db.upsertSinceLastWeek(programId, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const setPriority = (i, v) => {
+    setState((s) => { const pr = [...s.priorities]; pr[i] = v; return { ...s, priorities: pr }; });
+    schedule(`priority:${programId}:${i}`, { body: v }, (merged) => {
+      db.upsertPriority(programId, i, merged.body).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const setProject = (id, patch) => {
+    setState((s) => ({ ...s, projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+    schedule(`project:${id}`, patch, (merged) => {
+      db.upsertProject(id, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+
+  const pickLogo = async (which, file) => {
+    try {
+      const url = await db.uploadLogo(programId, which, file);
+      setState((s) => ({ ...s, program: { ...s.program, logos: { ...s.program.logos, [which]: url } } }));
+    } catch (e) { notify(e.message); }
+  };
+  const clearLogoSlot = async (which) => {
+    try {
+      await db.clearLogo(programId, which);
+      setState((s) => ({ ...s, program: { ...s.program, logos: { ...s.program.logos, [which]: "" } } }));
+    } catch (e) { notify(e.message); }
+  };
+
+  const active = state.projects.find((p) => p.id === view);
+  const openCount = (p) => p.actions.filter((a) => !a.closed).length;
+
+  const rollWeek = async () => {
+    if (!window.confirm("Roll to next week? Open actions carry forward, closed actions drop off, and the revision increments.")) return;
+    try {
+      await db.rollProgramWeek(programId);
+      await reload();
+    } catch (e) { notify(e.message); }
+  };
+
+  return (
+    <div className="xb-root min-h-screen bg-white text-black">
+      <style>{CSS}</style>
+
+      <div className="print:hidden">
+        {/* Top bar */}
+        <header className="sticky top-0 z-10 bg-black text-white">
+          <div className="flex items-center gap-4 px-5 py-3">
+            <div className="flex items-center gap-2.5">
+              <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
+              <input value={state.program.name} onChange={(e) => setProgram({ name: e.target.value })}
+                className="xb-head bg-transparent text-[15px] text-white outline-none focus:bg-gray-800 rounded px-1.5 py-0.5 w-52" />
+              {programs && programs.length > 1 && (
+                <select value={programId} onChange={(e) => { setView("overview"); setProgramId(e.target.value); }}
+                  className="bg-gray-800 text-white text-xs rounded px-1.5 py-1 outline-none">
+                  {programs.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
+                </select>
+              )}
+            </div>
+
+            {/* Logos */}
+            <div className="hidden md:flex items-center gap-2 rounded bg-white px-2 py-1">
+              <LogoSlot src={state.program.logos.consultant} label="XBURO" onPick={(f) => pickLogo("consultant", f)} onClear={() => clearLogoSlot("consultant")} />
+              <span className="h-5 w-px bg-gray-200" />
+              <LogoSlot src={state.program.logos.client} label="WDRC" onPick={(f) => pickLogo("client", f)} onClear={() => clearLogoSlot("client")} />
+            </div>
+
+            <div className="ml-auto flex items-center gap-2 text-xs text-gray-300">
+              <span className="hidden sm:inline">Week ending</span>
+              <input type="date" value={state.program.weekEnding || ""} onChange={(e) => setProgram({ weekEnding: e.target.value })}
+                className="bg-gray-800 rounded px-2 py-1 w-32 outline-none focus:ring-1 text-white" style={{ outlineColor: ACCENT, colorScheme: "dark" }} />
+              <span className="rounded bg-gray-800 px-2 py-1">Rev {state.program.rev}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={rollWeek} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+                <RotateCw size={13} /> Roll to next week
+              </button>
+              <button onClick={() => window.print()} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
+                <Printer size={13} /> Snapshot
+              </button>
+              <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+                <LogOut size={13} /> Sign out
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {notice && (
+          <div className="flex items-center justify-between gap-3 bg-red-50 text-red-700 text-xs px-4 py-2 border-b border-red-100">
+            <span>{notice}</span>
+            <button onClick={() => setNotice("")} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+          </div>
+        )}
+
+        <div className="flex">
+          {/* Left rail */}
+          <nav className="shrink-0 border-r border-gray-200 bg-white" style={{ width: 232 }}>
+            <button onClick={() => setView("overview")}
+              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "overview" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+              <LayoutGrid size={16} /> Program overview
+            </button>
+            <div className="xb-head px-4 pt-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Projects</div>
+            {state.projects.map((p) => (
+              <button key={p.id} onClick={() => setView(p.id)}
+                className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-sm text-left border-l-2 ${view === p.id ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+                <Circle size={9} fill={RAG[p.health].dot} stroke="none" />
+                <span className="truncate flex-1">{p.name || "Untitled"}</span>
+                {openCount(p) > 0 && <span className="rounded-full bg-gray-100 text-gray-500 text-[10px] px-1.5 py-0.5">{openCount(p)}</span>}
+              </button>
+            ))}
+          </nav>
+
+          <main className="flex-1 min-w-0 p-6">
+            {view === "overview"
+              ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} />
+              : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
+          </main>
+        </div>
+      </div>
+
+      <PrintReport state={state} openCount={openCount} />
+    </div>
+  );
+}
+
+function NoProgramScreen({ onSignOut }) {
+  return (
+    <div className="min-h-screen grid place-items-center bg-white text-center p-6">
+      <div>
+        <p className="text-sm text-gray-600">You're not part of any program yet.</p>
+        <p className="text-xs text-gray-400 mt-1">Ask your program lead to add you, then reload this page.</p>
+        <button onClick={onSignOut} className="mt-4 text-xs text-gray-400 underline">Sign out</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- logo upload ---------- */
+function LogoSlot({ src, label, onPick, onClear }) {
+  const ref = useRef();
+  const pick = (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    onPick(f);
+    e.target.value = "";
+  };
+  return (
+    <div className="relative group">
+      <input ref={ref} type="file" accept="image/*" className="hidden" onChange={pick} />
+      <button onClick={() => ref.current?.click()} title={`Set ${label} logo`}
+        className="flex items-center justify-center h-7 min-w-[3rem] px-1">
+        {src
+          ? <img src={src} alt={label} className="h-6 max-w-[88px] object-contain" />
+          : <span className="text-[11px] text-gray-400 border border-dashed border-gray-300 rounded px-1.5 py-0.5">+ {label}</span>}
+      </button>
+      {src && (
+        <button onClick={onClear} title="Remove"
+          className="absolute -top-1.5 -right-1.5 hidden group-hover:grid place-items-center h-3.5 w-3.5 rounded-full bg-black text-white">
+          <X size={9} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/* ---------- editable primitives ---------- */
+function Inp({ value, onChange, placeholder, className = "", center }) {
+  return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+    className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${center ? "text-center" : ""} ${className}`} />;
+}
+function Area({ value, onChange, placeholder }) {
+  return <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={2}
+    className="w-full resize-y bg-transparent outline-none rounded px-1.5 py-1 -mx-1.5 focus:bg-gray-100 text-sm leading-relaxed" />;
+}
+
+/* ---------- overview ---------- */
+function Overview({ state, setSLW, setPriority, setProject, setView, openCount }) {
+  return (
+    <div className="max-w-5xl">
+      <h1 className="xb-head text-2xl tracking-tight">Program overview</h1>
+      <p className="text-sm text-gray-500 mt-0.5">Open the session here, then walk each project in turn.</p>
+
+      <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+          <label className="flex items-center gap-2"><Check size={14} style={{ color: ACCENT }} /><Inp value={state.sinceLastWeek.met} onChange={(v) => setSLW({ met: v })} placeholder="milestones met this week" className="flex-1" /></label>
+          <label className="flex items-center gap-2"><ArrowRight size={14} className="text-amber-500" /><Inp value={state.sinceLastWeek.slipped} onChange={(v) => setSLW({ slipped: v })} placeholder="slipped" className="flex-1" /></label>
+          <label className="flex items-center gap-2"><AlertTriangle size={14} className="text-red-500" /><Inp value={state.sinceLastWeek.risks} onChange={(v) => setSLW({ risks: v })} placeholder="new red risks" className="flex-1" /></label>
+        </div>
+      </div>
+
+      <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
+          <div className="col-span-4">Project / phase</div><div className="col-span-2">Health</div>
+          <div className="col-span-2">Schedule vs plan</div><div className="col-span-3">Next key milestone</div>
+          <div className="col-span-1 text-center">Open</div>
+        </div>
+        {state.projects.map((p) => {
+          const Tr = TREND[p.trend], rag = RAG[p.health];
+          return (
+            <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50">
+              <button className="col-span-4 text-left" onClick={() => setView(p.id)}>
+                <div className="xb-head text-black">{p.name || "Untitled"}</div>
+                <div className="text-xs text-gray-400">{p.phase || "—"}</div>
+              </button>
+              <div className="col-span-2 flex items-center gap-1.5">
+                <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
+                  className="xb-head rounded px-2 py-0.5 text-xs" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
+                <button onClick={() => setProject(p.id, { trend: TREND_ORDER[(TREND_ORDER.indexOf(p.trend) + 1) % 3] })}><Tr size={15} color={TREND_COLOR[p.trend]} /></button>
+              </div>
+              <div className="col-span-2 text-xs" style={{ color: rag.fg }}>
+                <Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="variance" className="w-full" />
+              </div>
+              <div className="col-span-3 text-xs text-gray-600 flex items-center gap-1">
+                <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="flex-1 min-w-0" />
+                <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-16" />
+              </div>
+              <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-xs italic text-gray-400">Schedule shown as variance against each project's own plan — not % complete, since the projects sit at different phases. Tap a health chip or trend arrow to cycle it.</p>
+
+      <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
+        <ol className="space-y-1.5">
+          {state.priorities.map((pr, i) => (
+            <li key={i} className="flex items-center gap-3 text-sm">
+              <span className="xb-head" style={{ color: "#4F7A1F" }}>{i + 1}.</span>
+              <Inp value={pr} onChange={(v) => setPriority(i, v)} placeholder="project · action · owner · by when" className="flex-1" />
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- project view ---------- */
+function ProjectView({ p, setProject, schedule, notify, reload }) {
+  const Tr = TREND[p.trend], rag = RAG[p.health];
+
+  const setAction = (id, patch) => {
+    setProject(p.id, { actions: p.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
+    schedule(`action:${id}`, patch, (merged) => {
+      db.updateAction(id, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const addAction = async () => {
+    try {
+      const row = await db.insertAction(p.id);
+      setProject(p.id, { actions: [...p.actions, row] });
+    } catch (e) { notify(e.message); }
+  };
+  const removeAction = async (id) => {
+    schedule.cancel(`action:${id}`);
+    setProject(p.id, { actions: p.actions.filter((a) => a.id !== id) });
+    try { await db.deleteAction(id); } catch (e) { notify(e.message); reload(); }
+  };
+
+  const setRow = (key, id, patch) => {
+    setProject(p.id, { [key]: p[key].map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+    schedule(`${key}:${id}`, patch, (merged) => {
+      db.updateRegisterItem(id, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const addRow = async (key) => {
+    try {
+      const row = await db.insertRegisterItem(p.id, key === "milestones" ? "milestone" : "decision", p[key].length);
+      setProject(p.id, { [key]: [...p[key], row] });
+    } catch (e) { notify(e.message); }
+  };
+  const removeRow = async (key, id) => {
+    schedule.cancel(`${key}:${id}`);
+    setProject(p.id, { [key]: p[key].filter((r) => r.id !== id) });
+    try { await db.deleteRegisterItem(id); } catch (e) { notify(e.message); reload(); }
+  };
+
+  const groups = [
+    { key: "new", label: "New this week", color: "#4F7A1F", rows: p.actions.filter((a) => !a.closed && a.status === "new") },
+    { key: "carried", label: "Carried over", color: "#B45309", rows: p.actions.filter((a) => !a.closed && a.status === "carried") },
+    { key: "closed", label: "Closed this week", color: "#9CA3AF", rows: p.actions.filter((a) => a.closed) },
+  ];
+
+  return (
+    <div className="max-w-5xl">
+      <div className="flex flex-wrap items-center gap-3">
+        <Inp value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight" />
+        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600"><Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32" /></span>
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card label="Health">
+          <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
+            className="xb-head rounded px-2.5 py-1 text-sm" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
+        </Card>
+        <Card label="Trend vs last week">
+          <button onClick={() => setProject(p.id, { trend: TREND_ORDER[(TREND_ORDER.indexOf(p.trend) + 1) % 3] })}
+            className="xb-head flex items-center gap-1.5 text-sm" style={{ color: TREND_COLOR[p.trend] }}>
+            <Tr size={18} /> {p.trend === "up" ? "Improving" : p.trend === "flat" ? "Holding" : "Slipping"}
+          </button>
+        </Card>
+        <Card label="Schedule vs plan"><Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On plan / N wks" className="xb-head text-sm" /></Card>
+        <Card label="Next milestone">
+          <div className="text-sm">
+            <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head w-full" />
+            <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="text-xs text-gray-500 w-full" />
+          </div>
+        </Card>
+      </div>
+
+      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm">
+          <Row label="Contract status"><Inp value={p.contractStatus} onChange={(v) => setProject(p.id, { contractStatus: v })} placeholder="e.g. Stage 1 awarded · DD.MM.YY" className="w-full" /></Row>
+          <Row label="Start / PC"><Inp value={p.startDate} onChange={(v) => setProject(p.id, { startDate: v })} placeholder="start" className="w-20" /><span className="text-gray-300 mx-1">→</span><Inp value={p.pcDate} onChange={(v) => setProject(p.id, { pcDate: v })} placeholder="PC" className="w-20" /></Row>
+        </div>
+        <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm">
+          <Row label="Budget (S1 / S2)"><Inp value={p.budgetStage1} onChange={(v) => setProject(p.id, { budgetStage1: v })} placeholder="$ stage 1" className="w-24" /><span className="text-gray-300 mx-1">/</span><Inp value={p.budgetStage2} onChange={(v) => setProject(p.id, { budgetStage2: v })} placeholder="$ stage 2" className="w-24" /></Row>
+          <Row label="Committed / paid to MC"><Inp value={p.commitments} onChange={(v) => setProject(p.id, { commitments: v })} placeholder="committed" className="w-24" /><span className="text-gray-300 mx-1">/</span><Inp value={p.payments} onChange={(v) => setProject(p.id, { payments: v })} placeholder="paid" className="w-24" /></Row>
+        </div>
+      </div>
+
+      <div className="mt-3 rounded-lg border border-red-100 p-3" style={{ background: "#FEF6F6" }}>
+        <div className="flex items-start gap-2">
+          <AlertTriangle size={15} className="text-red-500 mt-0.5 shrink-0" />
+          <div className="flex-1">
+            <span className="xb-head text-xs text-red-700">Top risk / issue</span>
+            <Area value={p.topRisk} onChange={(v) => setProject(p.id, { topRisk: v })} placeholder="the single biggest exposure — owner, treatment, decision needed" />
+          </div>
+        </div>
+      </div>
+
+      <section className="mt-6">
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="xb-head text-sm text-gray-700 flex items-center gap-2"><ListChecks size={15} /> Actions &amp; decisions</h2>
+          <button onClick={addAction} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Plus size={13} /> Add action</button>
+        </div>
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+          <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+            <div className="col-span-6">Action / decision</div><div className="col-span-2">Owner</div><div className="col-span-2">Due</div><div className="col-span-2 text-right pr-1">Status</div>
+          </div>
+          {groups.map((g) => (
+            <div key={g.key}>
+              <div className="xb-head px-3 py-1.5 text-[11px] bg-gray-50/60" style={{ color: g.color }}>{g.label} · {g.rows.length}</div>
+              {g.rows.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">—</div>}
+              {g.rows.map((a) => (
+                <div key={a.id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50 group">
+                  <div className={`col-span-6 ${a.closed ? "line-through text-gray-400" : ""}`}><Inp value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" className="w-full" /></div>
+                  <div className="col-span-2 text-gray-600"><Inp value={a.owner} onChange={(v) => setAction(a.id, { owner: v })} placeholder="owner" className="w-full" /></div>
+                  <div className="col-span-2 text-gray-600"><Inp value={a.due} onChange={(v) => setAction(a.id, { due: v })} placeholder="DD Mon" className="w-full" /></div>
+                  <div className="col-span-2 flex items-center justify-end gap-1">
+                    <button onClick={() => setAction(a.id, { closed: !a.closed })} title={a.closed ? "Reopen" : "Mark closed"}
+                      className="rounded p-1" style={a.closed ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}><Check size={14} /></button>
+                    <button onClick={() => removeAction(a.id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100"><X size={14} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+        <p className="mt-1.5 text-xs text-gray-400">Open actions carry forward on "Roll to next week"; closed ones drop off.</p>
+      </section>
+
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <CodeList title="Milestones — top 5" rows={p.milestones} onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
+        <CodeList title="Key decisions — top 5" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
+      </div>
+    </div>
+  );
+}
+
+function Card({ label, children }) {
+  return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
+}
+function Row({ label, children }) {
+  return <div className="flex items-center gap-2 py-1"><span className="xb-head w-36 shrink-0 text-xs text-gray-400">{label}</span><div className="flex items-center flex-wrap">{children}</div></div>;
+}
+function CodeList({ title, rows, onChange, onAdd, onRemove }) {
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+        <span className="xb-head text-xs uppercase tracking-wide text-gray-400">{title}</span>
+        <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+      </div>
+      {rows.map((r) => (
+        <div key={r.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
+          <Inp value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" />
+          <Inp value={r.date} onChange={(v) => onChange(r.id, { date: v })} placeholder="DD.MM" className="w-16 text-xs text-gray-500" />
+          <select value={r.code} onChange={(e) => onChange(r.id, { code: e.target.value })} title={CODES[r.code]} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600 outline-none">
+            {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+          <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+        </div>
+      ))}
+      <div className="px-3 py-1.5 text-[10px] text-gray-300 border-t border-gray-50">{CODE_KEYS.map((c) => `${c} ${CODES[c]}`).join(" · ")}</div>
+    </div>
+  );
+}
+
+/* ---------- print report ---------- */
+function PrintReport({ state, openCount }) {
+  const L = state.program.logos;
+  return (
+    <div className="xb-root hidden print:block p-6 text-black">
+      <div className="flex items-center justify-between border-b-2 border-black pb-2">
+        {L.consultant ? <img src={L.consultant} alt="" className="h-9 object-contain" /> : <span className="xb-head text-sm">XBURO</span>}
+        <h1 className="xb-head text-lg text-center flex-1 px-3">{state.program.name}</h1>
+        {L.client ? <img src={L.client} alt="" className="h-9 object-contain" /> : <span className="xb-head text-sm">WDRC</span>}
+      </div>
+      <div className="text-right text-xs text-gray-500 mt-1">Week ending {state.program.weekEnding || "—"} · Rev {state.program.rev}</div>
+
+      <table className="w-full mt-3 text-xs border-collapse">
+        <thead><tr className="bg-black text-white text-left">
+          <th className="px-2 py-1.5">Project / phase</th><th className="px-2 py-1.5">Health</th><th className="px-2 py-1.5">Schedule vs plan</th><th className="px-2 py-1.5">Next milestone</th><th className="px-2 py-1.5 text-center">Open</th>
+        </tr></thead>
+        <tbody>
+          {state.projects.map((p) => (
+            <tr key={p.id} className="border-b border-gray-200">
+              <td className="px-2 py-1.5"><span className="xb-head">{p.name}</span><div className="text-gray-400">{p.phase}</div></td>
+              <td className="px-2 py-1.5"><span className="rounded px-1.5 py-0.5" style={{ background: RAG[p.health].bg, color: RAG[p.health].fg }}>{RAG[p.health].label}</span></td>
+              <td className="px-2 py-1.5">{p.variance}</td>
+              <td className="px-2 py-1.5">{p.nextMilestone}{p.nextDate && ` · ${p.nextDate}`}</td>
+              <td className="px-2 py-1.5 text-center">{openCount(p)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <div className="mt-4"><h2 className="xb-head text-sm mb-1">Agreed priorities</h2>
+        <ol className="text-xs space-y-0.5 list-decimal list-inside">{state.priorities.filter(Boolean).map((pr, i) => <li key={i}>{pr}</li>)}</ol>
+      </div>
+
+      {state.projects.map((p) => {
+        const open = p.actions.filter((a) => !a.closed);
+        return (
+          <div key={p.id} className="mt-5 break-inside-avoid">
+            <h2 className="xb-head text-sm border-b border-gray-300 pb-0.5">{p.name} <span className="text-gray-400">· {p.phase}</span></h2>
+            {p.topRisk && <p className="text-xs mt-1"><span className="xb-head">Top risk:</span> {p.topRisk}</p>}
+            <table className="w-full mt-1.5 text-xs"><tbody>
+              {open.map((a) => (
+                <tr key={a.id} className="border-b border-gray-100">
+                  <td className="py-1 pr-2">{a.status === "carried" ? "↻ " : "• "}{a.text}</td>
+                  <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{a.owner}</td>
+                  <td className="py-1 pl-2 text-gray-500 whitespace-nowrap">{a.due}</td>
+                </tr>
+              ))}
+              {open.length === 0 && <tr><td className="py-1 text-gray-400">No open actions.</td></tr>}
+            </tbody></table>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
