@@ -137,7 +137,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
   };
 
   return (
-    <div className="xb-root min-h-screen bg-white text-black">
+    <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
 
       <div className="print:hidden">
@@ -499,7 +499,7 @@ function CodeList({ title, rows, onChange, onAdd, onRemove }) {
 function PrintReport({ state, openCount }) {
   const L = state.program.logos;
   return (
-    <div className="xb-root hidden print:block p-6 text-black">
+    <div className="xb-root hidden print:block bg-white p-6 text-black">
       <div className="flex items-center justify-between border-b-2 border-black pb-2">
         {L.consultant ? <img src={L.consultant} alt="" className="h-9 object-contain" /> : <span className="xb-head text-sm">XBURO</span>}
         <h1 className="xb-head text-lg text-center flex-1 px-3">{state.program.name}</h1>

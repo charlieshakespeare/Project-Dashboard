@@ -38,7 +38,7 @@ function LoginScreen() {
   };
 
   return (
-    <div className="min-h-screen grid place-items-center bg-white">
+    <div className="min-h-screen grid place-items-center bg-gray-100">
       <form onSubmit={submit} className="w-full max-w-sm p-6 text-center">
         <div className="mx-auto grid h-9 w-9 place-items-center rounded text-sm font-semibold" style={{ background: ACCENT }}>
           XB
