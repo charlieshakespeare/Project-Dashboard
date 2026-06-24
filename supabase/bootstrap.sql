@@ -9,7 +9,7 @@
 --       create it for you).
 --    3. Edit v_email below to your real email, then run this whole
 --       script once in the Supabase SQL editor.
---    4. Reload the app — you should see "Program of works" with 4
+--    4. Reload the app — you should see "WDRC Program of Works" with 4
 --       seed projects, and you're its lead.
 -- ============================================================
 
@@ -18,12 +18,12 @@ declare
   v_user_id    uuid;
   v_program_id uuid;
   v_project_id uuid;
-  v_email      text := 'YOUR_EMAIL@example.com';  -- <-- edit this
+  v_email      text := 'lachlan.isles@xburo.com';  -- <-- edit this
   v_names      text[] := array['Project 1', 'Project 2', 'Project 3', 'Project 4'];
   v_phases     text[] := array['Construction', 'Procurement', 'Detailed design', 'Commissioning'];
   v_healths    health_status[] := array['green', 'amber', 'red', 'green']::health_status[];
   v_trends     trend_dir[] := array['up', 'flat', 'down', 'up']::trend_dir[];
-  v_variances  text[] := array['On plan', '2 wks behind', '5 wks behind', 'On plan'];
+  v_variances  text[] := array['On program', '2 wks behind', '5 wks behind', 'On program'];
   i            int;
 begin
   select id into v_user_id from auth.users where email = v_email;
@@ -31,7 +31,7 @@ begin
     raise exception 'No auth.users row for % — sign in via the app''s magic link first, then re-run this script.', v_email;
   end if;
 
-  insert into programs (name, rev) values ('Program of works', 1)
+  insert into programs (name, rev) values ('WDRC Program of Works', 1)
   returning id into v_program_id;
 
   insert into program_members (program_id, user_id, role) values (v_program_id, v_user_id, 'lead');

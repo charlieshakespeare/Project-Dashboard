@@ -195,7 +195,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
           <nav className="shrink-0 border-r border-gray-200 bg-white" style={{ width: 232 }}>
             <button onClick={() => setView("overview")}
               className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "overview" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-              <LayoutGrid size={16} /> Program overview
+              <LayoutGrid size={16} /> Overview
             </button>
             <div className="xb-head px-4 pt-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Projects</div>
             {state.projects.map((p) => (
@@ -281,8 +281,7 @@ function Area({ value, onChange, placeholder }) {
 function Overview({ state, setSLW, setPriority, setProject, setView, openCount }) {
   return (
     <div className="max-w-5xl">
-      <h1 className="xb-head text-2xl tracking-tight">Program overview</h1>
-      <p className="text-sm text-gray-500 mt-0.5">Open the session here, then walk each project in turn.</p>
+      <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
@@ -295,9 +294,9 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
 
       <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
         <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
-          <div className="col-span-4">Project / phase</div><div className="col-span-2">Health</div>
-          <div className="col-span-2">Schedule vs plan</div><div className="col-span-3">Next key milestone</div>
-          <div className="col-span-1 text-center">Open</div>
+          <div className="col-span-4">Project / phase</div><div className="col-span-2">Overall Health</div>
+          <div className="col-span-2">Program Status</div><div className="col-span-2">Next key milestone</div>
+          <div className="col-span-1">Date</div><div className="col-span-1 text-center">Open Actions</div>
         </div>
         {state.projects.map((p) => {
           const Tr = TREND[p.trend], rag = RAG[p.health];
@@ -315,16 +314,17 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
               <div className="col-span-2 text-xs" style={{ color: rag.fg }}>
                 <Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="variance" className="w-full" />
               </div>
-              <div className="col-span-3 text-xs text-gray-600 flex items-center gap-1">
-                <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="flex-1 min-w-0" />
-                <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-16" />
+              <div className="col-span-2 text-xs text-gray-600">
+                <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="w-full" />
+              </div>
+              <div className="col-span-1 text-xs text-gray-600">
+                <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full" />
               </div>
               <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
             </div>
           );
         })}
       </div>
-      <p className="mt-2 text-xs italic text-gray-400">Schedule shown as variance against each project's own plan — not % complete, since the projects sit at different phases. Tap a health chip or trend arrow to cycle it.</p>
 
       <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
@@ -395,7 +395,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       </div>
 
       <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Card label="Health">
+        <Card label="Overall Health">
           <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
             className="xb-head rounded px-2.5 py-1 text-sm" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
         </Card>
@@ -405,7 +405,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
             <Tr size={18} /> {p.trend === "up" ? "Improving" : p.trend === "flat" ? "Holding" : "Slipping"}
           </button>
         </Card>
-        <Card label="Schedule vs plan"><Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On plan / N wks" className="xb-head text-sm" /></Card>
+        <Card label="Program Status"><Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On program / N wks" className="xb-head text-sm" /></Card>
         <Card label="Next milestone">
           <div className="text-sm">
             <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head w-full" />
@@ -414,23 +414,26 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
         </Card>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm">
-          <Row label="Contract status"><Inp value={p.contractStatus} onChange={(v) => setProject(p.id, { contractStatus: v })} placeholder="e.g. Stage 1 awarded · DD.MM.YY" className="w-full" /></Row>
-          <Row label="Start / PC"><Inp value={p.startDate} onChange={(v) => setProject(p.id, { startDate: v })} placeholder="start" className="w-20" /><span className="text-gray-300 mx-1">→</span><Inp value={p.pcDate} onChange={(v) => setProject(p.id, { pcDate: v })} placeholder="PC" className="w-20" /></Row>
-        </div>
-        <div className="rounded-lg border border-gray-200 bg-white p-4 text-sm">
-          <Row label="Budget (S1 / S2)"><Inp value={p.budgetStage1} onChange={(v) => setProject(p.id, { budgetStage1: v })} placeholder="$ stage 1" className="w-24" /><span className="text-gray-300 mx-1">/</span><Inp value={p.budgetStage2} onChange={(v) => setProject(p.id, { budgetStage2: v })} placeholder="$ stage 2" className="w-24" /></Row>
-          <Row label="Committed / paid to MC"><Inp value={p.commitments} onChange={(v) => setProject(p.id, { commitments: v })} placeholder="committed" className="w-24" /><span className="text-gray-300 mx-1">/</span><Inp value={p.payments} onChange={(v) => setProject(p.id, { payments: v })} placeholder="paid" className="w-24" /></Row>
-        </div>
-      </div>
+      <ConstructionTimeline p={p} setProject={setProject} />
 
       <div className="mt-3 rounded-lg border border-red-100 p-3" style={{ background: "#FEF6F6" }}>
         <div className="flex items-start gap-2">
           <AlertTriangle size={15} className="text-red-500 mt-0.5 shrink-0" />
           <div className="flex-1">
-            <span className="xb-head text-xs text-red-700">Top risk / issue</span>
-            <Area value={p.topRisk} onChange={(v) => setProject(p.id, { topRisk: v })} placeholder="the single biggest exposure — owner, treatment, decision needed" />
+            <div className="flex items-center justify-between">
+              <span className="xb-head text-xs text-red-700">Key risk / issues</span>
+              <button onClick={() => setProject(p.id, { keyRisks: [...p.keyRisks, ""] })}
+                className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size={12} /> Add risk</button>
+            </div>
+            {p.keyRisks.map((risk, i) => (
+              <div key={i} className="flex items-start gap-2 mt-1 group">
+                <Area value={risk} onChange={(v) => setProject(p.id, { keyRisks: p.keyRisks.map((r, j) => (j === i ? v : r)) })}
+                  placeholder="exposure — owner, treatment, decision needed" />
+                <button onClick={() => setProject(p.id, { keyRisks: p.keyRisks.filter((_, j) => j !== i) })}
+                  className="mt-1 rounded p-1 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size={14} /></button>
+              </div>
+            ))}
+            {p.keyRisks.length === 0 && <p className="text-xs text-red-300 mt-1">No risks logged.</p>}
           </div>
         </div>
       </div>
@@ -467,7 +470,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       </section>
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <CodeList title="Milestones — top 5" rows={p.milestones} onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
+        <CodeList title="Milestones — top 5" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
         <CodeList title="Key decisions — top 5" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
       </div>
     </div>
@@ -605,10 +608,7 @@ function TeamView({ state, programId, currentUserId, notify, reload }) {
 function Card({ label, children }) {
   return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
 }
-function Row({ label, children }) {
-  return <div className="flex items-center gap-2 py-1"><span className="xb-head w-36 shrink-0 text-xs text-gray-400">{label}</span><div className="flex items-center flex-wrap">{children}</div></div>;
-}
-function CodeList({ title, rows, onChange, onAdd, onRemove }) {
+function CodeList({ title, rows, onChange, onAdd, onRemove, dateInputType = "text" }) {
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
@@ -618,7 +618,12 @@ function CodeList({ title, rows, onChange, onAdd, onRemove }) {
       {rows.map((r) => (
         <div key={r.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
           <Inp value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" />
-          <Inp value={r.date} onChange={(v) => onChange(r.id, { date: v })} placeholder="DD.MM" className="w-16 text-xs text-gray-500" />
+          {dateInputType === "date" ? (
+            <input type="date" value={r.date || ""} onChange={(e) => onChange(r.id, { date: e.target.value })}
+              className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
+          ) : (
+            <Inp value={r.date} onChange={(v) => onChange(r.id, { date: v })} placeholder="DD.MM" className="w-16 text-xs text-gray-500" />
+          )}
           <select value={r.code} onChange={(e) => onChange(r.id, { code: e.target.value })} title={CODES[r.code]} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600 outline-none">
             {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -626,6 +631,79 @@ function CodeList({ title, rows, onChange, onAdd, onRemove }) {
         </div>
       ))}
       <div className="px-3 py-1.5 text-[10px] text-gray-300 border-t border-gray-50">{CODE_KEYS.map((c) => `${c} ${CODES[c]}`).join(" · ")}</div>
+    </div>
+  );
+}
+
+/* ---------- construction program timeline ---------- */
+function parseISODate(s) {
+  if (!s) return null;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : t;
+}
+function clampPct(frac) {
+  return Math.max(0, Math.min(100, frac * 100));
+}
+function formatDateLabel(s) {
+  const t = parseISODate(s);
+  if (t == null) return s || "";
+  return new Date(t).toLocaleDateString(undefined, { day: "2-digit", month: "short" });
+}
+const MILESTONE_DOT_COLOR = { C: ACCENT, IP: "#F59E0B" };
+
+function ConstructionTimeline({ p, setProject }) {
+  const start = parseISODate(p.startDate);
+  const pc = parseISODate(p.pcDate);
+  const hasRange = start != null && pc != null && pc > start;
+  const milestones = p.milestones.filter((m) => m.name || m.date);
+
+  const todayPct = hasRange ? clampPct((Date.now() - start) / (pc - start)) : null;
+  const positioned = milestones.map((m, i) => {
+    const d = parseISODate(m.date);
+    const pct = hasRange && d != null
+      ? clampPct((d - start) / (pc - start))
+      : milestones.length > 1 ? (i / (milestones.length - 1)) * 100 : 50;
+    return { ...m, pct };
+  });
+
+  return (
+    <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Construction program</span>
+        <div className="flex items-center gap-2 text-xs text-gray-500">
+          <input type="date" value={p.startDate || ""} onChange={(e) => setProject(p.id, { startDate: e.target.value })}
+            className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
+          <span className="text-gray-300">→</span>
+          <input type="date" value={p.pcDate || ""} onChange={(e) => setProject(p.id, { pcDate: e.target.value })}
+            className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
+        </div>
+      </div>
+
+      {milestones.length === 0 ? (
+        <p className="text-xs text-gray-300">Add milestones below to plot them here.</p>
+      ) : (
+        <div className="relative mx-2" style={{ height: 80 }}>
+          <div className="absolute top-1/2 left-0 right-0 h-0.5 -translate-y-1/2 rounded bg-gray-200" />
+          {todayPct != null && (
+            <div className="absolute top-1/2 -translate-y-1/2" style={{ left: `${todayPct}%` }}>
+              <div className="absolute top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-black" />
+              <span className="absolute top-3.5 -translate-x-1/2 text-[10px] text-gray-500 whitespace-nowrap">Today</span>
+            </div>
+          )}
+          {positioned.map((m, i) => (
+            <div key={m.id} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.pct}%` }}>
+              <div className="h-2.5 w-2.5 rounded-full border-2 border-white shadow" style={{ background: MILESTONE_DOT_COLOR[m.code] || "#9CA3AF" }} />
+              <div className={`absolute left-1/2 -translate-x-1/2 text-center whitespace-nowrap ${i % 2 === 0 ? "-top-9" : "top-3.5"}`}>
+                <div className="xb-head text-[10px] text-gray-700">{m.name || "Untitled"}</div>
+                <div className="text-[10px] text-gray-400">{formatDateLabel(m.date)}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {!hasRange && milestones.length > 0 && (
+        <p className="text-[10px] text-gray-400 mt-2">Set the start and PC dates (and milestone dates) above and in the milestones list for the timeline to scale to real dates — shown evenly spaced for now.</p>
+      )}
     </div>
   );
 }
@@ -668,7 +746,13 @@ function PrintReport({ state, openCount }) {
         return (
           <div key={p.id} className="mt-5 break-inside-avoid">
             <h2 className="xb-head text-sm border-b border-gray-300 pb-0.5">{p.name} <span className="text-gray-400">· {p.phase}</span></h2>
-            {p.topRisk && <p className="text-xs mt-1"><span className="xb-head">Top risk:</span> {p.topRisk}</p>}
+            {p.keyRisks.filter(Boolean).length > 0 && (
+              <ul className="text-xs mt-1 list-disc list-inside">
+                {p.keyRisks.filter(Boolean).map((risk, i) => (
+                  <li key={i}><span className="xb-head">Key risk:</span> {risk}</li>
+                ))}
+              </ul>
+            )}
             <table className="w-full mt-1.5 text-xs"><tbody>
               {open.map((a) => (
                 <tr key={a.id} className="border-b border-gray-100">

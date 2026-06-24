@@ -33,6 +33,10 @@ function toSnakeRow(patch, fieldMap) {
 }
 
 function projectFromRow(row) {
+  const extraRisks = Array.isArray(row.extra?.key_risks) ? row.extra.key_risks : [];
+  // Carries the old single top_risk value forward into the list until it's
+  // edited and saved — nothing is lost when this field shipped as a list.
+  const keyRisks = extraRisks.length > 0 ? extraRisks : (row.top_risk ? [row.top_risk] : []);
   return {
     id: row.id,
     pmId: row.pm_id ?? null,
@@ -51,6 +55,7 @@ function projectFromRow(row) {
     startDate: row.start_date ?? "",
     pcDate: row.pc_date ?? "",
     topRisk: row.top_risk ?? "",
+    keyRisks,
     actions: [],
     milestones: [],
     decisions: [],
@@ -164,6 +169,7 @@ export async function upsertPriority(programId, position, body) {
 
 export async function upsertProject(id, patch) {
   const row = toSnakeRow(patch, PROJECT_FIELDS);
+  if ("keyRisks" in patch) row.extra = { key_risks: patch.keyRisks };
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("projects").update(row).eq("id", id).select("id"), "the project");
 }

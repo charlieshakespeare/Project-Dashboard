@@ -15,7 +15,7 @@ create type member_role   as enum ('lead', 'pm');
 -- ---------- 2. Tables ----------
 create table programs (
   id            uuid primary key default gen_random_uuid(),
-  name          text not null default 'Program of works',
+  name          text not null default 'WDRC Program of Works',
   week_ending   date,
   rev           int  not null default 1,
   -- store Supabase Storage public URLs in production (a `logos` bucket); data URLs work for a prototype
@@ -41,7 +41,7 @@ create table projects (
   phase           text,
   health          health_status not null default 'green',
   trend           trend_dir     not null default 'flat',
-  variance        text,           -- "On plan" / "2 wks behind"
+  variance        text,           -- "On program" / "2 wks behind"
   next_milestone  text,
   next_date       text,
   contract_status text,
