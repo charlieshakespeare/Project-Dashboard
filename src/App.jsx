@@ -28,9 +28,9 @@ function LoginScreen() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.origin },
+    await supabase.auth.signInWithOtp({
+    email,
+    options: { emailRedirectTo: window.location.origin },
     });
     setBusy(false);
     if (error) setError(error.message);
