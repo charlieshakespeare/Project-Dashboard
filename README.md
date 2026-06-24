@@ -15,9 +15,12 @@ its own.
    - `schema.sql` (base schema — tables, enums, RLS, `roll_program_week`)
    - `supabase/migrations/0002_since_last_week.sql`
    - `supabase/migrations/0003_logos_bucket.sql`
-4. `npm run dev`, open the app, and sign in once via the magic-link login
-   screen with the email you intend to use as the program lead. This creates
-   your `auth.users` row.
+4. `npm run dev`, open the app, and sign in once with "Sign in with Microsoft
+   365" using the account you intend to use as the program lead. Sign-in is
+   Microsoft 365 (Entra ID) OAuth — any user in your organisation's tenant can
+   authenticate, since access to actual program data is controlled separately
+   (see below), not at the login step. This first sign-in creates your
+   `auth.users` row.
 5. If your Supabase project has no data yet: edit the `v_email` placeholder in
    `supabase/bootstrap.sql` to match the email you just signed in with, then
    run that script once in the SQL editor. It creates one program, makes you
@@ -28,8 +31,11 @@ its own.
 
 ## Onboarding a colleague
 
-1. Have them sign in once via the magic-link screen (creates their
-   `auth.users` row) — or create the user directly in Supabase Auth.
+Anyone in the organisation's Microsoft 365 tenant can sign in, but that alone
+gets them nothing — they won't see any program until they're explicitly added:
+
+1. Have them sign in once with "Sign in with Microsoft 365" (creates their
+   `auth.users` row).
 2. Insert a `program_members` row for them:
    ```sql
    insert into program_members (program_id, user_id, role)
@@ -38,8 +44,10 @@ its own.
 3. If they're a PM who should only edit specific project(s), set
    `projects.pm_id` to their user id for those rows. Program leads can edit
    every project in the program regardless of `pm_id`.
-4. In Supabase Auth settings, turn off public sign-ups (or restrict allowed
-   sign-up email domains) so only people you've invited can create an account.
+4. Tenant membership is enforced by the Microsoft/Entra app registration, not
+   by Supabase — anyone in the tenant can log in, but `program_members` (and
+   `projects.pm_id`) is what actually controls who can see or edit data, so
+   step 2 is the real gate, not the sign-in step.
 
 ## Deploy (Vercel)
 
@@ -48,9 +56,10 @@ its own.
    apply — `vite build` / `dist`).
 3. Set the environment variables `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUBLISHABLE_KEY` in the Vercel project settings, then deploy.
-4. In Supabase Auth settings, set the **Site URL** and add the Vercel domain to
-   **Redirect URLs**, so magic links sent after deploy resolve to the deployed
-   app instead of `localhost`.
+4. In Supabase Auth settings, the **Site URL** and **Redirect URLs** should
+   already include the Vercel domain (and the Azure app registration's
+   redirect URI already points at Supabase) — no further config needed for
+   the Microsoft 365 sign-in to resolve correctly after deploy.
 
 ## Notes
 
