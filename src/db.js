@@ -35,6 +35,7 @@ function toSnakeRow(patch, fieldMap) {
 function projectFromRow(row) {
   return {
     id: row.id,
+    pmId: row.pm_id ?? null,
     name: row.name ?? "",
     phase: row.phase ?? "",
     health: row.health,
@@ -242,6 +243,28 @@ export async function clearLogo(programId, which) {
     supabase.from("programs").update({ [column]: null }).eq("id", programId).select("id"),
     "the logo"
   );
+}
+
+export async function listProgramMembers(programId) {
+  const { data, error } = await supabase.rpc("list_program_members", { p_program: programId });
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function addProgramMember(programId, email, role) {
+  const { data, error } = await supabase.rpc("add_program_member", { p_program: programId, p_email: email, p_role: role });
+  if (error) throw new PermissionError(error.message);
+  return data?.[0] ?? null;
+}
+
+export async function removeProgramMember(programId, userId) {
+  const { error } = await supabase.rpc("remove_program_member", { p_program: programId, p_user: userId });
+  if (error) throw new PermissionError(error.message);
+}
+
+export async function setProjectPm(projectId, userId) {
+  const { error } = await supabase.rpc("set_project_pm", { p_project: projectId, p_user: userId });
+  if (error) throw new PermissionError(error.message);
 }
 
 /** Debounced per-row writes: patches to the same key within the window are merged into

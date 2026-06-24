@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
-  Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut,
+  Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
 } from "lucide-react";
 import * as db from "./db.js";
 
@@ -206,11 +206,18 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
                 {openCount(p) > 0 && <span className="rounded-full bg-gray-100 text-gray-500 text-[10px] px-1.5 py-0.5">{openCount(p)}</span>}
               </button>
             ))}
+            <div className="border-t border-gray-100 mt-2" />
+            <button onClick={() => setView("team")}
+              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "team" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+              <Users size={16} /> Team
+            </button>
           </nav>
 
           <main className="flex-1 min-w-0 p-6">
             {view === "overview"
               ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} />
+              : view === "team"
+              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} reload={reload} />
               : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
           </main>
         </div>
@@ -462,6 +469,134 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
         <CodeList title="Milestones — top 5" rows={p.milestones} onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
         <CodeList title="Key decisions — top 5" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
+      </div>
+    </div>
+  );
+}
+
+/* ---------- team admin ---------- */
+function TeamView({ state, programId, currentUserId, notify, reload }) {
+  const [members, setMembers] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newRole, setNewRole] = useState("pm");
+  const [busy, setBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+
+  const refreshMembers = async () => {
+    try {
+      setMembers(await db.listProgramMembers(programId));
+    } catch (e) {
+      setLoadErr(e.message);
+    }
+  };
+
+  useEffect(() => {
+    setMembers(null);
+    setLoadErr("");
+    refreshMembers();
+  }, [programId]);
+
+  if (loadErr) return <div className="max-w-3xl text-sm text-red-500">{loadErr}</div>;
+  if (!members) return <div className="text-gray-400 text-sm">Loading team…</div>;
+
+  const isLead = members.find((m) => m.user_id === currentUserId)?.role === "lead";
+
+  const addMember = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setAddErr("");
+    try {
+      await db.addProgramMember(programId, newEmail.trim(), newRole);
+      setNewEmail("");
+      await refreshMembers();
+    } catch (e) {
+      setAddErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeMember = async (userId) => {
+    if (!window.confirm("Remove this person from the program?")) return;
+    try {
+      await db.removeProgramMember(programId, userId);
+      await refreshMembers();
+    } catch (e) { notify(e.message); }
+  };
+
+  const assignPm = async (projectId, userId) => {
+    try {
+      await db.setProjectPm(projectId, userId || null);
+      await reload();
+    } catch (e) { notify(e.message); }
+  };
+
+  return (
+    <div className="max-w-3xl">
+      <h1 className="xb-head text-2xl tracking-tight">Team</h1>
+      <p className="text-sm text-gray-500 mt-0.5">Who can see this program, and who can edit each project.</p>
+
+      <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+          <div className="col-span-7">Email</div><div className="col-span-3">Role</div><div className="col-span-2 text-right pr-1">{isLead ? "Remove" : ""}</div>
+        </div>
+        {members.map((m) => (
+          <div key={m.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
+            <div className="col-span-7">{m.email}{m.user_id === currentUserId && <span className="text-gray-400"> (you)</span>}</div>
+            <div className="col-span-3 capitalize text-gray-600">{m.role}</div>
+            <div className="col-span-2 text-right">
+              {isLead && (
+                <button onClick={() => removeMember(m.user_id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+              )}
+            </div>
+          </div>
+        ))}
+        {members.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No members yet.</div>}
+      </div>
+
+      {isLead && (
+        <form onSubmit={addMember} className="mt-4 rounded-lg border border-gray-200 bg-white p-4 flex items-end gap-3 flex-wrap">
+          <div className="flex-1 min-w-[200px]">
+            <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Add by email</div>
+            <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" required placeholder="name@company.com"
+              className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+          </div>
+          <div>
+            <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Role</div>
+            <select value={newRole} onChange={(e) => setNewRole(e.target.value)}
+              className="rounded border border-gray-200 bg-white px-2 py-1.5 text-sm outline-none">
+              <option value="pm">PM</option>
+              <option value="lead">Lead</option>
+            </select>
+          </div>
+          <button type="submit" disabled={busy || !newEmail} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+            {busy ? "Adding…" : "Add"}
+          </button>
+          {addErr && <p className="w-full text-xs text-red-500 mt-1">{addErr}</p>}
+        </form>
+      )}
+
+      <div className="mt-6">
+        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project PMs</div>
+        <p className="text-xs text-gray-400 mb-3">Assigning someone here is what grants them edit access to that project — being a program member alone only lets them view it.</p>
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+          {state.projects.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
+              <span className="xb-head flex-1 truncate">{p.name || "Untitled"}</span>
+              {isLead ? (
+                <select value={p.pmId || ""} onChange={(e) => assignPm(p.id, e.target.value)}
+                  className="rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 outline-none">
+                  <option value="">— none —</option>
+                  {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.email}</option>)}
+                </select>
+              ) : (
+                <span className="text-xs text-gray-500">{members.find((m) => m.user_id === p.pmId)?.email || "— none —"}</span>
+              )}
+            </div>
+          ))}
+          {state.projects.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No projects.</div>}
+        </div>
       </div>
     </div>
   );
