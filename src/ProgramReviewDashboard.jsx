@@ -944,8 +944,20 @@ function ConstructionTimeline({ p, setProject }) {
 }
 
 /* ---------- print report ---------- */
+function PrintLight({ value, label }) {
+  return (
+    <span title={`${label} — ${RAG[value].label}`} className="inline-flex items-center gap-1">
+      <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: RAG[value].dot }} />
+    </span>
+  );
+}
+function approvalLabel(status) {
+  return APPROVAL_STATUSES.find((s) => s.value === status)?.label ?? "Not started";
+}
+
 function PrintReport({ state, openCount }) {
   const L = state.program.logos;
+  const totalBudget = state.projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   return (
     <div className="xb-root hidden print:block bg-white p-6 text-black">
       <div className="flex items-center justify-between border-b-2 border-black pb-2">
@@ -957,19 +969,29 @@ function PrintReport({ state, openCount }) {
 
       <table className="w-full mt-3 text-xs border-collapse">
         <thead><tr className="bg-black text-white text-left">
-          <th className="px-2 py-1.5">Project / phase</th><th className="px-2 py-1.5">Health</th><th className="px-2 py-1.5">Schedule vs plan</th><th className="px-2 py-1.5">Next milestone</th><th className="px-2 py-1.5 text-center">Open</th>
+          <th className="px-2 py-1.5">Project / phase</th><th className="px-2 py-1.5">Budget</th><th className="px-2 py-1.5">Design</th>
+          <th className="px-2 py-1.5 text-center">Program</th><th className="px-2 py-1.5 text-center">Budget</th><th className="px-2 py-1.5 text-center">Risk</th>
+          <th className="px-2 py-1.5">Next milestone</th><th className="px-2 py-1.5 text-center">Open</th>
         </tr></thead>
         <tbody>
           {state.projects.map((p) => (
             <tr key={p.id} className="border-b border-gray-200">
               <td className="px-2 py-1.5"><span className="xb-head">{p.name}</span><div className="text-gray-400">{p.phase}</div></td>
-              <td className="px-2 py-1.5"><span className="rounded px-1.5 py-0.5" style={{ background: RAG[p.health].bg, color: RAG[p.health].fg }}>{RAG[p.health].label}</span></td>
-              <td className="px-2 py-1.5">{p.variance}</td>
+              <td className="px-2 py-1.5">{formatMoney(p.budgetAmount)}</td>
+              <td className="px-2 py-1.5">{p.designStatus || "—"}</td>
+              <td className="px-2 py-1.5 text-center"><PrintLight value={p.health} label="Program" /></td>
+              <td className="px-2 py-1.5 text-center"><PrintLight value={p.budgetHealth} label="Budget" /></td>
+              <td className="px-2 py-1.5 text-center"><PrintLight value={p.riskHealth} label="Risk" /></td>
               <td className="px-2 py-1.5">{p.nextMilestone}{p.nextDate && ` · ${p.nextDate}`}</td>
               <td className="px-2 py-1.5 text-center">{openCount(p)}</td>
             </tr>
           ))}
         </tbody>
+        <tfoot><tr className="border-t-2 border-black">
+          <td className="px-2 py-1.5 xb-head">Program total</td>
+          <td className="px-2 py-1.5 xb-head">{formatMoney(totalBudget)}</td>
+          <td colSpan={6} />
+        </tr></tfoot>
       </table>
 
       <div className="mt-4"><h2 className="xb-head text-sm mb-1">Agreed priorities</h2>
@@ -981,6 +1003,9 @@ function PrintReport({ state, openCount }) {
         return (
           <div key={p.id} className="mt-5 break-inside-avoid">
             <h2 className="xb-head text-sm border-b border-gray-300 pb-0.5">{p.name} <span className="text-gray-400">· {p.phase}</span></h2>
+            <div className="text-xs text-gray-600 mt-1">
+              Approvals — DA: {approvalLabel(p.approvals.da.status)}, BA: {approvalLabel(p.approvals.ba.status)}, Plumbing: {approvalLabel(p.approvals.plumbing.status)}
+            </div>
             {p.keyRisks.filter(Boolean).length > 0 && (
               <ul className="text-xs mt-1 list-disc list-inside">
                 {p.keyRisks.filter(Boolean).map((risk, i) => (
