@@ -41,7 +41,7 @@ function LightDot({ value, onClick, title }) {
 }
 
 const DESIGN_STAGES = ["CD", "SD", "TE", "IFT", "IFC"];
-const DESIGN_LABELS = { CD: "Concept design", SD: "Scheme design", TE: "Tender", IFT: "Issued for tender", IFC: "Issued for construction" };
+const DESIGN_LABELS = { CD: "Concept Design", SD: "Detailed Design", TE: "Tender", IFT: "Issued for Tender", IFC: "Issued for Construction" };
 function DesignBadge({ value, onChange }) {
   const next = DESIGN_STAGES[(DESIGN_STAGES.indexOf(value) + 1) % DESIGN_STAGES.length];
   return (
@@ -347,12 +347,12 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
         <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
           <div className="col-span-3">Project / phase</div>
           <div className="col-span-2">Budget</div>
-          <div className="col-span-1 text-center">Design</div>
+          <div className="col-span-1 text-center">Design Status</div>
           <div className="col-span-1 text-center">Program</div>
           <div className="col-span-1 text-center">Budget</div>
           <div className="col-span-1 text-center">Risk</div>
           <div className="col-span-2">Next key milestone</div>
-          <div className="col-span-1 text-center">Open</div>
+          <div className="col-span-1 text-center">Open Actions</div>
         </div>
         {projects.map((p) => (
           <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50">
@@ -418,6 +418,17 @@ const PROGRAM_PHASES = [
   { key: "construction", label: "Construction", color: ACCENT },
   { key: "operationalisation", label: "Operationalisation", color: "#9CA3AF" },
 ];
+const TODAY_COLOR = "#DC2626";
+
+// ~4-6 evenly spaced month-year ticks across the axis span, for the date ruler.
+function buildAxisTicks(min, max, count = 5) {
+  const ticks = [];
+  for (let i = 0; i < count; i++) {
+    const t = min + ((max - min) * i) / (count - 1);
+    ticks.push({ pct: (i / (count - 1)) * 100, label: new Date(t).toLocaleDateString(undefined, { month: "short", year: "2-digit" }) });
+  }
+  return ticks;
+}
 
 function ProgramTimeline({ projects }) {
   const allDates = [];
@@ -448,26 +459,38 @@ function ProgramTimeline({ projects }) {
           const min = Math.min(...allDates), max = Math.max(...allDates);
           const span = max - min || 1;
           const todayPct = clampPct((Date.now() - min) / span);
+          const ticks = buildAxisTicks(min, max);
           return (
-            <div className="grid gap-y-2.5 items-center" style={{ gridTemplateColumns: "9rem 1fr" }}>
-              {projects.map((p) => (
-                <FragmentRow key={p.id} name={p.name || "Untitled"}>
-                  <div className="relative h-5 rounded bg-gray-50">
-                    <div className="absolute top-0 bottom-0 border-l border-dashed border-black/30" style={{ left: `${todayPct}%` }} />
-                    {PROGRAM_PHASES.map((ph) => {
-                      const s = parseISODate(p.phases?.[ph.key]?.start);
-                      const e = parseISODate(p.phases?.[ph.key]?.end);
-                      if (s == null || e == null || e <= s) return null;
-                      const left = clampPct((s - min) / span);
-                      const width = clampPct((e - min) / span) - left;
-                      return (
-                        <div key={ph.key} title={`${ph.label}: ${formatDateLabel(p.phases[ph.key].start)} – ${formatDateLabel(p.phases[ph.key].end)}`}
-                          className="absolute top-0.5 bottom-0.5 rounded-sm" style={{ left: `${left}%`, width: `${width}%`, background: ph.color }} />
-                      );
-                    })}
-                  </div>
-                </FragmentRow>
-              ))}
+            <div className="relative mt-5">
+              <div className="absolute pointer-events-none" style={{ left: `calc(9rem + (100% - 9rem) * ${todayPct / 100})`, top: -18, bottom: 0 }}>
+                <span className="xb-head absolute top-0 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] text-white whitespace-nowrap" style={{ background: TODAY_COLOR }}>Today</span>
+                <div className="absolute bottom-0 w-px -translate-x-1/2" style={{ top: 18, background: TODAY_COLOR }} />
+              </div>
+              <div className="grid gap-y-2.5 items-center" style={{ gridTemplateColumns: "9rem 1fr" }}>
+                <div />
+                <div className="relative h-4 text-[10px] text-gray-400">
+                  {ticks.map((t, i) => (
+                    <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${t.pct}%` }}>{t.label}</span>
+                  ))}
+                </div>
+                {projects.map((p) => (
+                  <FragmentRow key={p.id} name={p.name || "Untitled"}>
+                    <div className="relative h-5 rounded bg-gray-50">
+                      {PROGRAM_PHASES.map((ph) => {
+                        const s = parseISODate(p.phases?.[ph.key]?.start);
+                        const e = parseISODate(p.phases?.[ph.key]?.end);
+                        if (s == null || e == null || e <= s) return null;
+                        const left = clampPct((s - min) / span);
+                        const width = clampPct((e - min) / span) - left;
+                        return (
+                          <div key={ph.key} title={`${ph.label}: ${formatDateLabel(p.phases[ph.key].start)} – ${formatDateLabel(p.phases[ph.key].end)}`}
+                            className="absolute top-0.5 bottom-0.5 rounded-sm" style={{ left: `${left}%`, width: `${width}%`, background: ph.color }} />
+                        );
+                      })}
+                    </div>
+                  </FragmentRow>
+                ))}
+              </div>
             </div>
           );
         })()
@@ -566,8 +589,25 @@ function ProjectMap({ projects, setView }) {
     const map = mapRef.current;
     if (!map) return;
 
+    // Group projects sitting on (near enough) the same spot — ~4 decimal places is
+    // roughly 30m — so their markers can fan out instead of stacking on top of each other.
+    const groups = new Map();
+    located.forEach((p) => {
+      const key = `${p.lat.toFixed(4)}:${p.lng.toFixed(4)}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(p);
+    });
+    const fanRadius = 14;
+
     markersRef.current.forEach((m) => m.remove());
     markersRef.current = located.map((p) => {
+      const group = groups.get(`${p.lat.toFixed(4)}:${p.lng.toFixed(4)}`);
+      let offset = [0, 0];
+      if (group.length > 1) {
+        const angle = (2 * Math.PI * group.indexOf(p)) / group.length;
+        offset = [Math.round(fanRadius * Math.cos(angle)), Math.round(fanRadius * Math.sin(angle))];
+      }
+
       const el = document.createElement("div");
       el.style.width = "16px";
       el.style.height = "16px";
@@ -577,7 +617,7 @@ function ProjectMap({ projects, setView }) {
       el.style.background = RAG[p.health].dot;
       el.style.cursor = "pointer";
       const popup = new mapboxgl.Popup({ offset: 14, maxWidth: "220px" }).setDOMContent(buildMapPopup(p, setView));
-      return new mapboxgl.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(map);
+      return new mapboxgl.Marker({ element: el, offset }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(map);
     });
 
     if (located.length === 1) {
@@ -762,8 +802,8 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       </section>
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <CodeList title="Milestones — top 5" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
-        <CodeList title="Key decisions — top 5" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
+        <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
+        <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
       </div>
     </div>
   );
