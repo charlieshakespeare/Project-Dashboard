@@ -21,6 +21,22 @@ const PROJECT_FIELDS = {
   startDate: "start_date",
   pcDate: "pc_date",
   topRisk: "top_risk",
+  designStatus: "design_status",
+  budgetAmount: "budget_amount",
+  budgetHealth: "budget_health",
+  riskHealth: "risk_health",
+};
+
+export const DEFAULT_APPROVALS = {
+  da: { status: "not_started", date: "" },
+  ba: { status: "not_started", date: "" },
+  plumbing: { status: "not_started", date: "" },
+};
+export const DEFAULT_PHASES = {
+  design: { start: "", end: "" },
+  tender: { start: "", end: "" },
+  construction: { start: "", end: "" },
+  operationalisation: { start: "", end: "" },
 };
 
 function toSnakeRow(patch, fieldMap) {
@@ -56,6 +72,12 @@ function projectFromRow(row) {
     pcDate: row.pc_date ?? "",
     topRisk: row.top_risk ?? "",
     keyRisks,
+    designStatus: row.design_status ?? null,
+    budgetAmount: row.budget_amount ?? null,
+    budgetHealth: row.budget_health ?? "green",
+    riskHealth: row.risk_health ?? "green",
+    approvals: { ...DEFAULT_APPROVALS, ...(row.extra?.approvals ?? {}) },
+    phases: { ...DEFAULT_PHASES, ...(row.extra?.phases ?? {}) },
     actions: [],
     milestones: [],
     decisions: [],
@@ -169,7 +191,18 @@ export async function upsertPriority(programId, position, body) {
 
 export async function upsertProject(id, patch) {
   const row = toSnakeRow(patch, PROJECT_FIELDS);
-  if ("keyRisks" in patch) row.extra = { key_risks: patch.keyRisks };
+  const extraPatch = {};
+  if ("keyRisks" in patch) extraPatch.key_risks = patch.keyRisks;
+  if ("approvals" in patch) extraPatch.approvals = patch.approvals;
+  if ("phases" in patch) extraPatch.phases = patch.phases;
+  if (Object.keys(extraPatch).length > 0) {
+    // `extra` is a single jsonb column shared by key_risks/approvals/phases, so a plain
+    // column write would clobber whichever of those wasn't part of this patch — read the
+    // current value and merge instead of overwriting it wholesale.
+    const { data: cur, error: curErr } = await supabase.from("projects").select("extra").eq("id", id).single();
+    if (curErr) throw new PermissionError("Couldn't save the project — you may not have permission to edit this.");
+    row.extra = { ...(cur.extra ?? {}), ...extraPatch };
+  }
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("projects").update(row).eq("id", id).select("id"), "the project");
 }
