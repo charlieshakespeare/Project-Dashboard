@@ -22,6 +22,41 @@ const TREND_COLOR = { up: "#4F7A1F", flat: "#6B7280", down: "#EF4444" };
 const CODES = { P: "Pending", C: "Completed", IP: "In progress", A: "In abeyance", R: "In review", V: "Void", PA: "Pending approval" };
 const CODE_KEYS = Object.keys(CODES);
 
+// Program / Budget / Risk all reuse the same green-amber-red light — only the
+// dimension they're attached to differs, so one cycling helper covers all three.
+function cycleHealth(value) {
+  return RAG_ORDER[(RAG_ORDER.indexOf(value) + 1) % 3];
+}
+function LightDot({ value, onClick, title }) {
+  const rag = RAG[value];
+  return (
+    <button onClick={onClick} title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto" style={{ background: rag.bg }}>
+      <Circle size={9} fill={rag.dot} stroke="none" />
+    </button>
+  );
+}
+
+const DESIGN_STAGES = ["CD", "SD", "TE", "IFT", "IFC"];
+const DESIGN_LABELS = { CD: "Concept design", SD: "Scheme design", TE: "Tender", IFT: "Issued for tender", IFC: "Issued for construction" };
+function DesignBadge({ value, onChange }) {
+  const next = DESIGN_STAGES[(DESIGN_STAGES.indexOf(value) + 1) % DESIGN_STAGES.length];
+  return (
+    <button onClick={() => onChange(next)} title={value ? DESIGN_LABELS[value] : "Not started — click to set"}
+      className="xb-head rounded bg-gray-100 text-gray-600 px-2 py-0.5 text-xs">
+      {value || "—"}
+    </button>
+  );
+}
+
+function formatMoney(n) {
+  const num = Number(n);
+  if (!n || Number.isNaN(num)) return "—";
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000) return `$${(num / 1_000_000).toFixed(1)}m`;
+  if (abs >= 1_000) return `$${(num / 1_000).toFixed(0)}k`;
+  return `$${num.toFixed(0)}`;
+}
+
 const CSS = `
 .xb-root{font-family:'Segoe UI Light','Segoe UI',system-ui,-apple-system,Roboto,sans-serif;font-weight:300}
 .xb-root input,.xb-root textarea,.xb-root select,.xb-root button{font-family:inherit;font-weight:inherit;color:inherit}
@@ -279,9 +314,21 @@ function Area({ value, onChange, placeholder }) {
 
 /* ---------- overview ---------- */
 function Overview({ state, setSLW, setPriority, setProject, setView, openCount }) {
+  const { projects } = state;
+  const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
+  const atRisk = projects.filter((p) => p.health === "amber").length;
+  const issues = projects.filter((p) => p.health === "red").length;
+
   return (
     <div className="max-w-5xl">
       <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
+
+      <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <KpiCard label="Total projects" value={projects.length} />
+        <KpiCard label="Program budget" value={formatMoney(totalBudget)} />
+        <KpiCard label="At risk" value={atRisk} color="#B45309" />
+        <KpiCard label="Issues" value={issues} color="#C81E1E" />
+      </div>
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
@@ -294,37 +341,46 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
 
       <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
         <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
-          <div className="col-span-4">Project / phase</div><div className="col-span-2">Overall Health</div>
-          <div className="col-span-2">Program Status</div><div className="col-span-2">Next key milestone</div>
-          <div className="col-span-1">Date</div><div className="col-span-1 text-center">Open Actions</div>
+          <div className="col-span-3">Project / phase</div>
+          <div className="col-span-2">Budget</div>
+          <div className="col-span-1 text-center">Design</div>
+          <div className="col-span-1 text-center">Program</div>
+          <div className="col-span-1 text-center">Budget</div>
+          <div className="col-span-1 text-center">Risk</div>
+          <div className="col-span-2">Next key milestone</div>
+          <div className="col-span-1 text-center">Open</div>
         </div>
-        {state.projects.map((p) => {
-          const Tr = TREND[p.trend], rag = RAG[p.health];
-          return (
-            <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50">
-              <button className="col-span-4 text-left" onClick={() => setView(p.id)}>
-                <div className="xb-head text-black">{p.name || "Untitled"}</div>
-                <div className="text-xs text-gray-400">{p.phase || "—"}</div>
-              </button>
-              <div className="col-span-2 flex items-center gap-1.5">
-                <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
-                  className="xb-head rounded px-2 py-0.5 text-xs" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
-                <button onClick={() => setProject(p.id, { trend: TREND_ORDER[(TREND_ORDER.indexOf(p.trend) + 1) % 3] })}><Tr size={15} color={TREND_COLOR[p.trend]} /></button>
-              </div>
-              <div className="col-span-2 text-xs" style={{ color: rag.fg }}>
-                <Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="variance" className="w-full" />
-              </div>
-              <div className="col-span-2 text-xs text-gray-600">
-                <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="w-full" />
-              </div>
-              <div className="col-span-1 text-xs text-gray-600">
-                <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full" />
-              </div>
-              <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
+        {projects.map((p) => (
+          <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50">
+            <button className="col-span-3 text-left" onClick={() => setView(p.id)}>
+              <div className="xb-head text-black">{p.name || "Untitled"}</div>
+              <div className="text-xs text-gray-400">{p.phase || "—"}</div>
+            </button>
+            <div className="col-span-2 flex items-center gap-1 text-xs text-gray-600">
+              <span className="text-gray-400">$</span>
+              <input type="number" value={p.budgetAmount ?? ""} placeholder="amount"
+                onChange={(e) => setProject(p.id, { budgetAmount: e.target.value === "" ? null : Number(e.target.value) })}
+                className="w-full bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100" />
             </div>
-          );
-        })}
+            <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
+            <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
+            <div className="col-span-1"><LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} /></div>
+            <div className="col-span-1"><LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} /></div>
+            <div className="col-span-2 text-xs text-gray-600">
+              <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="w-full" />
+              <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full text-gray-400" />
+            </div>
+            <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
+          </div>
+        ))}
+        <div className="grid grid-cols-12 gap-2 items-center border-t-2 border-gray-200 bg-gray-50 px-4 py-2.5 text-sm">
+          <div className="col-span-3 xb-head text-gray-600">Program total</div>
+          <div className="col-span-2 xb-head text-black">{formatMoney(totalBudget)}</div>
+          <div className="col-span-7" />
+        </div>
       </div>
+
+      <ProgramTimeline projects={projects} />
 
       <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
@@ -338,6 +394,88 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
         </ol>
       </div>
     </div>
+  );
+}
+
+function KpiCard({ label, value, color }) {
+  return (
+    <div className="rounded-lg border border-gray-200 bg-white p-3">
+      <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1">{label}</div>
+      <div className="xb-head text-2xl" style={color ? { color } : undefined}>{value}</div>
+    </div>
+  );
+}
+
+/* ---------- program timeline (home page) ---------- */
+const PROGRAM_PHASES = [
+  { key: "design", label: "Design", color: "#3B82F6" },
+  { key: "tender", label: "Tender", color: "#F59E0B" },
+  { key: "construction", label: "Construction", color: ACCENT },
+  { key: "operationalisation", label: "Operationalisation", color: "#9CA3AF" },
+];
+
+function ProgramTimeline({ projects }) {
+  const allDates = [];
+  for (const p of projects) {
+    for (const { key } of PROGRAM_PHASES) {
+      const s = parseISODate(p.phases?.[key]?.start);
+      const e = parseISODate(p.phases?.[key]?.end);
+      if (s != null) allDates.push(s);
+      if (e != null) allDates.push(e);
+    }
+  }
+
+  return (
+    <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
+      <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program timeline</span>
+        <div className="flex items-center gap-3 text-[11px] text-gray-500">
+          {PROGRAM_PHASES.map((ph) => (
+            <span key={ph.key} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: ph.color }} /> {ph.label}</span>
+          ))}
+        </div>
+      </div>
+
+      {allDates.length === 0 ? (
+        <p className="text-xs text-gray-300">Set phase dates on each project to see them plotted here.</p>
+      ) : (
+        (() => {
+          const min = Math.min(...allDates), max = Math.max(...allDates);
+          const span = max - min || 1;
+          const todayPct = clampPct((Date.now() - min) / span);
+          return (
+            <div className="grid gap-y-2.5 items-center" style={{ gridTemplateColumns: "9rem 1fr" }}>
+              {projects.map((p) => (
+                <FragmentRow key={p.id} name={p.name || "Untitled"}>
+                  <div className="relative h-5 rounded bg-gray-50">
+                    <div className="absolute top-0 bottom-0 border-l border-dashed border-black/30" style={{ left: `${todayPct}%` }} />
+                    {PROGRAM_PHASES.map((ph) => {
+                      const s = parseISODate(p.phases?.[ph.key]?.start);
+                      const e = parseISODate(p.phases?.[ph.key]?.end);
+                      if (s == null || e == null || e <= s) return null;
+                      const left = clampPct((s - min) / span);
+                      const width = clampPct((e - min) / span) - left;
+                      return (
+                        <div key={ph.key} title={`${ph.label}: ${formatDateLabel(p.phases[ph.key].start)} – ${formatDateLabel(p.phases[ph.key].end)}`}
+                          className="absolute top-0.5 bottom-0.5 rounded-sm" style={{ left: `${left}%`, width: `${width}%`, background: ph.color }} />
+                      );
+                    })}
+                  </div>
+                </FragmentRow>
+              ))}
+            </div>
+          );
+        })()
+      )}
+    </div>
+  );
+}
+function FragmentRow({ name, children }) {
+  return (
+    <>
+      <div className="text-xs text-gray-600 truncate pr-2">{name}</div>
+      {children}
+    </>
   );
 }
 
