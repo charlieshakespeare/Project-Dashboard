@@ -69,6 +69,11 @@ const CSS = `
 .xb-accent:hover{background:#83BC46}
 .xb-navactive{background:#F1F8E6 !important;border-color:${ACCENT} !important;color:#3F6B16 !important}
 .xb-root input::placeholder,.xb-root textarea::placeholder{color:#cbd5e1}
+@media print {
+  @page { margin: 12mm; }
+  body, .xb-root { background: #fff !important; min-height: 0 !important; }
+  .xb-root table tr { break-inside: avoid; }
+}
 `;
 
 export default function ProgramReviewDashboard({ session, onSignOut }) {
@@ -1130,6 +1135,74 @@ function approvalLabel(status) {
   return APPROVAL_STATUSES.find((s) => s.value === status)?.label ?? "Not started";
 }
 
+const ACTION_STATUS_LABELS = { new: "New", carried: "Carried over" };
+
+// `due` is freeform text (placeholder "DD Mon", no year) rather than an ISO date, so
+// this is a best-effort parse: try it as-is first, then retry with the current year
+// appended for browsers that can't parse a bare day+month.
+function parseDueDate(due) {
+  if (!due) return null;
+  const direct = Date.parse(due);
+  if (!Number.isNaN(direct)) return direct;
+  const withYear = Date.parse(`${due} ${new Date().getFullYear()}`);
+  return Number.isNaN(withYear) ? null : withYear;
+}
+function isOverdue(due) {
+  const t = parseDueDate(due);
+  if (t == null) return false;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return t < startOfToday.getTime();
+}
+
+function KeyActionsSummary({ projects }) {
+  const groups = projects
+    .map((p) => ({ p, rows: p.actions.filter((a) => !a.closed) }))
+    .filter((g) => g.rows.length > 0);
+  const totalOpen = groups.reduce((sum, g) => sum + g.rows.length, 0);
+  if (totalOpen === 0) return null;
+
+  return (
+    <div className="mt-4 break-inside-avoid">
+      <h2 className="xb-head text-sm mb-0.5">Key actions</h2>
+      <p className="text-xs text-gray-500 mb-2">
+        {totalOpen} open action{totalOpen === 1 ? "" : "s"} across {groups.length} project{groups.length === 1 ? "" : "s"}
+      </p>
+      {groups.map(({ p, rows }) => (
+        <div key={p.id} className="mt-3 break-inside-avoid">
+          <h3 className="xb-head text-xs border-b border-gray-300 pb-0.5">{p.name || "Untitled"}</h3>
+          <table className="w-full mt-1 text-xs border-collapse">
+            <thead><tr className="text-left text-gray-400">
+              <th className="py-1 pr-2 font-normal">Action</th>
+              <th className="py-1 px-2 font-normal">Owner</th>
+              <th className="py-1 px-2 font-normal">Due</th>
+              <th className="py-1 pl-2 font-normal">Status</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((a) => {
+                const overdue = isOverdue(a.due);
+                return (
+                  <tr key={a.id} className="border-b border-gray-100">
+                    <td className="py-1 pr-2">{a.text}</td>
+                    <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{a.owner}</td>
+                    <td className="py-1 px-2 whitespace-nowrap" style={overdue ? { color: "#C81E1E" } : undefined}>
+                      {a.due}
+                      {overdue && (
+                        <span className="xb-head ml-1 rounded px-1 py-0.5 text-[9px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Overdue</span>
+                      )}
+                    </td>
+                    <td className="py-1 pl-2 text-gray-500 whitespace-nowrap">{ACTION_STATUS_LABELS[a.status]}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function PrintReport({ state, openCount }) {
   const L = state.program.logos;
   const totalBudget = state.projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
@@ -1172,6 +1245,8 @@ function PrintReport({ state, openCount }) {
       <div className="mt-4"><h2 className="xb-head text-sm mb-1">Agreed priorities</h2>
         <ol className="text-xs space-y-0.5 list-decimal list-inside">{state.priorities.filter(Boolean).map((pr, i) => <li key={i}>{pr}</li>)}</ol>
       </div>
+
+      <KeyActionsSummary projects={state.projects} />
 
       {state.projects.map((p) => {
         const open = p.actions.filter((a) => !a.closed);
