@@ -43,12 +43,13 @@ function LightDot({ value, onClick, title }) {
 const DESIGN_STAGES = ["CD", "DD", "T", "IFT", "IFC"];
 const DESIGN_LABELS = { CD: "Concept Design", DD: "Detailed Design", T: "Tender", IFT: "Issued for Tender", IFC: "Issued for Construction" };
 function DesignBadge({ value, onChange }) {
-  const next = DESIGN_STAGES[(DESIGN_STAGES.indexOf(value) + 1) % DESIGN_STAGES.length];
   return (
-    <button onClick={() => onChange(next)} title={value ? DESIGN_LABELS[value] : "Not started — click to set"}
-      className="xb-head rounded bg-gray-100 text-gray-600 px-2 py-0.5 text-xs">
-      {value || "—"}
-    </button>
+    <select value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
+      title={value ? DESIGN_LABELS[value] : "Not set"}
+      className="xb-head rounded bg-gray-100 text-gray-600 px-1.5 py-0.5 text-xs outline-none">
+      <option value="">—</option>
+      {DESIGN_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+    </select>
   );
 }
 
@@ -951,7 +952,7 @@ function DesignStepper({ value, onChange }) {
     <div className="flex items-center">
       {DESIGN_STAGES.map((stage, i) => (
         <div key={stage} className="flex items-center">
-          <button onClick={() => onChange(stage)} title={DESIGN_LABELS[stage]} className="xb-head rounded px-2 py-1 text-xs"
+          <button onClick={() => onChange(stage === value ? null : stage)} title={DESIGN_LABELS[stage]} className="xb-head rounded px-2 py-1 text-xs"
             style={stage === value ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#9CA3AF" }}>
             {stage}
           </button>

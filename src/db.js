@@ -191,8 +191,15 @@ export async function upsertPriority(programId, position, body) {
   if (error) throw new PermissionError("Couldn't save that priority — you don't have permission to edit this program.");
 }
 
+// These columns reject "" with a 400 (enum/numeric types, not text) — coerce
+// empty string to null before sending, regardless of what the caller passed.
+const NULLABLE_TYPED_COLUMNS = ["design_status", "budget_health", "risk_health", "budget_amount"];
+
 export async function upsertProject(id, patch) {
   const row = toSnakeRow(patch, PROJECT_FIELDS);
+  for (const col of NULLABLE_TYPED_COLUMNS) {
+    if (row[col] === "") row[col] = null;
+  }
   const extraPatch = {};
   if ("keyRisks" in patch) extraPatch.key_risks = patch.keyRisks;
   if ("approvals" in patch) extraPatch.approvals = patch.approvals;
