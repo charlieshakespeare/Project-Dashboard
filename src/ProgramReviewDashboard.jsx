@@ -40,8 +40,8 @@ function LightDot({ value, onClick, title }) {
   );
 }
 
-const DESIGN_STAGES = ["CD", "SD", "TE", "IFT", "IFC"];
-const DESIGN_LABELS = { CD: "Concept Design", SD: "Detailed Design", TE: "Tender", IFT: "Issued for Tender", IFC: "Issued for Construction" };
+const DESIGN_STAGES = ["CD", "DD", "T", "IFT", "IFC"];
+const DESIGN_LABELS = { CD: "Concept Design", DD: "Detailed Design", T: "Tender", IFT: "Issued for Tender", IFC: "Issued for Construction" };
 function DesignBadge({ value, onChange }) {
   const next = DESIGN_STAGES[(DESIGN_STAGES.indexOf(value) + 1) % DESIGN_STAGES.length];
   return (
