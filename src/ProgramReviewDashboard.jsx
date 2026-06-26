@@ -262,7 +262,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
             {view === "overview"
               ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} />
               : view === "team"
-              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} reload={reload} />
+              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
               : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
           </main>
         </div>
@@ -816,7 +816,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
 }
 
 /* ---------- team admin ---------- */
-function TeamView({ state, programId, currentUserId, notify, reload }) {
+function TeamView({ state, programId, currentUserId, notify }) {
   const [members, setMembers] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -866,13 +866,6 @@ function TeamView({ state, programId, currentUserId, notify, reload }) {
     } catch (e) { notify(e.message); }
   };
 
-  const assignPm = async (projectId, userId) => {
-    try {
-      await db.setProjectPm(projectId, userId || null);
-      await reload();
-    } catch (e) { notify(e.message); }
-  };
-
   return (
     <div className="max-w-3xl">
       <h1 className="xb-head text-2xl tracking-tight">Team</h1>
@@ -919,26 +912,95 @@ function TeamView({ state, programId, currentUserId, notify, reload }) {
       )}
 
       <div className="mt-6">
-        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project PMs</div>
-        <p className="text-xs text-gray-400 mb-3">Assigning someone here is what grants them edit access to that project — being a program member alone only lets them view it.</p>
+        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project editors</div>
+        <p className="text-xs text-gray-400 mb-3">Anyone added here can edit that project — being a program member alone only lets them view it. Program leads can edit every project regardless.</p>
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
           {state.projects.map((p) => (
-            <div key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
-              <span className="xb-head flex-1 truncate">{p.name || "Untitled"}</span>
-              {isLead ? (
-                <select value={p.pmId || ""} onChange={(e) => assignPm(p.id, e.target.value)}
-                  className="rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 outline-none">
-                  <option value="">— none —</option>
-                  {members.map((m) => <option key={m.user_id} value={m.user_id}>{m.email}</option>)}
-                </select>
-              ) : (
-                <span className="text-xs text-gray-500">{members.find((m) => m.user_id === p.pmId)?.email || "— none —"}</span>
-              )}
-            </div>
+            <ProjectEditorsBlock key={p.id} project={p} isLead={isLead} notify={notify} />
           ))}
           {state.projects.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No projects.</div>}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ProjectEditorsBlock({ project, isLead, notify }) {
+  const [editors, setEditors] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+
+  const refresh = async () => {
+    try {
+      setEditors(await db.listProjectEditors(project.id));
+    } catch (e) {
+      setLoadErr(e.message);
+    }
+  };
+
+  useEffect(() => {
+    setEditors(null);
+    setLoadErr("");
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id]);
+
+  const addEditor = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setAddErr("");
+    try {
+      await db.addProjectEditor(project.id, newEmail.trim());
+      setNewEmail("");
+      await refresh();
+    } catch (e) {
+      setAddErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeEditor = async (userId) => {
+    try {
+      await db.removeProjectEditor(project.id, userId);
+      await refresh();
+    } catch (e) { notify(e.message); }
+  };
+
+  return (
+    <div className="px-3 py-3 border-t border-gray-50 first:border-t-0">
+      <div className="xb-head text-sm truncate">{project.name || "Untitled"}</div>
+      {loadErr ? (
+        <p className="text-xs text-red-500 mt-1">{loadErr}</p>
+      ) : !editors ? (
+        <p className="text-xs text-gray-400 mt-1">Loading editors…</p>
+      ) : (
+        <>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {editors.map((ed) => (
+              <span key={ed.user_id} className="flex items-center gap-1 rounded-full bg-gray-100 text-gray-600 text-xs px-2 py-0.5">
+                {ed.email}
+                {isLead && (
+                  <button onClick={() => removeEditor(ed.user_id)} title="Remove" className="text-gray-400 hover:text-red-500"><X size={11} /></button>
+                )}
+              </span>
+            ))}
+            {editors.length === 0 && <span className="text-xs text-gray-300">No editors yet.</span>}
+          </div>
+          {isLead && (
+            <form onSubmit={addEditor} className="mt-2 flex items-center gap-2 flex-wrap">
+              <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" required placeholder="name@company.com"
+                className="flex-1 min-w-[180px] rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+              <button type="submit" disabled={busy || !newEmail} className="xb-head rounded px-2.5 py-1 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
+                {busy ? "Adding…" : "Add"}
+              </button>
+              {addErr && <p className="w-full text-xs text-red-500">{addErr}</p>}
+            </form>
+          )}
+        </>
+      )}
     </div>
   );
 }

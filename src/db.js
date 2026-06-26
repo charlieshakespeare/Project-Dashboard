@@ -312,8 +312,20 @@ export async function removeProgramMember(programId, userId) {
   if (error) throw new PermissionError(error.message);
 }
 
-export async function setProjectPm(projectId, userId) {
-  const { error } = await supabase.rpc("set_project_pm", { p_project: projectId, p_user: userId });
+export async function listProjectEditors(projectId) {
+  const { data, error } = await supabase.rpc("list_project_editors", { p_project: projectId });
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function addProjectEditor(projectId, email) {
+  const { data, error } = await supabase.rpc("add_project_editor", { p_project: projectId, p_email: email });
+  if (error) throw new PermissionError(error.message);
+  return data?.[0] ?? null;
+}
+
+export async function removeProjectEditor(projectId, userId) {
+  const { error } = await supabase.rpc("remove_project_editor", { p_project: projectId, p_user: userId });
   if (error) throw new PermissionError(error.message);
 }
 
