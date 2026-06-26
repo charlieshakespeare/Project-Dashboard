@@ -1,9 +1,13 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
 } from "lucide-react";
+import mapboxgl from "mapbox-gl";
+import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
+
+mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
 const ACCENT = "#92D050";
 
@@ -381,6 +385,7 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
       </div>
 
       <ProgramTimeline projects={projects} />
+      <ProjectMap projects={projects} setView={setView} />
 
       <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
@@ -479,6 +484,126 @@ function FragmentRow({ name, children }) {
   );
 }
 
+/* ---------- project map (home page) ---------- */
+function buildMapPopup(p, setView) {
+  const node = document.createElement("div");
+  node.style.fontFamily = "'Segoe UI Light','Segoe UI',system-ui,sans-serif";
+  node.style.minWidth = "150px";
+
+  const title = document.createElement("div");
+  title.textContent = p.name || "Untitled";
+  title.style.fontFamily = "'Segoe UI Semibold','Segoe UI',system-ui,sans-serif";
+  title.style.fontWeight = "600";
+  title.style.fontSize = "13px";
+  title.style.marginBottom = "6px";
+  node.appendChild(title);
+
+  const lights = document.createElement("div");
+  lights.style.display = "flex";
+  lights.style.gap = "8px";
+  lights.style.marginBottom = "8px";
+  [["Program", p.health], ["Budget", p.budgetHealth], ["Risk", p.riskHealth]].forEach(([label, value]) => {
+    const item = document.createElement("span");
+    item.title = `${label} — ${RAG[value].label}`;
+    item.style.display = "inline-flex";
+    item.style.alignItems = "center";
+    item.style.gap = "4px";
+    item.style.fontSize = "10px";
+    item.style.color = "#6B7280";
+    const dot = document.createElement("span");
+    dot.style.width = "8px";
+    dot.style.height = "8px";
+    dot.style.borderRadius = "50%";
+    dot.style.display = "inline-block";
+    dot.style.background = RAG[value].dot;
+    item.appendChild(dot);
+    item.appendChild(document.createTextNode(label));
+    lights.appendChild(item);
+  });
+  node.appendChild(lights);
+
+  const btn = document.createElement("button");
+  btn.textContent = "Open project";
+  btn.style.background = ACCENT;
+  btn.style.color = "#000";
+  btn.style.fontFamily = "'Segoe UI Semibold','Segoe UI',system-ui,sans-serif";
+  btn.style.fontWeight = "600";
+  btn.style.fontSize = "12px";
+  btn.style.padding = "4px 10px";
+  btn.style.borderRadius = "4px";
+  btn.style.border = "none";
+  btn.style.cursor = "pointer";
+  btn.onclick = () => setView(p.id);
+  node.appendChild(btn);
+
+  return node;
+}
+
+function ProjectMap({ projects, setView }) {
+  const mapRef = useRef(null);
+  const markersRef = useRef([]);
+  const located = projects.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  const signature = located.map((p) => `${p.id}:${p.lat}:${p.lng}:${p.health}:${p.budgetHealth}:${p.riskHealth}:${p.name}`).join("|");
+
+  // Stable ref callback (empty deps) so React doesn't tear the map down and
+  // recreate it on every re-render — only when the container actually mounts/unmounts.
+  const initMap = useCallback((node) => {
+    if (node) {
+      if (mapRef.current) return;
+      mapRef.current = new mapboxgl.Map({
+        container: node,
+        style: "mapbox://styles/mapbox/light-v11",
+        center: [133.7751, -25.2744], // camera is repositioned by the marker effect below once data is in
+        zoom: 3,
+      });
+    } else if (mapRef.current) {
+      mapRef.current.remove();
+      mapRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = located.map((p) => {
+      const el = document.createElement("div");
+      el.style.width = "16px";
+      el.style.height = "16px";
+      el.style.borderRadius = "50%";
+      el.style.border = "2px solid #fff";
+      el.style.boxShadow = "0 1px 3px rgba(0,0,0,0.35)";
+      el.style.background = RAG[p.health].dot;
+      el.style.cursor = "pointer";
+      const popup = new mapboxgl.Popup({ offset: 14, maxWidth: "220px" }).setDOMContent(buildMapPopup(p, setView));
+      return new mapboxgl.Marker({ element: el }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(map);
+    });
+
+    if (located.length === 1) {
+      map.jumpTo({ center: [located[0].lng, located[0].lat], zoom: 12 });
+    } else if (located.length > 1) {
+      const bounds = new mapboxgl.LngLatBounds();
+      located.forEach((p) => bounds.extend([p.lng, p.lat]));
+      map.fitBounds(bounds, { padding: 40, maxZoom: 14 });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signature]);
+
+  return (
+    <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
+      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project locations</div>
+      {!mapboxgl.accessToken ? (
+        <p className="text-xs text-gray-300">Set VITE_MAPBOX_TOKEN to enable the map.</p>
+      ) : located.length === 0 ? (
+        <p className="text-xs text-gray-300">Add coordinates on the project pages to see them mapped here.</p>
+      ) : (
+        <div ref={initMap} className="rounded-lg overflow-hidden" style={{ height: 280 }} />
+      )}
+    </div>
+  );
+}
+
 /* ---------- project view ---------- */
 function ProjectView({ p, setProject, schedule, notify, reload }) {
   const Tr = TREND[p.trend], rag = RAG[p.health];
@@ -552,7 +677,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
         </Card>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
+      <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
         <Card label="Design status"><DesignStepper value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></Card>
         <Card label="Budget">
           <div className="flex items-center gap-2">
@@ -561,6 +686,16 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
               onChange={(e) => setProject(p.id, { budgetAmount: e.target.value === "" ? null : Number(e.target.value) })}
               className="xb-head text-sm bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 w-32" />
             <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
+          </div>
+        </Card>
+        <Card label="Location">
+          <div className="flex items-center gap-1.5 text-xs">
+            <input type="number" step="any" value={p.lat ?? ""} placeholder="lat"
+              onChange={(e) => setProject(p.id, { lat: e.target.value === "" ? null : Number(e.target.value) })}
+              className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
+            <input type="number" step="any" value={p.lng ?? ""} placeholder="lng"
+              onChange={(e) => setProject(p.id, { lng: e.target.value === "" ? null : Number(e.target.value) })}
+              className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
           </div>
         </Card>
       </div>
