@@ -316,23 +316,27 @@ function Area({ value, onChange, placeholder }) {
 }
 // Free-text budget entry — accepts shorthand ("3.95m", "840k") via parseMoneyInput,
 // but always stores/redisplays the parsed raw number, never a formatted string.
+// Shows the compact formatted figure ($34m) when not focused, but switches to the
+// full raw number while editing — still accepts typed shorthand ("34m"/"840k") since
+// that goes through the same parseMoneyInput as the committed value does.
 function MoneyInput({ value, onCommit, placeholder, className = "" }) {
-  const [draft, setDraft] = useState(value == null ? "" : String(value));
   const [focused, setFocused] = useState(false);
+  const display = (v) => (v == null ? "" : formatMoney(v).replace(/^\$/, ""));
+  const [draft, setDraft] = useState(display(value));
 
   useEffect(() => {
-    if (!focused) setDraft(value == null ? "" : String(value));
+    if (!focused) setDraft(display(value));
   }, [value, focused]);
 
   return (
     <input type="text" inputMode="decimal" value={draft} placeholder={placeholder}
       onChange={(e) => setDraft(e.target.value)}
-      onFocus={() => setFocused(true)}
+      onFocus={() => { setFocused(true); setDraft(value == null ? "" : String(value)); }}
       onBlur={() => {
         setFocused(false);
         const parsed = parseMoneyInput(draft);
-        setDraft(parsed == null ? "" : String(parsed));
         onCommit(parsed);
+        setDraft(display(parsed));
       }}
       className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${className}`} />
   );
