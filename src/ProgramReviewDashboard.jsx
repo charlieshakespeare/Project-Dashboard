@@ -164,6 +164,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
 
   const active = state.projects.find((p) => p.id === view);
   const openCount = (p) => p.actions.filter((a) => !a.closed).length;
+  const isLead = programs?.find((pr) => pr.id === programId)?.role === "lead";
 
   const rollWeek = async () => {
     if (!window.confirm("Roll to next week? Open actions carry forward, closed actions drop off, and the revision increments.")) return;
@@ -252,7 +253,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
 
           <main className="flex-1 min-w-0 p-6">
             {view === "overview"
-              ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} />
+              ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
               : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
@@ -338,7 +339,7 @@ function MoneyInput({ value, onCommit, placeholder, className = "" }) {
 }
 
 /* ---------- overview ---------- */
-function Overview({ state, setSLW, setPriority, setProject, setView, openCount }) {
+function Overview({ state, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const atRisk = projects.filter((p) => p.health === "amber").length;
@@ -354,6 +355,10 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
         <KpiCard label="At risk" value={atRisk} color="#B45309" />
         <KpiCard label="Issues" value={issues} color="#C81E1E" />
       </div>
+
+      {isLead && (
+        <SharePanel programId={state.program.id} initialEnabled={state.program.shareEnabled} initialToken={state.program.shareToken} notify={notify} />
+      )}
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
@@ -426,6 +431,65 @@ function KpiCard({ label, value, color }) {
     <div className="rounded-lg border border-gray-200 bg-white p-3">
       <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1">{label}</div>
       <div className="xb-head text-2xl" style={color ? { color } : undefined}>{value}</div>
+    </div>
+  );
+}
+
+/* ---------- public share panel (lead-only) ---------- */
+function SharePanel({ programId, initialEnabled, initialToken, notify }) {
+  const [enabled, setEnabled] = useState(initialEnabled);
+  const [token, setToken] = useState(initialToken);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const toggle = async () => {
+    setBusy(true);
+    try {
+      const result = await db.setProgramShare(programId, !enabled);
+      setEnabled(result.shareEnabled);
+      setToken(result.shareToken);
+    } catch (e) { notify(e.message); } finally { setBusy(false); }
+  };
+
+  const regenerate = async () => {
+    if (!window.confirm("Regenerate the share link? The old link will stop working immediately.")) return;
+    setBusy(true);
+    try {
+      setToken(await db.rotateProgramShareToken(programId));
+    } catch (e) { notify(e.message); } finally { setBusy(false); }
+  };
+
+  const link = token ? `${window.location.origin}/share/${token}` : "";
+  const copyLink = () => {
+    navigator.clipboard?.writeText(link);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
+  return (
+    <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Share</div>
+        <button onClick={toggle} disabled={busy} className="xb-head rounded px-3 py-1 text-xs disabled:opacity-50"
+          style={enabled ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#6B7280" }}>
+          {enabled ? "Sharing on" : "Sharing off"}
+        </button>
+      </div>
+      {enabled && token && (
+        <div className="mt-3">
+          <p className="text-xs text-gray-400 mb-1.5">Anyone with this link can view a read-only summary — no sign-in needed.</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <input readOnly value={link} onFocus={(e) => e.target.select()}
+              className="flex-1 min-w-[220px] rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs text-gray-600 outline-none" />
+            <button onClick={copyLink} className="xb-head rounded border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
+              {copied ? "Copied" : "Copy"}
+            </button>
+            <button onClick={regenerate} disabled={busy} className="xb-head rounded border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+              Regenerate link
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -1350,6 +1414,111 @@ function PrintReport({ state, openCount }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* ---------- public share view (no auth, /share/:token) ---------- */
+function ReadOnlyLight({ value, title }) {
+  const rag = RAG[value];
+  return (
+    <span title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto">
+      <Circle size={9} fill={rag.dot} stroke="none" />
+    </span>
+  );
+}
+
+export function ShareView({ token }) {
+  const [data, setData] = useState(undefined); // undefined = loading, null = not active
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await db.getSharedProgram(token);
+        if (!cancelled) setData(result);
+      } catch (e) {
+        if (!cancelled) setError(e.message || "Couldn't load this shared program.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [token]);
+
+  if (error) return <div className="min-h-screen grid place-items-center bg-gray-100 p-6 text-sm text-red-500">{error}</div>;
+  if (data === undefined) return <div className="min-h-screen grid place-items-center bg-gray-100 text-gray-400 text-sm">Loading…</div>;
+  if (data === null) {
+    return (
+      <div className="xb-root min-h-screen grid place-items-center bg-gray-100 text-center p-6">
+        <style>{CSS}</style>
+        <div>
+          <p className="text-sm text-gray-600">This share link isn't active.</p>
+          <p className="text-xs text-gray-400 mt-1">Ask the program lead for a current link.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const { program, projects } = data;
+  const L = program.logos;
+
+  return (
+    <div className="xb-root min-h-screen bg-gray-100 text-black">
+      <style>{CSS}</style>
+      <header className="bg-black text-white">
+        <div className="flex items-center gap-4 px-5 py-3 flex-wrap">
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
+            <span className="xb-head text-[15px]">{program.name}</span>
+          </div>
+          <div className="hidden md:flex items-center gap-2 rounded bg-white px-2 py-1">
+            {L.consultant ? <img src={L.consultant} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[11px] text-gray-500">XBURO</span>}
+            <span className="h-5 w-px bg-gray-200" />
+            {L.client ? <img src={L.client} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[11px] text-gray-500">WDRC</span>}
+          </div>
+          <div className="ml-auto flex items-center gap-2 text-xs text-gray-300">
+            <span className="rounded bg-gray-800 px-2 py-1">Week ending {program.weekEnding || "—"}</span>
+            <span className="rounded bg-gray-800 px-2 py-1">Rev {program.rev}</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex items-center gap-2 bg-amber-50 text-amber-700 text-xs px-4 py-2 border-b border-amber-100">
+        <Circle size={8} fill="#F59E0B" stroke="none" /> Read-only shared view — no sign-in, no edit access.
+      </div>
+
+      <main className="max-w-5xl mx-auto p-6">
+        <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+          <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
+            <div className="col-span-4">Project / phase</div>
+            <div className="col-span-1 text-center">Design Status</div>
+            <div className="col-span-1 text-center">Program</div>
+            <div className="col-span-1 text-center">Budget</div>
+            <div className="col-span-1 text-center">Risk</div>
+            <div className="col-span-4">Next key milestone</div>
+          </div>
+          {projects.map((p) => (
+            <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm">
+              <div className="col-span-4">
+                <div className="xb-head text-black">{p.name || "Untitled"}</div>
+                <div className="text-xs text-gray-400">{p.phase || "—"}</div>
+              </div>
+              <div className="col-span-1 text-center">
+                <span className="xb-head rounded bg-gray-100 text-gray-600 px-1.5 py-0.5 text-xs" title={p.designStatus ? DESIGN_LABELS[p.designStatus] : "Not set"}>
+                  {p.designStatus || "—"}
+                </span>
+              </div>
+              <div className="col-span-1"><ReadOnlyLight value={p.health} title="Program" /></div>
+              <div className="col-span-1"><ReadOnlyLight value={p.budgetHealth} title="Budget" /></div>
+              <div className="col-span-1"><ReadOnlyLight value={p.riskHealth} title="Risk" /></div>
+              <div className="col-span-4 text-xs text-gray-600">{p.nextMilestone || "—"}{p.nextDate && ` · ${p.nextDate}`}</div>
+            </div>
+          ))}
+          {projects.length === 0 && <div className="px-4 py-3 text-xs text-gray-300">No projects.</div>}
+        </div>
+
+        <ProgramTimeline projects={projects} />
+      </main>
     </div>
   );
 }

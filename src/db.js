@@ -159,6 +159,8 @@ export async function loadProgramData(programId) {
       weekEnding: program.week_ending ?? "",
       rev: program.rev ?? 1,
       logos: { consultant: program.logo_consultant_url ?? "", client: program.logo_client_url ?? "" },
+      shareEnabled: program.share_enabled ?? false,
+      shareToken: program.share_token ?? null,
     },
     sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
     priorities,
@@ -327,6 +329,49 @@ export async function addProjectEditor(projectId, email) {
 export async function removeProjectEditor(projectId, userId) {
   const { error } = await supabase.rpc("remove_project_editor", { p_project: projectId, p_user: userId });
   if (error) throw new PermissionError(error.message);
+}
+
+export async function setProgramShare(programId, enabled) {
+  const { data, error } = await supabase.rpc("set_program_share", { p_program: programId, p_enabled: enabled });
+  if (error) throw new PermissionError(error.message);
+  const row = data?.[0];
+  return row ? { shareEnabled: row.share_enabled, shareToken: row.share_token } : null;
+}
+
+export async function rotateProgramShareToken(programId) {
+  const { data, error } = await supabase.rpc("rotate_program_share_token", { p_program: programId });
+  if (error) throw new PermissionError(error.message);
+  return data;
+}
+
+/** Public, no-auth read of a shared program by token — used by the /share/:token
+    route. Returns null (not an error) when the token is wrong or sharing is off. */
+export async function getSharedProgram(token) {
+  const { data, error } = await supabase.rpc("get_shared_program", { p_token: token });
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const program = data.program ?? {};
+  const projects = Array.isArray(data.projects) ? data.projects : [];
+  return {
+    program: {
+      name: program.name ?? "",
+      weekEnding: program.week_ending ?? "",
+      rev: program.rev ?? 1,
+      logos: { consultant: program.logo_consultant_url ?? "", client: program.logo_client_url ?? "" },
+    },
+    projects: projects.map((p, i) => ({
+      id: `shared-${i}`,
+      name: p.name ?? "",
+      phase: p.phase ?? "",
+      designStatus: p.design_status ?? null,
+      health: p.program_health ?? "green",
+      budgetHealth: p.budget_health ?? "green",
+      riskHealth: p.risk_health ?? "green",
+      nextMilestone: p.next_milestone ?? "",
+      nextDate: p.next_date ?? "",
+      phases: { ...DEFAULT_PHASES, ...(p.phases ?? {}) },
+    })),
+  };
 }
 
 /** Debounced per-row writes: patches to the same key within the window are merged into

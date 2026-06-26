@@ -1,10 +1,20 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
-import ProgramReviewDashboard from "./ProgramReviewDashboard.jsx";
+import ProgramReviewDashboard, { ShareView } from "./ProgramReviewDashboard.jsx";
 
 const ACCENT = "#92D050";
 
+// /share/:token is public — resolve it before any auth/session check below,
+// so a signed-out (or signed-in, doesn't matter) visitor never hits the login gate.
+const SHARE_PATH = /^\/share\/([^/]+)\/?$/;
+
 export default function App() {
+  const shareMatch = window.location.pathname.match(SHARE_PATH);
+  if (shareMatch) return <ShareView token={decodeURIComponent(shareMatch[1])} />;
+  return <AuthenticatedApp />;
+}
+
+function AuthenticatedApp() {
   const [session, setSession] = useState(undefined); // undefined = still checking
 
   useEffect(() => {
