@@ -1100,37 +1100,42 @@ function DesignStepper({ value, onChange }) {
   );
 }
 
-const APPROVAL_ROWS = [
-  { key: "da", label: "DA" },
-  { key: "ba", label: "BA" },
-  { key: "plumbing", label: "Plumbing" },
-];
 const APPROVAL_STATUSES = [
   { value: "not_started", label: "Not started", bg: "#F3F4F6", fg: "#6B7280" },
   { value: "in_progress", label: "In progress", bg: "#FEF3E2", fg: "#B45309" },
   { value: "approved", label: "Approved", bg: "#EAF6DA", fg: "#4F7A1F" },
 ];
 function ApprovalsBlock({ p, setProject }) {
-  const setApproval = (key, patch) => {
-    setProject(p.id, { approvals: { ...p.approvals, [key]: { ...p.approvals[key], ...patch } } });
+  const setApproval = (id, patch) => {
+    setProject(p.id, { approvals: p.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
+  };
+  const addApproval = () => {
+    setProject(p.id, { approvals: [...p.approvals, { id: crypto.randomUUID(), name: "", status: "not_started", date: "" }] });
+  };
+  const removeApproval = (id) => {
+    setProject(p.id, { approvals: p.approvals.filter((a) => a.id !== id) });
   };
   return (
     <div className="mt-6 rounded-lg border border-gray-200 bg-white">
-      <div className="xb-head px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">Approvals</div>
-      {APPROVAL_ROWS.map((row) => {
-        const a = p.approvals[row.key];
+      <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
+        <span className="xb-head text-xs uppercase tracking-wide text-gray-400">Approvals</span>
+        <button onClick={addApproval} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+      </div>
+      {p.approvals.map((a) => {
         const idx = Math.max(0, APPROVAL_STATUSES.findIndex((s) => s.value === a.status));
         const st = APPROVAL_STATUSES[idx];
         return (
-          <div key={row.key} className="flex items-center gap-3 px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
-            <span className="xb-head w-20 shrink-0">{row.label}</span>
-            <button onClick={() => setApproval(row.key, { status: APPROVAL_STATUSES[(idx + 1) % APPROVAL_STATUSES.length].value })}
-              className="xb-head rounded px-2.5 py-1 text-xs" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
-            <input type="date" value={a.date || ""} onChange={(e) => setApproval(row.key, { date: e.target.value })}
-              className="ml-auto rounded border border-gray-200 px-1.5 py-1 text-xs text-gray-500 outline-none" />
+          <div key={a.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
+            <Inp value={a.name} onChange={(v) => setApproval(a.id, { name: v })} placeholder="approval name" className="flex-1 min-w-0" />
+            <button onClick={() => setApproval(a.id, { status: APPROVAL_STATUSES[(idx + 1) % APPROVAL_STATUSES.length].value })}
+              className="xb-head rounded px-2.5 py-1 text-xs shrink-0" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
+            <input type="date" value={a.date || ""} onChange={(e) => setApproval(a.id, { date: e.target.value })}
+              className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
+            <button onClick={() => removeApproval(a.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
           </div>
         );
       })}
+      {p.approvals.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No approvals logged.</div>}
     </div>
   );
 }
@@ -1391,9 +1396,11 @@ function PrintReport({ state, openCount }) {
         return (
           <div key={p.id} className="mt-5 break-inside-avoid">
             <h2 className="xb-head text-sm border-b border-gray-300 pb-0.5">{p.name} <span className="text-gray-400">· {p.phase}</span></h2>
-            <div className="text-xs text-gray-600 mt-1">
-              Approvals — DA: {approvalLabel(p.approvals.da.status)}, BA: {approvalLabel(p.approvals.ba.status)}, Plumbing: {approvalLabel(p.approvals.plumbing.status)}
-            </div>
+            {p.approvals.length > 0 && (
+              <div className="text-xs text-gray-600 mt-1">
+                Approvals — {p.approvals.map((a) => `${a.name || "Unnamed"}: ${approvalLabel(a.status)}`).join(", ")}
+              </div>
+            )}
             {p.keyRisks.filter(Boolean).length > 0 && (
               <ul className="text-xs mt-1 list-disc list-inside">
                 {p.keyRisks.filter(Boolean).map((risk, i) => (

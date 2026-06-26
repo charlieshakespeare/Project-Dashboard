@@ -27,11 +27,24 @@ const PROJECT_FIELDS = {
   riskHealth: "risk_health",
 };
 
-export const DEFAULT_APPROVALS = {
-  da: { status: "not_started", date: "" },
-  ba: { status: "not_started", date: "" },
-  plumbing: { status: "not_started", date: "" },
-};
+// Approvals used to be a fixed { da, ba, plumbing } object; it's now a free-form
+// array so projects can add/remove/rename approval items. Old rows still have the
+// object shape on read — convert them once here so the rest of the app only ever
+// sees an array.
+const OLD_APPROVAL_LABELS = { da: "DA", ba: "BA", plumbing: "Plumbing" };
+function migrateApprovals(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw).map(([key, val]) => ({
+      id: crypto.randomUUID(),
+      name: OLD_APPROVAL_LABELS[key] ?? key,
+      status: val?.status ?? "not_started",
+      date: val?.date ?? "",
+    }));
+  }
+  return [];
+}
+
 export const DEFAULT_PHASES = {
   design: { start: "", end: "" },
   tender: { start: "", end: "" },
@@ -76,7 +89,7 @@ function projectFromRow(row) {
     budgetAmount: row.budget_amount ?? null,
     budgetHealth: row.budget_health ?? "green",
     riskHealth: row.risk_health ?? "green",
-    approvals: { ...DEFAULT_APPROVALS, ...(row.extra?.approvals ?? {}) },
+    approvals: migrateApprovals(row.extra?.approvals),
     phases: { ...DEFAULT_PHASES, ...(row.extra?.phases ?? {}) },
     lat: row.extra?.lat ?? null,
     lng: row.extra?.lng ?? null,
