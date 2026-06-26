@@ -6,6 +6,7 @@ import {
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
+import { formatMoney, parseMoneyInput } from "./format.js";
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -51,15 +52,6 @@ function DesignBadge({ value, onChange }) {
       {DESIGN_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
     </select>
   );
-}
-
-function formatMoney(n) {
-  const num = Number(n);
-  if (!n || Number.isNaN(num)) return "—";
-  const abs = Math.abs(num);
-  if (abs >= 1_000_000) return `$${(num / 1_000_000).toFixed(1)}m`;
-  if (abs >= 1_000) return `$${(num / 1_000).toFixed(0)}k`;
-  return `$${num.toFixed(0)}`;
 }
 
 const CSS = `
@@ -321,6 +313,29 @@ function Area({ value, onChange, placeholder }) {
   return <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={2}
     className="w-full resize-y bg-transparent outline-none rounded px-1.5 py-1 -mx-1.5 focus:bg-gray-100 text-sm leading-relaxed" />;
 }
+// Free-text budget entry — accepts shorthand ("3.95m", "840k") via parseMoneyInput,
+// but always stores/redisplays the parsed raw number, never a formatted string.
+function MoneyInput({ value, onCommit, placeholder, className = "" }) {
+  const [draft, setDraft] = useState(value == null ? "" : String(value));
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(value == null ? "" : String(value));
+  }, [value, focused]);
+
+  return (
+    <input type="text" inputMode="decimal" value={draft} placeholder={placeholder}
+      onChange={(e) => setDraft(e.target.value)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = parseMoneyInput(draft);
+        setDraft(parsed == null ? "" : String(parsed));
+        onCommit(parsed);
+      }}
+      className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${className}`} />
+  );
+}
 
 /* ---------- overview ---------- */
 function Overview({ state, setSLW, setPriority, setProject, setView, openCount }) {
@@ -368,9 +383,7 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount }
             </button>
             <div className="col-span-2 flex items-center gap-1 text-xs text-gray-600">
               <span className="text-gray-400">$</span>
-              <input type="number" value={p.budgetAmount ?? ""} placeholder="amount"
-                onChange={(e) => setProject(p.id, { budgetAmount: e.target.value === "" ? null : Number(e.target.value) })}
-                className="w-full bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100" />
+              <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="w-full" />
             </div>
             <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
             <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
@@ -728,9 +741,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
         <Card label="Budget">
           <div className="flex items-center gap-2">
             <span className="text-gray-400 text-sm">$</span>
-            <input type="number" value={p.budgetAmount ?? ""} placeholder="amount"
-              onChange={(e) => setProject(p.id, { budgetAmount: e.target.value === "" ? null : Number(e.target.value) })}
-              className="xb-head text-sm bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 w-32" />
+            <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="xb-head text-sm w-32" />
             <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
           </div>
         </Card>
