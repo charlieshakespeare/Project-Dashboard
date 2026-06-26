@@ -552,14 +552,31 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
         </Card>
       </div>
 
+      <div className="mt-3 grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <Card label="Design status"><DesignStepper value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></Card>
+        <Card label="Budget">
+          <div className="flex items-center gap-2">
+            <span className="text-gray-400 text-sm">$</span>
+            <input type="number" value={p.budgetAmount ?? ""} placeholder="amount"
+              onChange={(e) => setProject(p.id, { budgetAmount: e.target.value === "" ? null : Number(e.target.value) })}
+              className="xb-head text-sm bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 w-32" />
+            <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
+          </div>
+        </Card>
+      </div>
+
       <ConstructionTimeline p={p} setProject={setProject} />
+      <PhaseEditor p={p} setProject={setProject} />
 
       <div className="mt-3 rounded-lg border border-red-100 p-3" style={{ background: "#FEF6F6" }}>
         <div className="flex items-start gap-2">
           <AlertTriangle size={15} className="text-red-500 mt-0.5 shrink-0" />
           <div className="flex-1">
             <div className="flex items-center justify-between">
-              <span className="xb-head text-xs text-red-700">Key risk / issues</span>
+              <span className="flex items-center gap-2">
+                <span className="xb-head text-xs text-red-700">Key risk / issues</span>
+                <LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} />
+              </span>
               <button onClick={() => setProject(p.id, { keyRisks: [...p.keyRisks, ""] })}
                 className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size={12} /> Add risk</button>
             </div>
@@ -575,6 +592,8 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
           </div>
         </div>
       </div>
+
+      <ApprovalsBlock p={p} setProject={setProject} />
 
       <section className="mt-6">
         <div className="flex items-center justify-between mb-2">
@@ -746,6 +765,84 @@ function TeamView({ state, programId, currentUserId, notify, reload }) {
 function Card({ label, children }) {
   return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
 }
+
+function DesignStepper({ value, onChange }) {
+  return (
+    <div className="flex items-center">
+      {DESIGN_STAGES.map((stage, i) => (
+        <div key={stage} className="flex items-center">
+          <button onClick={() => onChange(stage)} title={DESIGN_LABELS[stage]} className="xb-head rounded px-2 py-1 text-xs"
+            style={stage === value ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#9CA3AF" }}>
+            {stage}
+          </button>
+          {i < DESIGN_STAGES.length - 1 && <span className="h-px w-3 bg-gray-200" />}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const APPROVAL_ROWS = [
+  { key: "da", label: "DA" },
+  { key: "ba", label: "BA" },
+  { key: "plumbing", label: "Plumbing" },
+];
+const APPROVAL_STATUSES = [
+  { value: "not_started", label: "Not started", bg: "#F3F4F6", fg: "#6B7280" },
+  { value: "in_progress", label: "In progress", bg: "#FEF3E2", fg: "#B45309" },
+  { value: "approved", label: "Approved", bg: "#EAF6DA", fg: "#4F7A1F" },
+];
+function ApprovalsBlock({ p, setProject }) {
+  const setApproval = (key, patch) => {
+    setProject(p.id, { approvals: { ...p.approvals, [key]: { ...p.approvals[key], ...patch } } });
+  };
+  return (
+    <div className="mt-6 rounded-lg border border-gray-200 bg-white">
+      <div className="xb-head px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">Approvals</div>
+      {APPROVAL_ROWS.map((row) => {
+        const a = p.approvals[row.key];
+        const idx = Math.max(0, APPROVAL_STATUSES.findIndex((s) => s.value === a.status));
+        const st = APPROVAL_STATUSES[idx];
+        return (
+          <div key={row.key} className="flex items-center gap-3 px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
+            <span className="xb-head w-20 shrink-0">{row.label}</span>
+            <button onClick={() => setApproval(row.key, { status: APPROVAL_STATUSES[(idx + 1) % APPROVAL_STATUSES.length].value })}
+              className="xb-head rounded px-2.5 py-1 text-xs" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
+            <input type="date" value={a.date || ""} onChange={(e) => setApproval(row.key, { date: e.target.value })}
+              className="ml-auto rounded border border-gray-200 px-1.5 py-1 text-xs text-gray-500 outline-none" />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PhaseEditor({ p, setProject }) {
+  const setPhase = (key, patch) => {
+    setProject(p.id, { phases: { ...p.phases, [key]: { ...p.phases[key], ...patch } } });
+  };
+  return (
+    <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
+      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-3">Program phases</div>
+      <div className="space-y-2">
+        {PROGRAM_PHASES.map((ph) => {
+          const seg = p.phases[ph.key];
+          return (
+            <div key={ph.key} className="flex items-center gap-3 text-sm">
+              <span className="flex items-center gap-1.5 w-44 shrink-0"><span className="h-2 w-2 rounded-sm" style={{ background: ph.color }} /> {ph.label}</span>
+              <input type="date" value={seg.start || ""} onChange={(e) => setPhase(ph.key, { start: e.target.value })}
+                className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+              <span className="text-gray-300">→</span>
+              <input type="date" value={seg.end || ""} onChange={(e) => setPhase(ph.key, { end: e.target.value })}
+                className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function CodeList({ title, rows, onChange, onAdd, onRemove, dateInputType = "text" }) {
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
