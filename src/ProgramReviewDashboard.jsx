@@ -253,7 +253,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
 
           <main className="flex-1 min-w-0 p-6">
             {view === "overview"
-              ? <Overview state={state} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
+              ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
               : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
@@ -343,7 +343,7 @@ function MoneyInput({ value, onCommit, placeholder, className = "" }) {
 }
 
 /* ---------- overview ---------- */
-function Overview({ state, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
+function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const atRisk = projects.filter((p) => p.health === "amber").length;
@@ -361,7 +361,7 @@ function Overview({ state, setSLW, setPriority, setProject, setView, openCount, 
       </div>
 
       {isLead && (
-        <SharePanel programId={state.program.id} initialEnabled={state.program.shareEnabled} initialToken={state.program.shareToken} notify={notify} />
+        <SharePanel programId={state.program.id} program={state.program} setProgram={setProgram} notify={notify} />
       )}
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
@@ -440,9 +440,12 @@ function KpiCard({ label, value, color }) {
 }
 
 /* ---------- public share panel (lead-only) ---------- */
-function SharePanel({ programId, initialEnabled, initialToken, notify }) {
-  const [enabled, setEnabled] = useState(initialEnabled);
-  const [token, setToken] = useState(initialToken);
+// Derives enabled/token from the live `program` object (held in ProgramReviewDashboard's
+// long-lived state) rather than mirroring them into local state — local state would
+// reseed from stale props every time this panel remounts (e.g. navigating away to a
+// project and back unmounts Overview, and the share state would silently revert).
+function SharePanel({ programId, program, setProgram, notify }) {
+  const { shareEnabled: enabled, shareToken: token } = program;
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -450,8 +453,7 @@ function SharePanel({ programId, initialEnabled, initialToken, notify }) {
     setBusy(true);
     try {
       const result = await db.setProgramShare(programId, !enabled);
-      setEnabled(result.shareEnabled);
-      setToken(result.shareToken);
+      setProgram({ shareEnabled: result.shareEnabled, shareToken: result.shareToken });
     } catch (e) { notify(e.message); } finally { setBusy(false); }
   };
 
@@ -459,7 +461,8 @@ function SharePanel({ programId, initialEnabled, initialToken, notify }) {
     if (!window.confirm("Regenerate the share link? The old link will stop working immediately.")) return;
     setBusy(true);
     try {
-      setToken(await db.rotateProgramShareToken(programId));
+      const newToken = await db.rotateProgramShareToken(programId);
+      setProgram({ shareToken: newToken });
     } catch (e) { notify(e.message); } finally { setBusy(false); }
   };
 
