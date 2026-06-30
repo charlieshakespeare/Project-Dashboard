@@ -716,6 +716,8 @@ function buildMapPopup(p, setView) {
   return node;
 }
 
+const AU_CENTER = [133.7751, -25.2744]; // shared with LocationField's geocoding proximity bias
+
 function ProjectMap({ projects, setView }) {
   const mapRef = useRef(null);
   const markersRef = useRef([]);
@@ -730,7 +732,7 @@ function ProjectMap({ projects, setView }) {
       mapRef.current = new mapboxgl.Map({
         container: node,
         style: "mapbox://styles/mapbox/light-v11",
-        center: [133.7751, -25.2744], // camera is repositioned by the marker effect below once data is in
+        center: AU_CENTER, // camera is repositioned by the marker effect below once data is in
         zoom: 3,
       });
     } else if (mapRef.current) {
@@ -793,6 +795,91 @@ function ProjectMap({ projects, setView }) {
         <p className="text-xs text-gray-300">Add coordinates on the project pages to see them mapped here.</p>
       ) : (
         <div ref={initMap} className="rounded-lg overflow-hidden" style={{ height: 280 }} />
+      )}
+    </div>
+  );
+}
+
+/* ---------- location (address search, project page) ---------- */
+// Mapbox Geocoding API — same public token as the map above, biased to Australia so
+// local addresses rank first. Stores lat/lng (source of truth for markers) + the chosen
+// place name; raw coordinates are never shown to the user.
+function LocationField({ lat, lng, address, onChange }) {
+  const hasLocation = Number.isFinite(lat) && Number.isFinite(lng);
+  const [editing, setEditing] = useState(!hasLocation);
+  const [query, setQuery] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!editing || query.trim().length < 3) { setSuggestions([]); setOpen(false); return; }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      setLoading(true);
+      setError("");
+      const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json`
+        + `?access_token=${mapboxgl.accessToken}&country=AU&proximity=${AU_CENTER[0]},${AU_CENTER[1]}&limit=5`;
+      fetch(url)
+        .then((res) => { if (!res.ok) throw new Error("Search failed"); return res.json(); })
+        .then((data) => { if (!cancelled) { setSuggestions(data.features ?? []); setOpen(true); } })
+        .catch(() => { if (!cancelled) { setError("Couldn't search right now."); setSuggestions([]); setOpen(true); } })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [query, editing]);
+
+  const pick = (feature) => {
+    const [flng, flat] = feature.center;
+    onChange({ lat: flat, lng: flng, address: feature.place_name });
+    setEditing(false);
+    setQuery("");
+    setSuggestions([]);
+    setOpen(false);
+  };
+
+  const clear = () => {
+    onChange({ lat: null, lng: null, address: null });
+    setEditing(true);
+    setQuery("");
+  };
+
+  if (!mapboxgl.accessToken) {
+    return <p className="text-xs text-gray-300">Set VITE_MAPBOX_TOKEN to enable address search.</p>;
+  }
+
+  if (!editing) {
+    return (
+      <div className="flex items-center gap-1.5 text-xs">
+        <span className="flex-1 truncate text-gray-700">{address || "Location set"}</span>
+        <button onClick={() => setEditing(true)} className="text-gray-400 hover:text-black shrink-0">Change</button>
+        <button onClick={clear} title="Clear location" className="text-gray-300 hover:text-red-500 shrink-0"><X size={13} /></button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative">
+      <div className="flex items-center gap-1.5">
+        <input type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search address…"
+          onFocus={() => suggestions.length > 0 && setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          className="w-full rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+        {hasLocation && (
+          <button onClick={() => { setEditing(false); setQuery(""); }} title="Cancel" className="text-gray-300 hover:text-gray-600 shrink-0"><X size={13} /></button>
+        )}
+      </div>
+      {open && (
+        <div className="absolute z-10 mt-1 w-full rounded border border-gray-200 bg-white shadow-lg text-xs max-h-48 overflow-auto">
+          {loading && <div className="px-2 py-1.5 text-gray-400">Searching…</div>}
+          {!loading && error && <div className="px-2 py-1.5 text-red-500">{error}</div>}
+          {!loading && !error && suggestions.length === 0 && <div className="px-2 py-1.5 text-gray-300">No matches.</div>}
+          {!loading && suggestions.map((f) => (
+            <button key={f.id} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(f)}
+              className="block w-full text-left px-2 py-1.5 hover:bg-gray-50 truncate">{f.place_name}</button>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -906,14 +993,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
           </div>
         </Card>
         <Card label="Location">
-          <div className="flex items-center gap-1.5 text-xs">
-            <input type="number" step="any" value={p.lat ?? ""} placeholder="lat"
-              onChange={(e) => setProject(p.id, { lat: e.target.value === "" ? null : Number(e.target.value) })}
-              className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
-            <input type="number" step="any" value={p.lng ?? ""} placeholder="lng"
-              onChange={(e) => setProject(p.id, { lng: e.target.value === "" ? null : Number(e.target.value) })}
-              className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
-          </div>
+          <LocationField lat={p.lat} lng={p.lng} address={p.address} onChange={(loc) => setProject(p.id, loc)} />
         </Card>
       </div>
 

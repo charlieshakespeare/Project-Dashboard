@@ -120,6 +120,7 @@ function projectFromRow(row) {
     phases: migratePhases(row.extra?.phases),
     lat: row.extra?.lat ?? null,
     lng: row.extra?.lng ?? null,
+    address: row.extra?.address ?? null,
     actions: [],
     milestones: [],
     decisions: [],
@@ -282,6 +283,7 @@ export async function upsertProject(id, patch) {
   if ("phases" in patch) extraPatch.phases = patch.phases;
   if ("lat" in patch) extraPatch.lat = patch.lat;
   if ("lng" in patch) extraPatch.lng = patch.lng;
+  if ("address" in patch) extraPatch.address = patch.address;
   if (Object.keys(extraPatch).length > 0) {
     // `extra` is a single jsonb column shared by key_risks/approvals/phases, so a plain
     // column write would clobber whichever of those wasn't part of this patch — read the
