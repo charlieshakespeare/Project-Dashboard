@@ -5,13 +5,18 @@ import { useRoute } from "./router.js";
 
 const ACCENT = "#92D050";
 
-// /share/:token is public — resolve it before any auth/session check below,
-// so a signed-out (or signed-in, doesn't matter) visitor never hits the login gate.
+// /share/:token is public — resolve it before any auth/session check below, so a
+// signed-out (or signed-in, doesn't matter) visitor never hits the login gate or the
+// authenticated app shell. This check must hold as a standing guarantee, not just on
+// first load — using useRoute() (rather than a one-off window.location.pathname read)
+// means it's re-evaluated on every client-side navigation too, so nothing inside the
+// authenticated app could ever client-route its way past this gate into a share URL.
 const SHARE_PATH = /^\/share\/([^/]+)\/?$/;
 const PROGRAM_PATH = /^\/program\/([^/]+)\/?$/;
 
 export default function App() {
-  const shareMatch = window.location.pathname.match(SHARE_PATH);
+  const path = useRoute();
+  const shareMatch = path.match(SHARE_PATH);
   if (shareMatch) return <ShareView token={decodeURIComponent(shareMatch[1])} />;
   return <AuthenticatedApp />;
 }

@@ -1569,6 +1569,17 @@ function ReadOnlyLight({ value, title }) {
   );
 }
 
+// Sealed, single-program view — this is the entire contract for /share/:token and
+// must hold regardless of whether the visitor also happens to have an authenticated
+// session elsewhere in the same browser:
+//   - the ONLY network call this component (or anything it renders) makes is
+//     db.getSharedProgram(token), i.e. the get_shared_program RPC — no other RPC,
+//     no direct table query, no loading of the viewer's own program list.
+//   - nothing rendered here is a link, button, or onClick that reaches "/", a
+//     program route, or another share token — no nav, no switcher, no Team/admin,
+//     no sign-in prompt, no roll-week, no edit controls. ReadOnlyLight below is a
+//     <span>, not a <button>, on purpose.
+// Adding any interactive element or extra data fetch here breaks that contract.
 export function ShareView({ token }) {
   const [data, setData] = useState(undefined); // undefined = loading, null = not active
   const [error, setError] = useState("");
