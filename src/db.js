@@ -127,6 +127,40 @@ export async function loadProgramIdsForUser(userId) {
   return (data ?? []).map((r) => ({ id: r.program_id, name: r.programs?.name ?? "Program", role: r.role }));
 }
 
+/** Hub screen data: no membership filter here on purpose — programs_read RLS
+    (is_program_member) already limits the select to this user's programs. */
+export async function loadHubPrograms() {
+  const { data: programs, error: pErr } = await supabase
+    .from("programs")
+    .select("id, name, week_ending, rev, logo_consultant_url, logo_client_url")
+    .order("name");
+  if (pErr) throw pErr;
+
+  const programIds = (programs ?? []).map((p) => p.id);
+  let projectRows = [];
+  if (programIds.length) {
+    const { data, error } = await supabase.from("projects").select("program_id, health").in("program_id", programIds);
+    if (error) throw error;
+    projectRows = data ?? [];
+  }
+
+  const healthByProgram = new Map();
+  for (const row of projectRows) {
+    const counts = healthByProgram.get(row.program_id) ?? { green: 0, amber: 0, red: 0 };
+    if (row.health in counts) counts[row.health] += 1;
+    healthByProgram.set(row.program_id, counts);
+  }
+
+  return (programs ?? []).map((p) => ({
+    id: p.id,
+    name: p.name ?? "",
+    weekEnding: p.week_ending ?? "",
+    rev: p.rev ?? 1,
+    logos: { consultant: p.logo_consultant_url ?? "", client: p.logo_client_url ?? "" },
+    health: healthByProgram.get(p.id) ?? { green: 0, amber: 0, red: 0 },
+  }));
+}
+
 export async function loadProgramData(programId) {
   const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }] =
     await Promise.all([

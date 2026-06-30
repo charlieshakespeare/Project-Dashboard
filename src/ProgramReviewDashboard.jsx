@@ -7,6 +7,7 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
+import { navigate } from "./router.js";
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -69,9 +70,8 @@ const CSS = `
 }
 `;
 
-export default function ProgramReviewDashboard({ session, onSignOut }) {
+export default function ProgramReviewDashboard({ session, onSignOut, programId }) {
   const [programs, setPrograms] = useState(null);
-  const [programId, setProgramId] = useState(null);
   const [state, setState] = useState(null);
   const [view, setView] = useState("overview");
   const [notice, setNotice] = useState("");
@@ -83,10 +83,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
     (async () => {
       try {
         const ids = await db.loadProgramIdsForUser(session.user.id);
-        if (cancelled) return;
-        setPrograms(ids);
-        if (ids.length === 0) { setLoadError("no-program"); return; }
-        setProgramId(ids[0].id);
+        if (!cancelled) setPrograms(ids);
       } catch (e) {
         if (!cancelled) setLoadError(e.message || "Couldn't load your programs.");
       }
@@ -98,6 +95,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
     if (!programId) return;
     let cancelled = false;
     setState(null);
+    setLoadError("");
     (async () => {
       try {
         const data = await db.loadProgramData(programId);
@@ -115,7 +113,7 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
     return () => clearTimeout(t);
   }, [notice]);
 
-  if (loadError === "no-program") return <NoProgramScreen onSignOut={onSignOut} />;
+  if (programs && programs.length === 0) return <NoProgramScreen onSignOut={onSignOut} />;
   if (loadError) return <div className="p-8 text-sm text-red-500">{loadError}</div>;
   if (!state) return <div className="p-8 text-gray-400 text-sm">Loading dashboard…</div>;
 
@@ -183,11 +181,12 @@ export default function ProgramReviewDashboard({ session, onSignOut }) {
         <header className="sticky top-0 z-10 bg-black text-white">
           <div className="flex items-center gap-4 px-5 py-3">
             <div className="flex items-center gap-2.5">
-              <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
+              <button onClick={() => navigate("/")} title="Back to your programs"
+                className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</button>
               <input value={state.program.name} onChange={(e) => setProgram({ name: e.target.value })}
                 className="xb-head bg-transparent text-[15px] text-white outline-none focus:bg-gray-800 rounded px-1.5 py-0.5 w-52" />
               {programs && programs.length > 1 && (
-                <select value={programId} onChange={(e) => { setView("overview"); setProgramId(e.target.value); }}
+                <select value={programId} onChange={(e) => { setView("overview"); navigate(`/program/${e.target.value}`); }}
                   className="bg-gray-800 text-white text-xs rounded px-1.5 py-1 outline-none">
                   {programs.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
                 </select>
@@ -1532,6 +1531,83 @@ export function ShareView({ token }) {
         </div>
 
         <ProgramTimeline projects={projects} />
+      </main>
+    </div>
+  );
+}
+
+/* ---------- program hub (landing screen after sign-in) ---------- */
+function HubRagSummary({ health }) {
+  const hasAny = RAG_ORDER.some((key) => health[key] > 0);
+  if (!hasAny) return <span className="text-xs text-gray-300">No projects</span>;
+  return (
+    <div className="flex items-center gap-2.5 text-xs text-gray-500">
+      {RAG_ORDER.map((key) => health[key] > 0 && (
+        <span key={key} className="flex items-center gap-1">
+          <Circle size={8} fill={RAG[key].dot} stroke="none" /> {health[key]}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function ProgramHub({ onSignOut }) {
+  const [programs, setPrograms] = useState(undefined); // undefined = loading
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await db.loadHubPrograms();
+        if (!cancelled) setPrograms(data);
+      } catch (e) {
+        if (!cancelled) setError(e.message || "Couldn't load your programs.");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  return (
+    <div className="xb-root min-h-screen bg-gray-100 text-black">
+      <style>{CSS}</style>
+      <header className="bg-black text-white">
+        <div className="flex items-center gap-2.5 px-5 py-3">
+          <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
+          <span className="xb-head text-[15px]">Your programs</span>
+          <button onClick={onSignOut} className="ml-auto xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+            <LogOut size={13} /> Sign out
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-5xl mx-auto p-6">
+        {error ? (
+          <p className="text-sm text-red-500">{error}</p>
+        ) : programs === undefined ? (
+          <p className="text-gray-400 text-sm">Loading your programs…</p>
+        ) : programs.length === 0 ? (
+          <div className="text-center mt-16">
+            <p className="text-sm text-gray-600">You're not part of any program yet.</p>
+            <p className="text-xs text-gray-400 mt-1">Ask a program lead to add you, then reload this page.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {programs.map((p) => (
+              <button key={p.id} onClick={() => navigate(`/program/${p.id}`)}
+                className="text-left rounded-lg border border-gray-200 bg-white p-4 hover:border-gray-300 hover:shadow-sm transition-shadow">
+                <div className="flex items-center justify-between gap-2">
+                  {p.logos.client
+                    ? <img src={p.logos.client} alt="" className="h-7 max-w-[40%] object-contain" />
+                    : <span className="xb-head text-xs text-gray-300">No logo</span>}
+                  <HubRagSummary health={p.health} />
+                </div>
+                <div className="xb-head text-base mt-3 truncate">{p.name || "Untitled program"}</div>
+                <div className="text-xs text-gray-400 mt-1">Week ending {p.weekEnding || "—"} · Rev {p.rev}</div>
+              </button>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );

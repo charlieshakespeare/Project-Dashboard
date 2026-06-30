@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
-import ProgramReviewDashboard, { ShareView } from "./ProgramReviewDashboard.jsx";
+import ProgramReviewDashboard, { ShareView, ProgramHub } from "./ProgramReviewDashboard.jsx";
+import { useRoute } from "./router.js";
 
 const ACCENT = "#92D050";
 
 // /share/:token is public — resolve it before any auth/session check below,
 // so a signed-out (or signed-in, doesn't matter) visitor never hits the login gate.
 const SHARE_PATH = /^\/share\/([^/]+)\/?$/;
+const PROGRAM_PATH = /^\/program\/([^/]+)\/?$/;
 
 export default function App() {
   const shareMatch = window.location.pathname.match(SHARE_PATH);
@@ -16,6 +18,7 @@ export default function App() {
 
 function AuthenticatedApp() {
   const [session, setSession] = useState(undefined); // undefined = still checking
+  const path = useRoute();
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
@@ -25,7 +28,14 @@ function AuthenticatedApp() {
 
   if (session === undefined) return <div className="p-8 text-gray-400 text-sm">Loading…</div>;
   if (!session) return <LoginScreen />;
-  return <ProgramReviewDashboard session={session} onSignOut={() => supabase.auth.signOut()} />;
+
+  const onSignOut = () => supabase.auth.signOut();
+  const programMatch = path.match(PROGRAM_PATH);
+  if (programMatch) {
+    return <ProgramReviewDashboard session={session} onSignOut={onSignOut} programId={decodeURIComponent(programMatch[1])} />;
+  }
+  // Land here after sign-in (and on any other path) — pick a program, then go to /program/:id.
+  return <ProgramHub onSignOut={onSignOut} />;
 }
 
 function LoginScreen() {
