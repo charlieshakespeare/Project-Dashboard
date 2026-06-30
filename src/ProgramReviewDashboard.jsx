@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
+  ChevronUp, ChevronDown,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -42,15 +43,48 @@ function LightDot({ value, onClick, title }) {
   );
 }
 
-const DESIGN_STAGES = ["CD", "DD", "T", "IFT", "IFC"];
+// Swaps an item with its neighbour by id — used by every reorderable list
+// (key risks, program phases; milestones/decisions wrap this with a server save).
+function moveItem(arr, id, dir) {
+  const idx = arr.findIndex((x) => x.id === id);
+  const target = idx + dir;
+  if (idx === -1 || target < 0 || target >= arr.length) return arr;
+  const copy = [...arr];
+  [copy[idx], copy[target]] = [copy[target], copy[idx]];
+  return copy;
+}
+function ReorderButtons({ onUp, onDown, canUp, canDown }) {
+  return (
+    <span className="flex flex-col shrink-0">
+      <button onClick={onUp} disabled={!canUp} title="Move up"
+        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronUp size={12} /></button>
+      <button onClick={onDown} disabled={!canDown} title="Move down"
+        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronDown size={12} /></button>
+    </span>
+  );
+}
+
+// Single source of truth for which design stages exist and what order they run in,
+// per contract type — add a new contract type here and both the dropdown and the
+// stepper pick it up automatically.
+const CONTRACT_STAGES = {
+  construct_only: ["CD", "DD", "T", "IFT", "IFC"],
+  design_construct: ["CD", "T", "DD", "IFC"],
+};
+const CONTRACT_TYPE_LABELS = { construct_only: "Construct Only", design_construct: "Design & Construct" };
 const DESIGN_LABELS = { CD: "Concept Design", DD: "Detailed Design", T: "Tender", IFT: "Issued for Tender", IFC: "Issued for Construction" };
-function DesignBadge({ value, onChange }) {
+// Projects created before contract types existed have no contractType set — fall
+// back to the original (construct-only) sequence so their design status still resolves.
+function stagesFor(contractType) {
+  return CONTRACT_STAGES[contractType] ?? CONTRACT_STAGES.construct_only;
+}
+function DesignBadge({ value, stages, onChange }) {
   return (
     <select value={value ?? ""} onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
-      title={value ? DESIGN_LABELS[value] : "Not set"}
+      title={value ? DESIGN_LABELS[value] ?? value : "Not set"}
       className="xb-head rounded bg-gray-100 text-gray-600 px-1.5 py-0.5 text-xs outline-none">
       <option value="">—</option>
-      {DESIGN_STAGES.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
+      {stages.map((stage) => <option key={stage} value={stage}>{stage}</option>)}
     </select>
   );
 }
@@ -309,10 +343,6 @@ function Inp({ value, onChange, placeholder, className = "", center }) {
   return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
     className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${center ? "text-center" : ""} ${className}`} />;
 }
-function Area({ value, onChange, placeholder }) {
-  return <textarea value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={2}
-    className="w-full resize-y bg-transparent outline-none rounded px-1.5 py-1 -mx-1.5 focus:bg-gray-100 text-sm leading-relaxed" />;
-}
 // Free-text budget entry — accepts shorthand ("3.95m", "840k") via parseMoneyInput,
 // but always stores/redisplays the parsed raw number, never a formatted string.
 // Shows the compact formatted figure ($34m) when not focused, but switches to the
@@ -393,7 +423,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
               <span className="text-gray-400">$</span>
               <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="w-full" />
             </div>
-            <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
+            <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
             <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
             <div className="col-span-1"><LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} /></div>
             <div className="col-span-1"><LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} /></div>
@@ -501,12 +531,10 @@ function SharePanel({ programId, program, setProgram, notify }) {
 }
 
 /* ---------- program timeline (home page) ---------- */
-const PROGRAM_PHASES = [
-  { key: "design", label: "Design", color: "#3B82F6" },
-  { key: "tender", label: "Tender", color: "#F59E0B" },
-  { key: "construction", label: "Construction", color: ACCENT },
-  { key: "operationalisation", label: "Operationalisation", color: "#9CA3AF" },
-];
+// Phases are free-order and can overlap, so colour is assigned by position within
+// each project's own phase list (stable as long as that project's order doesn't
+// change) rather than by a fixed phase name — there's no fixed set of names anymore.
+const PHASE_PALETTE = ["#3B82F6", "#F59E0B", ACCENT, "#9CA3AF", "#A855F7", "#EC4899", "#14B8A6", "#F97316"];
 const TODAY_COLOR = "#DC2626";
 
 // ~4-6 evenly spaced month-year ticks across the axis span, for the date ruler.
@@ -519,12 +547,31 @@ function buildAxisTicks(min, max, count = 5) {
   return ticks;
 }
 
+// Greedy interval partitioning: assigns each phase the lowest-numbered lane whose
+// last-placed phase already ended, so overlapping phases land in different lanes
+// (stacked) and non-overlapping ones share a lane — this is what lets the timeline
+// draw phases that overlap in time instead of assuming they're sequential.
+function layoutPhaseLanes(phases) {
+  const sorted = [...phases].sort((a, b) => a.s - b.s);
+  const laneEnds = [];
+  const placed = sorted.map((ph) => {
+    let lane = laneEnds.findIndex((end) => end <= ph.s);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(ph.e); }
+    else laneEnds[lane] = ph.e;
+    return { ...ph, lane };
+  });
+  return { placed, laneCount: Math.max(1, laneEnds.length) };
+}
+
+const LANE_HEIGHT = 18;
+const LANE_GAP = 3;
+
 function ProgramTimeline({ projects }) {
   const allDates = [];
   for (const p of projects) {
-    for (const { key } of PROGRAM_PHASES) {
-      const s = parseISODate(p.phases?.[key]?.start);
-      const e = parseISODate(p.phases?.[key]?.end);
+    for (const ph of p.phases ?? []) {
+      const s = parseISODate(ph.start);
+      const e = parseISODate(ph.end);
       if (s != null) allDates.push(s);
       if (e != null) allDates.push(e);
     }
@@ -534,11 +581,6 @@ function ProgramTimeline({ projects }) {
     <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
         <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program timeline</span>
-        <div className="flex items-center gap-3 text-[11px] text-gray-500">
-          {PROGRAM_PHASES.map((ph) => (
-            <span key={ph.key} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ background: ph.color }} /> {ph.label}</span>
-          ))}
-        </div>
       </div>
 
       {allDates.length === 0 ? (
@@ -562,23 +604,30 @@ function ProgramTimeline({ projects }) {
                     <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${t.pct}%` }}>{t.label}</span>
                   ))}
                 </div>
-                {projects.map((p) => (
-                  <FragmentRow key={p.id} name={p.name || "Untitled"}>
-                    <div className="relative h-5 rounded bg-gray-50">
-                      {PROGRAM_PHASES.map((ph) => {
-                        const s = parseISODate(p.phases?.[ph.key]?.start);
-                        const e = parseISODate(p.phases?.[ph.key]?.end);
-                        if (s == null || e == null || e <= s) return null;
-                        const left = clampPct((s - min) / span);
-                        const width = clampPct((e - min) / span) - left;
-                        return (
-                          <div key={ph.key} title={`${ph.label}: ${formatDateLabel(p.phases[ph.key].start)} – ${formatDateLabel(p.phases[ph.key].end)}`}
-                            className="absolute top-0.5 bottom-0.5 rounded-sm" style={{ left: `${left}%`, width: `${width}%`, background: ph.color }} />
-                        );
-                      })}
-                    </div>
-                  </FragmentRow>
-                ))}
+                {projects.map((p) => {
+                  const valid = (p.phases ?? [])
+                    .map((ph, idx) => ({ idx, name: ph.name, startRaw: ph.start, endRaw: ph.end, s: parseISODate(ph.start), e: parseISODate(ph.end) }))
+                    .filter((ph) => ph.s != null && ph.e != null && ph.e > ph.s);
+                  const { placed, laneCount } = layoutPhaseLanes(valid);
+                  const rowHeight = laneCount * LANE_HEIGHT + (laneCount - 1) * LANE_GAP;
+                  return (
+                    <FragmentRow key={p.id} name={p.name || "Untitled"}>
+                      <div className="relative rounded bg-gray-50" style={{ height: rowHeight }}>
+                        {placed.map((ph) => {
+                          const left = clampPct((ph.s - min) / span);
+                          const width = clampPct((ph.e - min) / span) - left;
+                          return (
+                            <div key={ph.idx} title={`${ph.name || "Phase"}: ${formatDateLabel(ph.startRaw)} – ${formatDateLabel(ph.endRaw)}`}
+                              className="absolute rounded-sm text-[9px] text-white px-1 truncate flex items-center"
+                              style={{ left: `${left}%`, width: `${width}%`, top: ph.lane * (LANE_HEIGHT + LANE_GAP), height: LANE_HEIGHT, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length] }}>
+                              {ph.name}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </FragmentRow>
+                  );
+                })}
               </div>
             </div>
           );
@@ -767,6 +816,18 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       setProject(p.id, { [key]: [...p[key], row] });
     } catch (e) { notify(e.message); }
   };
+  const moveRow = (key, id, dir) => {
+    const list = p[key];
+    const idx = list.findIndex((r) => r.id === id);
+    const targetIdx = idx + dir;
+    if (idx === -1 || targetIdx < 0 || targetIdx >= list.length) return;
+    const a = list[idx], b = list[targetIdx];
+    setProject(p.id, { [key]: moveItem(list, id, dir) });
+    // `sort` isn't carried in the in-memory shape, but swapping the two rows'
+    // sort values to their new positions is enough to persist the new order.
+    db.updateRegisterItem(a.id, { sort: targetIdx }).catch((e) => { notify(e.message); reload(); });
+    db.updateRegisterItem(b.id, { sort: idx }).catch((e) => { notify(e.message); reload(); });
+  };
   const removeRow = async (key, id) => {
     schedule.cancel(`${key}:${id}`);
     setProject(p.id, { [key]: p[key].filter((r) => r.id !== id) });
@@ -807,7 +868,20 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       </div>
 
       <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <Card label="Design status"><DesignStepper value={p.designStatus} onChange={(v) => setProject(p.id, { designStatus: v })} /></Card>
+        <Card label="Design status">
+          <select value={p.contractType ?? ""} onChange={(e) => {
+              const contractType = e.target.value || null;
+              // Keep the current stage if it's still valid under the new contract type's
+              // sequence (several codes are shared between types); only clear it if not.
+              const designStatus = stagesFor(contractType).includes(p.designStatus) ? p.designStatus : null;
+              setProject(p.id, { contractType, designStatus });
+            }}
+            className="mb-2 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 outline-none">
+            <option value="">Select contract type…</option>
+            {Object.keys(CONTRACT_STAGES).map((key) => <option key={key} value={key}>{CONTRACT_TYPE_LABELS[key]}</option>)}
+          </select>
+          <DesignStepper value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} />
+        </Card>
         <Card label="Budget">
           <div className="flex items-center gap-2">
             <span className="text-gray-400 text-sm">$</span>
@@ -830,30 +904,7 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       <ConstructionTimeline p={p} setProject={setProject} />
       <PhaseEditor p={p} setProject={setProject} />
 
-      <div className="mt-3 rounded-lg border border-red-100 p-3" style={{ background: "#FEF6F6" }}>
-        <div className="flex items-start gap-2">
-          <AlertTriangle size={15} className="text-red-500 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2">
-                <span className="xb-head text-xs text-red-700">Key risk / issues</span>
-                <LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} />
-              </span>
-              <button onClick={() => setProject(p.id, { keyRisks: [...p.keyRisks, ""] })}
-                className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size={12} /> Add risk</button>
-            </div>
-            {p.keyRisks.map((risk, i) => (
-              <div key={i} className="flex items-start gap-2 mt-1 group">
-                <Area value={risk} onChange={(v) => setProject(p.id, { keyRisks: p.keyRisks.map((r, j) => (j === i ? v : r)) })}
-                  placeholder="exposure — owner, treatment, decision needed" />
-                <button onClick={() => setProject(p.id, { keyRisks: p.keyRisks.filter((_, j) => j !== i) })}
-                  className="mt-1 rounded p-1 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size={14} /></button>
-              </div>
-            ))}
-            {p.keyRisks.length === 0 && <p className="text-xs text-red-300 mt-1">No risks logged.</p>}
-          </div>
-        </div>
-      </div>
+      <KeyRisksBlock p={p} setProject={setProject} />
 
       <ApprovalsBlock p={p} setProject={setProject} />
 
@@ -889,8 +940,8 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
       </section>
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} />
-        <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} />
+        <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
+        <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} onMove={(id, dir) => moveRow("decisions", id, dir)} />
       </div>
     </div>
   );
@@ -1090,18 +1141,67 @@ function Card({ label, children }) {
   return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
 }
 
-function DesignStepper({ value, onChange }) {
+function DesignStepper({ value, stages, onChange }) {
   return (
     <div className="flex items-center">
-      {DESIGN_STAGES.map((stage, i) => (
+      {stages.map((stage, i) => (
         <div key={stage} className="flex items-center">
-          <button onClick={() => onChange(stage === value ? null : stage)} title={DESIGN_LABELS[stage]} className="xb-head rounded px-2 py-1 text-xs"
+          <button onClick={() => onChange(stage === value ? null : stage)} title={DESIGN_LABELS[stage] ?? stage} className="xb-head rounded px-2 py-1 text-xs"
             style={stage === value ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#9CA3AF" }}>
             {stage}
           </button>
-          {i < DESIGN_STAGES.length - 1 && <span className="h-px w-3 bg-gray-200" />}
+          {i < stages.length - 1 && <span className="h-px w-3 bg-gray-200" />}
         </div>
       ))}
+    </div>
+  );
+}
+
+function KeyRisksBlock({ p, setProject }) {
+  const setRisk = (id, patch) => {
+    setProject(p.id, { keyRisks: p.keyRisks.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  };
+  const addRisk = () => {
+    setProject(p.id, { keyRisks: [...p.keyRisks, { id: crypto.randomUUID(), item: "", owner: "", treatment: "", decision_needed: "" }] });
+  };
+  const removeRisk = (id) => {
+    setProject(p.id, { keyRisks: p.keyRisks.filter((r) => r.id !== id) });
+  };
+  const moveRisk = (id, dir) => {
+    setProject(p.id, { keyRisks: moveItem(p.keyRisks, id, dir) });
+  };
+
+  return (
+    <div className="mt-3 rounded-lg border border-red-100" style={{ background: "#FEF6F6" }}>
+      <div className="flex items-center justify-between px-3 py-2">
+        <span className="flex items-center gap-2">
+          <AlertTriangle size={15} className="text-red-500" />
+          <span className="xb-head text-xs text-red-700">Key risks / issues</span>
+          <LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} />
+        </span>
+        <button onClick={addRisk} className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size={12} /> Add risk</button>
+      </div>
+      {p.keyRisks.length === 0 ? (
+        <p className="text-xs text-red-300 px-3 pb-2">No risks logged.</p>
+      ) : (
+        <>
+          <div className="xb-head grid grid-cols-12 gap-2 px-3 py-1.5 text-[10px] uppercase tracking-wide text-red-400 border-t border-red-100">
+            <div className="col-span-4">Item</div><div className="col-span-2">Owner</div><div className="col-span-3">Treatment</div><div className="col-span-2">Decision needed</div><div className="col-span-1" />
+          </div>
+          {p.keyRisks.map((r, i) => (
+            <div key={r.id} className="grid grid-cols-12 gap-2 items-center px-3 py-1.5 text-sm border-t border-red-100/60 group">
+              <div className="col-span-4"><Inp value={r.item} onChange={(v) => setRisk(r.id, { item: v })} placeholder="exposure" className="w-full" /></div>
+              <div className="col-span-2"><Inp value={r.owner} onChange={(v) => setRisk(r.id, { owner: v })} placeholder="owner" className="w-full" /></div>
+              <div className="col-span-3"><Inp value={r.treatment} onChange={(v) => setRisk(r.id, { treatment: v })} placeholder="treatment" className="w-full" /></div>
+              <div className="col-span-2"><Inp value={r.decision_needed} onChange={(v) => setRisk(r.id, { decision_needed: v })} placeholder="decision needed" className="w-full" /></div>
+              <div className="col-span-1 flex items-center justify-end gap-1">
+                <ReorderButtons onUp={() => moveRisk(r.id, -1)} onDown={() => moveRisk(r.id, 1)} canUp={i > 0} canDown={i < p.keyRisks.length - 1} />
+                <button onClick={() => removeRisk(r.id)} className="rounded p-0.5 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+              </div>
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -1147,39 +1247,53 @@ function ApprovalsBlock({ p, setProject }) {
 }
 
 function PhaseEditor({ p, setProject }) {
-  const setPhase = (key, patch) => {
-    setProject(p.id, { phases: { ...p.phases, [key]: { ...p.phases[key], ...patch } } });
+  const setPhase = (id, patch) => {
+    setProject(p.id, { phases: p.phases.map((ph) => (ph.id === id ? { ...ph, ...patch } : ph)) });
   };
+  const addPhase = () => {
+    setProject(p.id, { phases: [...p.phases, { id: crypto.randomUUID(), name: "", start: "", end: "" }] });
+  };
+  const removePhase = (id) => {
+    setProject(p.id, { phases: p.phases.filter((ph) => ph.id !== id) });
+  };
+  const movePhase = (id, dir) => {
+    setProject(p.id, { phases: moveItem(p.phases, id, dir) });
+  };
+
   return (
     <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
-      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-3">Program phases</div>
+      <div className="flex items-center justify-between mb-3">
+        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program phases</span>
+        <button onClick={addPhase} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+      </div>
       <div className="space-y-2">
-        {PROGRAM_PHASES.map((ph) => {
-          const seg = p.phases[ph.key];
-          return (
-            <div key={ph.key} className="flex items-center gap-3 text-sm">
-              <span className="flex items-center gap-1.5 w-44 shrink-0"><span className="h-2 w-2 rounded-sm" style={{ background: ph.color }} /> {ph.label}</span>
-              <input type="date" value={seg.start || ""} onChange={(e) => setPhase(ph.key, { start: e.target.value })}
-                className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
-              <span className="text-gray-300">→</span>
-              <input type="date" value={seg.end || ""} onChange={(e) => setPhase(ph.key, { end: e.target.value })}
-                className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
-            </div>
-          );
-        })}
+        {p.phases.map((ph, i) => (
+          <div key={ph.id} className="flex items-center gap-2 text-sm group">
+            <span className="h-2 w-2 rounded-sm shrink-0" style={{ background: PHASE_PALETTE[i % PHASE_PALETTE.length] }} />
+            <Inp value={ph.name} onChange={(v) => setPhase(ph.id, { name: v })} placeholder="phase name" className="w-36 shrink-0" />
+            <input type="date" value={ph.start || ""} onChange={(e) => setPhase(ph.id, { start: e.target.value })}
+              className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+            <span className="text-gray-300">→</span>
+            <input type="date" value={ph.end || ""} onChange={(e) => setPhase(ph.id, { end: e.target.value })}
+              className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+            <ReorderButtons onUp={() => movePhase(ph.id, -1)} onDown={() => movePhase(ph.id, 1)} canUp={i > 0} canDown={i < p.phases.length - 1} />
+            <button onClick={() => removePhase(ph.id)} className="ml-auto text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+          </div>
+        ))}
+        {p.phases.length === 0 && <p className="text-xs text-gray-300">No phases yet — add one to plot it on the program timeline.</p>}
       </div>
     </div>
   );
 }
 
-function CodeList({ title, rows, onChange, onAdd, onRemove, dateInputType = "text" }) {
+function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputType = "text" }) {
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
         <span className="xb-head text-xs uppercase tracking-wide text-gray-400">{title}</span>
         <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
       </div>
-      {rows.map((r) => (
+      {rows.map((r, i) => (
         <div key={r.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
           <Inp value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" />
           {dateInputType === "date" ? (
@@ -1191,6 +1305,7 @@ function CodeList({ title, rows, onChange, onAdd, onRemove, dateInputType = "tex
           <select value={r.code} onChange={(e) => onChange(r.id, { code: e.target.value })} title={CODES[r.code]} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600 outline-none">
             {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
+          <ReorderButtons onUp={() => onMove(r.id, -1)} onDown={() => onMove(r.id, 1)} canUp={i > 0} canDown={i < rows.length - 1} />
           <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
         </div>
       ))}
@@ -1407,12 +1522,25 @@ function PrintReport({ state, openCount }) {
                 Approvals — {p.approvals.map((a) => `${a.name || "Unnamed"}: ${approvalLabel(a.status)}`).join(", ")}
               </div>
             )}
-            {p.keyRisks.filter(Boolean).length > 0 && (
-              <ul className="text-xs mt-1 list-disc list-inside">
-                {p.keyRisks.filter(Boolean).map((risk, i) => (
-                  <li key={i}><span className="xb-head">Key risk:</span> {risk}</li>
-                ))}
-              </ul>
+            {p.keyRisks.filter((r) => r.item).length > 0 && (
+              <table className="w-full mt-1.5 text-xs border-collapse">
+                <thead><tr className="text-left text-gray-400">
+                  <th className="py-1 pr-2 font-normal">Key risk</th>
+                  <th className="py-1 px-2 font-normal">Owner</th>
+                  <th className="py-1 px-2 font-normal">Treatment</th>
+                  <th className="py-1 pl-2 font-normal">Decision needed</th>
+                </tr></thead>
+                <tbody>
+                  {p.keyRisks.filter((r) => r.item).map((r) => (
+                    <tr key={r.id} className="border-b border-gray-100">
+                      <td className="py-1 pr-2">{r.item}</td>
+                      <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{r.owner}</td>
+                      <td className="py-1 px-2 text-gray-500">{r.treatment}</td>
+                      <td className="py-1 pl-2 text-gray-500">{r.decision_needed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
             <table className="w-full mt-1.5 text-xs"><tbody>
               {open.map((a) => (

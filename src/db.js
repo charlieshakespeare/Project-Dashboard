@@ -22,6 +22,7 @@ const PROJECT_FIELDS = {
   pcDate: "pc_date",
   topRisk: "top_risk",
   designStatus: "design_status",
+  contractType: "contract_type",
   budgetAmount: "budget_amount",
   budgetHealth: "budget_health",
   riskHealth: "risk_health",
@@ -45,12 +46,21 @@ function migrateApprovals(raw) {
   return [];
 }
 
-export const DEFAULT_PHASES = {
-  design: { start: "", end: "" },
-  tender: { start: "", end: "" },
-  construction: { start: "", end: "" },
-  operationalisation: { start: "", end: "" },
-};
+// Phases used to be a fixed { design, tender, construction, operationalisation }
+// object; they're now a free-form, orderable array so a project isn't locked to
+// those four. Old rows with real dates carry forward as named phases (in the old
+// fixed order); ones that were never given a date are dropped rather than
+// migrated in as empty/meaningless rows. Already-array values pass through as-is.
+const OLD_PHASE_LABELS = { design: "Design", tender: "Tender", construction: "Construction", operationalisation: "Operationalisation" };
+function migratePhases(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw && typeof raw === "object") {
+    return Object.entries(raw)
+      .filter(([, seg]) => seg && (seg.start || seg.end))
+      .map(([key, seg]) => ({ id: crypto.randomUUID(), name: OLD_PHASE_LABELS[key] ?? key, start: seg.start ?? "", end: seg.end ?? "" }));
+  }
+  return [];
+}
 
 function toSnakeRow(patch, fieldMap) {
   const row = {};
@@ -61,11 +71,27 @@ function toSnakeRow(patch, fieldMap) {
   return row;
 }
 
-function projectFromRow(row) {
+// key_risks went through two shapes before settling on a structured register:
+// a single top_risk string, then a list of plain strings. Carry either forward
+// into { id, item, owner, treatment, decision_needed } so nothing already
+// written is lost — entries that are already objects pass through as-is.
+function migrateKeyRisks(row) {
   const extraRisks = Array.isArray(row.extra?.key_risks) ? row.extra.key_risks : [];
-  // Carries the old single top_risk value forward into the list until it's
-  // edited and saved — nothing is lost when this field shipped as a list.
-  const keyRisks = extraRisks.length > 0 ? extraRisks : (row.top_risk ? [row.top_risk] : []);
+  const source = extraRisks.length > 0 ? extraRisks : (row.top_risk ? [row.top_risk] : []);
+  return source.map((r) => (typeof r === "string"
+    ? { id: crypto.randomUUID(), item: r, owner: "", treatment: "", decision_needed: "" }
+    : {
+        id: r.id ?? crypto.randomUUID(),
+        item: r.item ?? "",
+        owner: r.owner ?? "",
+        treatment: r.treatment ?? "",
+        decision_needed: r.decision_needed ?? "",
+      }
+  ));
+}
+
+function projectFromRow(row) {
+  const keyRisks = migrateKeyRisks(row);
   return {
     id: row.id,
     pmId: row.pm_id ?? null,
@@ -86,11 +112,12 @@ function projectFromRow(row) {
     topRisk: row.top_risk ?? "",
     keyRisks,
     designStatus: row.design_status ?? null,
+    contractType: row.contract_type ?? null,
     budgetAmount: row.budget_amount ?? null,
     budgetHealth: row.budget_health ?? "green",
     riskHealth: row.risk_health ?? "green",
     approvals: migrateApprovals(row.extra?.approvals),
-    phases: { ...DEFAULT_PHASES, ...(row.extra?.phases ?? {}) },
+    phases: migratePhases(row.extra?.phases),
     lat: row.extra?.lat ?? null,
     lng: row.extra?.lng ?? null,
     actions: [],
@@ -308,6 +335,7 @@ export async function updateRegisterItem(id, patch) {
   if ("name" in patch) row.name = patch.name;
   if ("date" in patch) row.date = patch.date;
   if ("code" in patch) row.code = patch.code;
+  if ("sort" in patch) row.sort = patch.sort;
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("register_items").update(row).eq("id", id).select("id"), "that item");
 }
@@ -416,7 +444,7 @@ export async function getSharedProgram(token) {
       riskHealth: p.risk_health ?? "green",
       nextMilestone: p.next_milestone ?? "",
       nextDate: p.next_date ?? "",
-      phases: { ...DEFAULT_PHASES, ...(p.phases ?? {}) },
+      phases: migratePhases(p.phases),
     })),
   };
 }
