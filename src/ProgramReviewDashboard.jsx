@@ -591,8 +591,25 @@ function ProgramTimeline({ projects }) {
           const span = max - min || 1;
           const todayPct = clampPct((Date.now() - min) / span);
           const ticks = buildAxisTicks(min, max);
+          // One shared legend (name -> colour, first occurrence wins) instead of labelling
+          // every individual bar — built from the same phases that actually get drawn.
+          const legend = new Map();
+          for (const p of projects) {
+            (p.phases ?? []).forEach((ph, idx) => {
+              const s = parseISODate(ph.start), e = parseISODate(ph.end);
+              if (s == null || e == null || e <= s) return;
+              const name = ph.name || "Untitled";
+              if (!legend.has(name)) legend.set(name, PHASE_PALETTE[idx % PHASE_PALETTE.length]);
+            });
+          }
           return (
-            <div className="relative mt-5">
+            <div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 text-[11px] text-gray-500">
+                {Array.from(legend, ([name, color]) => (
+                  <span key={name} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm shrink-0" style={{ background: color }} /> {name}</span>
+                ))}
+              </div>
+              <div className="relative mt-5">
               <div className="absolute pointer-events-none" style={{ left: `calc(9rem + (100% - 9rem) * ${todayPct / 100})`, top: -18, bottom: 0 }}>
                 <span className="xb-head absolute top-0 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] text-white whitespace-nowrap" style={{ background: TODAY_COLOR }}>Today</span>
                 <div className="absolute bottom-0 w-px -translate-x-1/2" style={{ top: 18, background: TODAY_COLOR }} />
@@ -618,16 +635,15 @@ function ProgramTimeline({ projects }) {
                           const width = clampPct((ph.e - min) / span) - left;
                           return (
                             <div key={ph.idx} title={`${ph.name || "Phase"}: ${formatDateLabel(ph.startRaw)} – ${formatDateLabel(ph.endRaw)}`}
-                              className="absolute rounded-sm text-[9px] text-white px-1 truncate flex items-center"
-                              style={{ left: `${left}%`, width: `${width}%`, top: ph.lane * (LANE_HEIGHT + LANE_GAP), height: LANE_HEIGHT, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length] }}>
-                              {ph.name}
-                            </div>
+                              className="absolute rounded-sm"
+                              style={{ left: `${left}%`, width: `${width}%`, top: ph.lane * (LANE_HEIGHT + LANE_GAP), height: LANE_HEIGHT, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length] }} />
                           );
                         })}
                       </div>
                     </FragmentRow>
                   );
                 })}
+              </div>
               </div>
             </div>
           );
@@ -1221,13 +1237,16 @@ function ApprovalsBlock({ p, setProject }) {
   const removeApproval = (id) => {
     setProject(p.id, { approvals: p.approvals.filter((a) => a.id !== id) });
   };
+  const moveApproval = (id, dir) => {
+    setProject(p.id, { approvals: moveItem(p.approvals, id, dir) });
+  };
   return (
     <div className="mt-6 rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
         <span className="xb-head text-xs uppercase tracking-wide text-gray-400">Approvals</span>
         <button onClick={addApproval} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
       </div>
-      {p.approvals.map((a) => {
+      {p.approvals.map((a, i) => {
         const idx = Math.max(0, APPROVAL_STATUSES.findIndex((s) => s.value === a.status));
         const st = APPROVAL_STATUSES[idx];
         return (
@@ -1237,6 +1256,7 @@ function ApprovalsBlock({ p, setProject }) {
               className="xb-head rounded px-2.5 py-1 text-xs shrink-0" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
             <input type="date" value={a.date || ""} onChange={(e) => setApproval(a.id, { date: e.target.value })}
               className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
+            <ReorderButtons onUp={() => moveApproval(a.id, -1)} onDown={() => moveApproval(a.id, 1)} canUp={i > 0} canDown={i < p.approvals.length - 1} />
             <button onClick={() => removeApproval(a.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
           </div>
         );
@@ -1369,15 +1389,21 @@ function ConstructionTimeline({ p, setProject }) {
               <span className="absolute top-3.5 -translate-x-1/2 text-[10px] text-gray-500 whitespace-nowrap">Today</span>
             </div>
           )}
-          {positioned.map((m, i) => (
-            <div key={m.id} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.pct}%` }}>
-              <div className="h-2.5 w-2.5 rounded-full border-2 border-white shadow" style={{ background: MILESTONE_DOT_COLOR[m.code] || "#9CA3AF" }} />
-              <div className={`absolute left-1/2 -translate-x-1/2 text-center whitespace-nowrap ${i % 2 === 0 ? "-top-9" : "top-3.5"}`}>
-                <div className="xb-head text-[10px] text-gray-700">{m.name || "Untitled"}</div>
-                <div className="text-[10px] text-gray-400">{formatDateLabel(m.date)}</div>
+          {positioned.map((m, i) => {
+            // Centering the label on its dot would push it past the container edge for
+            // milestones near either end of the timeline — anchor those to the inside edge
+            // instead of centering, so the label clamps inward rather than clipping outside.
+            const edgeClass = m.pct < 12 ? "left-0" : m.pct > 88 ? "right-0 left-auto" : "left-1/2 -translate-x-1/2";
+            return (
+              <div key={m.id} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.pct}%` }}>
+                <div className="h-2.5 w-2.5 rounded-full border-2 border-white shadow" style={{ background: MILESTONE_DOT_COLOR[m.code] || "#9CA3AF" }} />
+                <div className={`absolute w-24 text-center ${edgeClass} ${i % 2 === 0 ? "-top-9" : "top-3.5"}`} title={m.name || "Untitled"}>
+                  <div className="xb-head text-[10px] text-gray-700 leading-tight line-clamp-2 break-words">{m.name || "Untitled"}</div>
+                  <div className="text-[10px] text-gray-400 whitespace-nowrap">{formatDateLabel(m.date)}</div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {!hasRange && milestones.length > 0 && (
