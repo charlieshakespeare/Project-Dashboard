@@ -121,6 +121,7 @@ function projectFromRow(row) {
     lat: row.extra?.lat ?? null,
     lng: row.extra?.lng ?? null,
     address: row.extra?.address ?? null,
+    budgetTbc: row.extra?.budget_tbc ?? false,
     actions: [],
     milestones: [],
     decisions: [],
@@ -236,6 +237,7 @@ export async function loadProgramData(programId) {
       logos: { consultant: program.logo_consultant_url ?? "", client: program.logo_client_url ?? "" },
       shareEnabled: program.share_enabled ?? false,
       shareToken: program.share_token ?? null,
+      allowTbcValue: program.allow_tbc_value ?? false,
     },
     sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
     priorities,
@@ -284,6 +286,10 @@ export async function upsertProject(id, patch) {
   if ("lat" in patch) extraPatch.lat = patch.lat;
   if ("lng" in patch) extraPatch.lng = patch.lng;
   if ("address" in patch) extraPatch.address = patch.address;
+  if ("budgetTbc" in patch) {
+    extraPatch.budget_tbc = patch.budgetTbc;
+    if (patch.budgetTbc) row.budget_amount = null;
+  }
   if (Object.keys(extraPatch).length > 0) {
     // `extra` is a single jsonb column shared by key_risks/approvals/phases, so a plain
     // column write would clobber whichever of those wasn't part of this patch — read the

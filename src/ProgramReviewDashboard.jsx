@@ -289,7 +289,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
-              : active && <ProjectView key={active.id} p={active} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
+              : active && <ProjectView key={active.id} p={active} program={state.program} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
           </main>
         </div>
       </div>
@@ -375,6 +375,7 @@ function MoneyInput({ value, onCommit, placeholder, className = "" }) {
 function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
+  const tbcCount = projects.filter((p) => p.budgetTbc).length;
   const atRisk = projects.filter((p) => p.health === "amber").length;
   const issues = projects.filter((p) => p.health === "red").length;
 
@@ -384,7 +385,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
 
       <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiCard label="Total projects" value={projects.length} />
-        <KpiCard label="Program budget" value={formatMoney(totalBudget)} />
+        <KpiCard label="Program budget" value={tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)} />
         <KpiCard label="At risk" value={atRisk} color="#B45309" />
         <KpiCard label="Issues" value={issues} color="#C81E1E" />
       </div>
@@ -420,8 +421,21 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
               <div className="text-xs text-gray-400">{p.phase || "—"}</div>
             </button>
             <div className="col-span-2 flex items-center gap-1 text-xs text-gray-600">
-              <span className="text-gray-400">$</span>
-              <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="w-full" />
+              {state.program.allowTbcValue && p.budgetTbc ? (
+                <span className="xb-head text-gray-600">TBC</span>
+              ) : (
+                <>
+                  <span className="text-gray-400">$</span>
+                  <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="w-full" />
+                </>
+              )}
+              {state.program.allowTbcValue && (
+                <button
+                  onClick={() => setProject(p.id, p.budgetTbc ? { budgetTbc: false } : { budgetTbc: true, budgetAmount: null })}
+                  title={p.budgetTbc ? "Enter amount" : "Mark as TBC"}
+                  className={`shrink-0 rounded px-1 py-0.5 text-[10px] leading-none ${p.budgetTbc ? "bg-gray-200 text-gray-700" : "text-gray-300 hover:text-gray-500"}`}
+                >TBC</button>
+              )}
             </div>
             <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
             <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
@@ -436,7 +450,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
         ))}
         <div className="grid grid-cols-12 gap-2 items-center border-t-2 border-gray-200 bg-gray-50 px-4 py-2.5 text-sm">
           <div className="col-span-3 xb-head text-gray-600">Program total</div>
-          <div className="col-span-2 xb-head text-black">{formatMoney(totalBudget)}</div>
+          <div className="col-span-2 xb-head text-black">{tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)}</div>
           <div className="col-span-7" />
         </div>
       </div>
@@ -886,7 +900,7 @@ function LocationField({ lat, lng, address, onChange }) {
 }
 
 /* ---------- project view ---------- */
-function ProjectView({ p, setProject, schedule, notify, reload }) {
+function ProjectView({ p, program, setProject, schedule, notify, reload }) {
   const Tr = TREND[p.trend], rag = RAG[p.health];
 
   const setAction = (id, patch) => {
@@ -987,8 +1001,21 @@ function ProjectView({ p, setProject, schedule, notify, reload }) {
         </Card>
         <Card label="Budget">
           <div className="flex items-center gap-2">
-            <span className="text-gray-400 text-sm">$</span>
-            <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="xb-head text-sm w-32" />
+            {program.allowTbcValue && p.budgetTbc ? (
+              <span className="xb-head text-sm text-gray-600">TBC</span>
+            ) : (
+              <>
+                <span className="text-gray-400 text-sm">$</span>
+                <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="xb-head text-sm w-32" />
+              </>
+            )}
+            {program.allowTbcValue && (
+              <button
+                onClick={() => setProject(p.id, p.budgetTbc ? { budgetTbc: false } : { budgetTbc: true, budgetAmount: null })}
+                title={p.budgetTbc ? "Enter amount" : "Mark as TBC"}
+                className={`rounded px-1 py-0.5 text-[10px] leading-none ${p.budgetTbc ? "bg-gray-200 text-gray-700" : "text-gray-300 hover:text-gray-500"}`}
+              >TBC</button>
+            )}
             <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
           </div>
         </Card>
@@ -1576,6 +1603,7 @@ function KeyActionsSummary({ projects }) {
 function PrintReport({ state, openCount }) {
   const L = state.program.logos;
   const totalBudget = state.projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
+  const tbcCount = state.projects.filter((p) => p.budgetTbc).length;
   return (
     <div className="xb-root hidden print:block bg-white p-6 text-black">
       <div className="flex items-center justify-between border-b-2 border-black pb-2">
@@ -1595,7 +1623,7 @@ function PrintReport({ state, openCount }) {
           {state.projects.map((p) => (
             <tr key={p.id} className="border-b border-gray-200">
               <td className="px-2 py-1.5"><span className="xb-head">{p.name}</span><div className="text-gray-400">{p.phase}</div></td>
-              <td className="px-2 py-1.5">{formatMoney(p.budgetAmount)}</td>
+              <td className="px-2 py-1.5">{p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</td>
               <td className="px-2 py-1.5">{p.designStatus || "—"}</td>
               <td className="px-2 py-1.5 text-center"><PrintLight value={p.health} label="Program" /></td>
               <td className="px-2 py-1.5 text-center"><PrintLight value={p.budgetHealth} label="Budget" /></td>
@@ -1607,7 +1635,7 @@ function PrintReport({ state, openCount }) {
         </tbody>
         <tfoot><tr className="border-t-2 border-black">
           <td className="px-2 py-1.5 xb-head">Program total</td>
-          <td className="px-2 py-1.5 xb-head">{formatMoney(totalBudget)}</td>
+          <td className="px-2 py-1.5 xb-head">{tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)}</td>
           <td colSpan={6} />
         </tr></tfoot>
       </table>

@@ -2,59 +2,87 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Repository overview
+## Commands
 
-This repo has no package.json, build tooling, or test runner — it's two standalone files:
-
-- [ProgramReviewDashboard.jsx](ProgramReviewDashboard.jsx) — a single self-contained React component (the entire app: state, UI, and print view in one file).
-- [schema.sql](schema.sql) — a Supabase (Postgres) schema for a *future* multi-user backend. It is not wired up to the component; the component currently runs entirely client-side.
-
-There is no build/lint/test command because there is no project scaffold. `ProgramReviewDashboard.jsx` is meant to be dropped into a host environment that already provides React, Tailwind CSS, and `lucide-react` (e.g. a Claude.ai-style artifact runner) — it imports those but does not declare or bundle them itself. When making changes, verify by reasoning through the JSX/state logic directly rather than assuming a dev server exists.
+- `npm install` — install deps.
+- `npm run dev` — Vite dev server.
+- `npm run build` / `npm run preview` — production build / preview it locally.
+- No lint or test command exists in this repo.
+- Requires `.env.local` with `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_MAPBOX_TOKEN` (copy from `.env.local.example`) — `src/supabaseClient.js` throws at import time if the Supabase vars are missing.
+- Full local setup (Supabase SQL to run, seeding a program via `supabase/bootstrap.sql`, onboarding other users) is documented in [README.md](README.md) — read it before assuming a fresh Supabase project is ready to use.
 
 ## Architecture
 
-### Single component, single state tree
+This is a Vite + React + Tailwind v4 app (`@tailwindcss/vite` plugin, no `tailwind.config.js`) backed by Supabase (Postgres + Auth + Storage). There is no server — the client talks to Supabase directly, and all authorization is enforced by Postgres RLS, not in the UI.
 
-`ProgramReviewDashboard` (default export) owns one `state` object with this shape:
+### Module layout
+
+- [src/main.jsx](src/main.jsx) — entry point, mounts `App`.
+- [src/App.jsx](src/App.jsx) — auth gate. Resolves `/share/:token` before any session check (so the share route is always public). Otherwise tracks the Supabase session and renders `LoginScreen` (Microsoft 365 / Entra ID OAuth) → `ProgramHub` (route `/`) → `ProgramReviewDashboard` (route `/program/:id`).
+- [src/router.js](src/router.js) — minimal pathname router (`useRoute` hook + `navigate()`) built on `history.pushState` + `popstate`. No library. Routes: `/`, `/program/:id`, `/share/:token`.
+- [src/supabaseClient.js](src/supabaseClient.js) — single `supabase` client built from the two `VITE_*` env vars.
+- [src/format.js](src/format.js) — `formatMoney` / `parseMoneyInput` — the only place money display and shorthand parsing (`3.95m`, `840k`) live.
+- [src/db.js](src/db.js) — **all** Supabase reads/writes live here. Components only ever call functions from this module; it owns the camelCase (component) ↔ snake_case (Postgres column) mapping and never lets that leak out. Also owns `createPatchDebouncer`, used to coalesce rapid field edits into one write per row per 400ms.
+- [src/ProgramReviewDashboard.jsx](src/ProgramReviewDashboard.jsx) — the actual app: `ProgramHub` (landing), `ShareView` (public read-only), top bar, left nav, `Overview`, `ProjectView`, `TeamView`, and the print-only `PrintReport`, all in one file.
+- [schema.sql](schema.sql) — base Postgres schema (tables, enums, RLS, `roll_program_week()`). Run first in a new Supabase project.
+- [supabase/migrations/](supabase/migrations/) — sequential follow-on SQL pasted into the Supabase SQL editor in order after `schema.sql`. There is no migration tool.
+  - `0002_since_last_week.sql` — `since_*` overview columns
+  - `0003_logos_bucket.sql` — `logos` storage bucket
+  - `0004_wording_updates.sql` — wording defaults
+  - `0005_design_stage_rename.sql` — design stage rename
+  - `0006_project_editors.sql` — project-level editor permissions
+  - `0007_program_share.sql` — public share-link feature (`share_token`, `share_enabled`, `get_shared_program()`)
+  - `0008_contract_type_and_design_status_text.sql` — contract type + design status text fields
+- [supabase/members_admin.sql](supabase/members_admin.sql) — RPCs (`add_program_member`, `list_program_members`, `remove_program_member`, `set_project_pm`) backing the Team view.
+- [supabase/bootstrap.sql](supabase/bootstrap.sql) — one-time script to seed a program + 4 starter projects and make a given email its lead.
+
+### Data model and ownership
+
+Multi-tenant: a `programs` row has many `program_members` (`role`: `lead` | `pm`) and many `projects`; each `project` optionally has a `pm_id`. A user can edit a project if they're a program `lead` (any project) or the project's assigned `pm_id` (`can_edit_project()` in schema.sql) — being a `program_members` row alone only grants read access, not edit access. This gate is enforced by RLS, so a blocked write doesn't throw an error from Postgres — it succeeds but returns zero rows; `db.js`'s `assertWritten()` is what turns that silent no-op into a thrown `PermissionError`, which components catch and surface as the dismissible banner (`notice` state in `ProgramReviewDashboard`).
+
+In-memory shape (what `db.loadProgramData()` returns and what `ProgramReviewDashboard`'s `state` holds):
 
 ```
 state = {
-  program: { name, weekEnding, rev, logos: { consultant, client } },
+  program: { id, name, weekEnding, rev, logos: { consultant, client },
+             shareEnabled, shareToken },
   sinceLastWeek: { met, slipped, risks },
   priorities: [string x5],
-  projects: [ { id, name, phase, health, trend, variance, nextMilestone, nextDate,
-                contractStatus, budgetStage1/2, commitments, payments,
-                startDate, pcDate, topRisk,
+  projects: [ { id, pmId, name, phase, health, trend, variance, nextMilestone, nextDate,
+                contractStatus, contractType, budgetStage1/2, budgetAmount, budgetHealth,
+                commitments, payments, designStatus, riskHealth,
+                startDate, pcDate, topRisk, keyRisks: [{ id, item, owner, treatment, decision_needed }],
+                approvals: [{ id, name, status, date }],
+                phases: [{ id, name, start, end }],
+                lat, lng, address,
                 actions: [{ id, text, owner, due, status, closed }],
                 milestones: [{ id, name, date, code }],
                 decisions: [{ id, name, date, code }] } ]
 }
 ```
 
-All mutations go through `setState` via small helper closures defined in the top-level component (`setProgram`, `setLogo`, `setProject`) or passed down (`setAction`, `setRow`, etc. in `ProjectView`). There is no reducer/store — every screen receives `state`/`setState` (or a narrower setter) as props and mutates with the `{...s, field: ...}` spread pattern.
+Fields without their own column (`keyRisks`, `approvals`, `phases`, `lat`, `lng`, `address`) are stored in the `extra` JSONB column on `projects`. Any new field that doesn't justify a column goes there; anything that needs to be queried/indexed gets its own column.
 
-### Persistence
+`keyRisks`, `approvals`, and `phases` have each gone through shape changes — old rows are lazily migrated on read by `migrateKeyRisks`, `migrateApprovals`, and `migratePhases` in `db.js` rather than rewritten in place. The migrators are the source of truth for backward compat.
 
-- Storage key: `STORE_KEY = "xburo-program-review-v2"`.
-- Reads/writes go through `window.storage.get`/`window.storage.set` (host-provided API, not browser `localStorage`), guarded by optional chaining so the component still works (falling back to `seedState()`) if that API isn't present.
-- Writes are debounced 400ms after any state change (see the second `useEffect`).
-- Bumping `STORE_KEY` is the way to invalidate old saved sessions if the state shape changes incompatibly.
+Any new project/program field needs to be threaded through three places: the `PROJECT_FIELDS` map + `projectFromRow()` in `db.js`, the relevant screen in `ProgramReviewDashboard.jsx`, and `PrintReport` if it should appear in the printed snapshot — `PrintReport` re-derives its own condensed view of `state` rather than reusing the on-screen components.
 
-### Views
+### Write path
 
-- `view` state is either `"overview"` or a project `id`. The left nav (in the main component) switches between `Overview` and `ProjectView`.
-- `Overview` — program-level summary: "since last week" notes, the project roll-up table (health/trend/variance/next milestone, all inline-editable), and the 5 agreed priorities.
-- `ProjectView` — per-project detail: status cards, contract/budget rows, top risk, the actions & decisions table (grouped into New / Carried over / Closed), and two `CodeList` tables for milestones/decisions (status codes from `CODES`, e.g. `P`/`C`/`IP`/`A`/`R`/`V`/`PA`).
-- `PrintReport` is a parallel, always-rendered tree gated by Tailwind's `print:hidden` / `print:block` classes — it re-derives a condensed view of the same `state` for the "Snapshot" (`window.print()`) button rather than reusing the on-screen components. Any field added to a project/program likely needs to be added here too if it should appear in the printed report.
+There's no reducer — every mutation in `ProgramReviewDashboard.jsx` follows the same pattern: update local `state` optimistically, then call `schedule(key, patch, saveFn)` (from `db.createPatchDebouncer`) to merge-and-debounce the corresponding `db.js` write 400ms later. `schedule.cancel(key)` is called before deleting a row so a stale debounced write can't land on a row that no longer exists. If a debounced write fails (typically a `PermissionError`), the failure handler shows the notice banner and calls `reload()` to resync `state` from Postgres, since the optimistic update may now be wrong.
 
-### Domain conventions worth knowing before editing
+### Views and conventions
 
-- RAG health (`RAG` / `RAG_ORDER`: green/amber/red) and trend (`TREND` / `TREND_ORDER`: up/flat/down) are both click-to-cycle chips (see `Overview` and `ProjectView` — clicking advances `RAG_ORDER.indexOf(...) + 1 % 3`).
-- "Schedule vs plan" (`variance`) is a free-text field, deliberately not a % complete — projects sit at different phases so % complete isn't comparable across them.
-- Action `status` is `"new" | "carried"`, independent of the `closed` boolean — closed actions can be new or carried, and are filtered separately in the grouped table.
-- "Roll to next week" (`rollWeek`) is a destructive, confirmed (`window.confirm`) action: closed actions are dropped, open actions become `status: "carried"`, `program.rev` increments, and `sinceLastWeek` resets. `schema.sql`'s `roll_program_week()` RPC mirrors this exact logic server-side (delete closed, flip new→carried, bump `rev`/`week_ending`) for the eventual backend.
-- Brand colour is `ACCENT = "#92D050"`; RAG intentionally keeps amber/red as the only non-brand colours since the colour itself is the signal (see the comment above the `RAG` const).
-
-### Relationship between the JSX and schema.sql
-
-`schema.sql` models the same domain relationally for a multi-user Supabase backend (`programs` → `projects` → `actions`/`register_items`, plus `program_members`/`priorities`), with RLS policies keyed off `is_program_member`/`is_program_lead`/`can_edit_project` and a `roll_program_week()` RPC. None of this is consumed by the JSX yet — there is no Supabase client code in the component. If wiring them together, the natural seams are: replace `window.storage` calls with Supabase reads/writes, and replace local `rollWeek()` with the `roll_program_week` RPC call documented at the bottom of `schema.sql`.
+- `view` state in `ProgramReviewDashboard` is `"overview"`, `"team"`, or a project id, switched via the left nav.
+- `ProgramHub` — landing screen after sign-in. Lists all programs the user belongs to (with RAG health breakdown). Navigates to `/program/:id` on selection.
+- `ShareView` — public, no-login, read-only view rendered at `/share/:token`. Resolved in `App.jsx` before the auth check so it's never behind the login gate. The Postgres `get_shared_program()` security-definer function is the only surface anon can call; it deliberately excludes budget amounts, actions, key risks, approvals, owner names, and commitments/payments.
+- `Overview` — program-level roll-up: "since last week" notes, the inline-editable project table, and the 5 agreed priorities.
+- `ProjectView` — per-project detail: status cards (program/budget/risk health lights), the `ConstructionTimeline` (plots overlapping `phases` between `startDate`/`pcDate`), key risks register, approvals list, the grouped actions/decisions table (New / Carried over / Closed), and two `CodeList` tables for milestones/decisions using `CODES` (`P`/`C`/`IP`/`A`/`R`/`V`/`PA`). Risks, approvals, and phases are all reorderable via up/down buttons (`moveItem` helper, `ReorderButtons` component).
+- `TeamView` — program membership (add/remove by email, lead-only) and per-project PM assignment.
+- Contract type (`construct_only` | `design_construct`) drives which design stages appear in the stepper via `CONTRACT_STAGES` / `stagesFor()` — add a new contract type there and both the dropdown and stepper update automatically.
+- RAG health (`RAG`/`RAG_ORDER`: green/amber/red) and trend (`TREND`/`TREND_ORDER`: up/flat/down) are click-to-cycle chips everywhere they appear. Budget health and risk health reuse the same RAG cycling (`LightDot` component).
+- `variance` ("schedule vs plan") is deliberately free text, not a % — projects sit at different phases so % comparable across them.
+- Action `status` (`"new" | "carried"`) is independent of the `closed` boolean.
+- "Roll to next week" (`rollWeek` → `db.rollProgramWeek` → the `roll_program_week` RPC, lead-only) is destructive and confirmed client-side: closed actions are deleted, open actions flip to `carried`, and `rev`/`week_ending` bump — all done atomically in Postgres, not by separate client writes.
+- Brand colour is `ACCENT = "#92D050"`; RAG intentionally keeps amber/red as the only non-brand colours since the colour itself is the signal.
+- Font: `Segoe UI Light` (body via `.xb-root`) / `Segoe UI Semibold` (headings via `.xb-head`) — injected as a `<style>` tag in `ProgramReviewDashboard.jsx`, not via Tailwind.
