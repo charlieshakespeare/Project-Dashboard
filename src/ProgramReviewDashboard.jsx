@@ -371,6 +371,52 @@ function MoneyInput({ value, onCommit, placeholder, className = "" }) {
   );
 }
 
+// TBC-aware budget input used at the two MoneyInput sites (overview table + Budget card).
+// Owns draft state so toggle visibility reacts to the live text field, not just persisted value.
+// When allowTbc is false it renders identically to the original $ + MoneyInput pair.
+function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputClassName = "" }) {
+  const [focused, setFocused] = useState(false);
+  const fmt = (v) => (v == null ? "" : formatMoney(v).replace(/^\$/, ""));
+  const [draft, setDraft] = useState(fmt(value));
+
+  useEffect(() => {
+    if (!focused) setDraft(fmt(value));
+  }, [value, focused]);
+
+  // Toggle only visible when there is no live value — a number and TBC are mutually exclusive.
+  const showToggle = allowTbc && draft.trim() === "";
+
+  if (allowTbc && budgetTbc) {
+    return (
+      <span className="flex items-center gap-1">
+        <span className="xb-head">TBC</span>
+        <button onClick={() => onToggleTbc(false)} title="Enter amount"
+          className="shrink-0 rounded px-1 py-0.5 text-[10px] leading-none bg-gray-200 text-gray-700">TBC</button>
+      </span>
+    );
+  }
+
+  return (
+    <span className="flex items-center gap-1">
+      <span className="text-gray-400">$</span>
+      <input type="text" inputMode="decimal" value={draft} placeholder="amount"
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={() => { setFocused(true); setDraft(value == null ? "" : String(value)); }}
+        onBlur={() => {
+          setFocused(false);
+          const parsed = parseMoneyInput(draft);
+          onCommit(parsed);
+          setDraft(fmt(parsed));
+        }}
+        className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${inputClassName}`} />
+      {showToggle && (
+        <button onClick={() => onToggleTbc(true)} title="Mark as TBC"
+          className="shrink-0 rounded px-1 py-0.5 text-[10px] leading-none text-gray-300 hover:text-gray-500">TBC</button>
+      )}
+    </span>
+  );
+}
+
 /* ---------- overview ---------- */
 function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
   const { projects } = state;
@@ -420,22 +466,13 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
               <div className="xb-head text-black">{p.name || "Untitled"}</div>
               <div className="text-xs text-gray-400">{p.phase || "—"}</div>
             </button>
-            <div className="col-span-2 flex items-center gap-1 text-xs text-gray-600">
-              {state.program.allowTbcValue && p.budgetTbc ? (
-                <span className="xb-head text-gray-600">TBC</span>
-              ) : (
-                <>
-                  <span className="text-gray-400">$</span>
-                  <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="w-full" />
-                </>
-              )}
-              {state.program.allowTbcValue && (
-                <button
-                  onClick={() => setProject(p.id, p.budgetTbc ? { budgetTbc: false } : { budgetTbc: true, budgetAmount: null })}
-                  title={p.budgetTbc ? "Enter amount" : "Mark as TBC"}
-                  className={`shrink-0 rounded px-1 py-0.5 text-[10px] leading-none ${p.budgetTbc ? "bg-gray-200 text-gray-700" : "text-gray-300 hover:text-gray-500"}`}
-                >TBC</button>
-              )}
+            <div className="col-span-2 text-xs text-gray-600">
+              <BudgetInput
+                value={p.budgetAmount} budgetTbc={p.budgetTbc} allowTbc={state.program.allowTbcValue}
+                onCommit={(v) => setProject(p.id, { budgetAmount: v })}
+                onToggleTbc={(on) => setProject(p.id, on ? { budgetTbc: true, budgetAmount: null } : { budgetTbc: false })}
+                inputClassName="w-full"
+              />
             </div>
             <div className="col-span-1 text-center"><DesignBadge value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} /></div>
             <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
@@ -1000,22 +1037,13 @@ function ProjectView({ p, program, setProject, schedule, notify, reload }) {
           <DesignStepper value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} />
         </Card>
         <Card label="Budget">
-          <div className="flex items-center gap-2">
-            {program.allowTbcValue && p.budgetTbc ? (
-              <span className="xb-head text-sm text-gray-600">TBC</span>
-            ) : (
-              <>
-                <span className="text-gray-400 text-sm">$</span>
-                <MoneyInput value={p.budgetAmount} placeholder="amount" onCommit={(v) => setProject(p.id, { budgetAmount: v })} className="xb-head text-sm w-32" />
-              </>
-            )}
-            {program.allowTbcValue && (
-              <button
-                onClick={() => setProject(p.id, p.budgetTbc ? { budgetTbc: false } : { budgetTbc: true, budgetAmount: null })}
-                title={p.budgetTbc ? "Enter amount" : "Mark as TBC"}
-                className={`rounded px-1 py-0.5 text-[10px] leading-none ${p.budgetTbc ? "bg-gray-200 text-gray-700" : "text-gray-300 hover:text-gray-500"}`}
-              >TBC</button>
-            )}
+          <div className="flex items-center gap-2 text-sm">
+            <BudgetInput
+              value={p.budgetAmount} budgetTbc={p.budgetTbc} allowTbc={program.allowTbcValue}
+              onCommit={(v) => setProject(p.id, { budgetAmount: v })}
+              onToggleTbc={(on) => setProject(p.id, on ? { budgetTbc: true, budgetAmount: null } : { budgetTbc: false })}
+              inputClassName="xb-head w-32"
+            />
             <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
           </div>
         </Card>
