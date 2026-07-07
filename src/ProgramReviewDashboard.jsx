@@ -1748,6 +1748,61 @@ function PrintMilestoneTimeline({ p }) {
   );
 }
 
+// Single-project phase bar chart for the per-project report section.
+// Same visual as PrintProgramTimeline but scoped to one project's phases.
+function PrintProjectTimeline({ p }) {
+  const valid = (p.phases ?? [])
+    .map((ph, idx) => ({ idx, name: ph.name, startRaw: ph.start, endRaw: ph.end, s: parseISODate(ph.start), e: parseISODate(ph.end) }))
+    .filter((ph) => ph.s != null && ph.e != null && ph.e > ph.s);
+  if (valid.length === 0) return null;
+
+  const allTimes = valid.flatMap((ph) => [ph.s, ph.e]);
+  const min = Math.min(...allTimes), max = Math.max(...allTimes);
+  const span = max - min || 1;
+  const todayPct = clampPct((Date.now() - min) / span);
+  const ticks = buildAxisTicks(min, max);
+  const { placed, laneCount } = layoutPhaseLanes(valid);
+  const rowH = laneCount * LANE_HEIGHT + (laneCount - 1) * LANE_GAP;
+
+  return (
+    <div>
+      <div className="xb-head mb-1" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.06em", color: "#9CA3AF" }}>Program</div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "3px 10px", marginBottom: 6, fontSize: 9, color: "#6B7280" }}>
+        {valid.map((ph) => (
+          <span key={ph.idx} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length] }} />
+            {ph.name || "Untitled"}
+          </span>
+        ))}
+        <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: 2, background: TODAY_COLOR }} />
+          Today
+        </span>
+      </div>
+      <div style={{ position: "relative" }}>
+        <div style={{ position: "absolute", top: 0, bottom: 0, left: `${todayPct}%`, width: 1, background: TODAY_COLOR, opacity: 0.7, transform: "translateX(-50%)", zIndex: 1 }} />
+        <div style={{ position: "relative", height: 14, marginBottom: 3, fontSize: 9, color: "#9CA3AF" }}>
+          {ticks.map((t, i) => (
+            <span key={i} style={{ position: "absolute", left: `${t.pct}%`, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>{t.label}</span>
+          ))}
+        </div>
+        <div style={{ position: "relative", height: rowH, background: "#F9FAFB", borderRadius: 3 }}>
+          {placed.map((ph) => {
+            const left = clampPct((ph.s - min) / span);
+            const width = clampPct((ph.e - min) / span) - left;
+            return (
+              <div key={ph.idx}
+                title={`${ph.name || "Phase"}: ${formatDateLabel(ph.startRaw)} – ${formatDateLabel(ph.endRaw)}`}
+                style={{ position: "absolute", left: `${left}%`, width: `${width}%`, top: ph.lane * (LANE_HEIGHT + LANE_GAP), height: LANE_HEIGHT, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length], borderRadius: 3 }}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function approvalLabel(status) {
   return APPROVAL_STATUSES.find((s) => s.value === status)?.label ?? "Not started";
 }
@@ -1939,7 +1994,6 @@ function PrintReport({ state, openCount }) {
       {state.projects.map((p) => {
         const openActions = p.actions.filter((a) => !a.closed);
         const risks = p.keyRisks.filter((r) => r.item);
-        const hasMilestones = p.milestones.some((m) => m.name || m.date);
         return (
           <div key={p.id} style={PAGE}>
             <RptHeader program={state.program} compact />
@@ -1999,12 +2053,10 @@ function PrintReport({ state, openCount }) {
               {p.payments && <span style={{ color: "#6B7280", marginLeft: 10, fontSize: 10 }}>Payments: {formatMoney(p.payments)}</span>}
             </div>
 
-            {/* Construction milestone timeline */}
-            {hasMilestones && (
-              <div style={{ marginBottom: 10, ...AVOID }}>
-                <PrintMilestoneTimeline p={p} />
-              </div>
-            )}
+            {/* Phase bar chart (same visual as program overview timeline, single project) */}
+            <div style={{ marginBottom: 10, ...AVOID }}>
+              <PrintProjectTimeline p={p} />
+            </div>
 
             {/* Approvals */}
             {p.approvals.length > 0 && (
