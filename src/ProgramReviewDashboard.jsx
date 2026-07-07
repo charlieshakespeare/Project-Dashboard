@@ -111,6 +111,8 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
+  const reportRef = useRef(null);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -218,8 +220,6 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     img.src = url;
   };
 
-  const reportRef = useRef(null);
-  const [exporting, setExporting] = useState(false);
   const handleExport = async () => {
     if (!reportRef.current || exporting) return;
     setExporting(true);
