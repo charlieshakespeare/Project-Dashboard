@@ -1881,14 +1881,14 @@ function KeyActionsSummary({ projects }) {
   return (
     <div className="mt-4 break-inside-avoid">
       <h2 className="xb-head text-sm mb-0.5">Key actions</h2>
-      <p className="text-xs text-gray-500 mb-2">
+      <p className="text-xs mb-2" style={{ color: "#6B7280" }}>
         {totalOpen} open action{totalOpen === 1 ? "" : "s"} across {groups.length} project{groups.length === 1 ? "" : "s"}
       </p>
       {groups.map(({ p, rows }) => (
         <div key={p.id} className="mt-3 break-inside-avoid">
-          <h3 className="xb-head text-xs border-b border-gray-300 pb-0.5">{p.name || "Untitled"}</h3>
+          <h3 className="xb-head text-xs pb-0.5" style={{ borderBottom: "1px solid #D1D5DB" }}>{p.name || "Untitled"}</h3>
           <table className="w-full mt-1 text-xs border-collapse">
-            <thead><tr className="text-left text-gray-400">
+            <thead><tr className="text-left" style={{ color: "#9CA3AF" }}>
               <th className="py-1 pr-2 font-normal">Action</th>
               <th className="py-1 px-2 font-normal">Owner</th>
               <th className="py-1 px-2 font-normal">Due</th>
@@ -1898,16 +1898,16 @@ function KeyActionsSummary({ projects }) {
               {rows.map((a) => {
                 const overdue = isOverdue(a.due);
                 return (
-                  <tr key={a.id} className="border-b border-gray-100">
+                  <tr key={a.id} style={{ borderBottom: "1px solid #F3F4F6" }}>
                     <td className="py-1 pr-2">{a.text}</td>
-                    <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{a.owner}</td>
-                    <td className="py-1 px-2 whitespace-nowrap" style={overdue ? { color: "#C81E1E" } : undefined}>
+                    <td className="py-1 px-2 whitespace-nowrap" style={{ color: "#6B7280" }}>{a.owner}</td>
+                    <td className="py-1 px-2 whitespace-nowrap" style={{ color: overdue ? "#C81E1E" : "#000" }}>
                       {a.due}
                       {overdue && (
                         <span className="xb-head ml-1 rounded px-1 py-0.5 text-[9px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Overdue</span>
                       )}
                     </td>
-                    <td className="py-1 pl-2 text-gray-500 whitespace-nowrap">{ACTION_STATUS_LABELS[a.status]}</td>
+                    <td className="py-1 pl-2 whitespace-nowrap" style={{ color: "#6B7280" }}>{ACTION_STATUS_LABELS[a.status]}</td>
                   </tr>
                 );
               })}
@@ -1935,8 +1935,8 @@ function PrintReport({ state, openCount, reportRef }) {
   const TD = { ...S, padding: "4px 6px 4px 0", borderBottom: "1px solid #F3F4F6", verticalAlign: "top" };
 
   return (
-    <div ref={reportRef} className="xb-root hidden print:block bg-white text-black"
-      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", fontSize: 10 }}>
+    <div ref={reportRef} className="xb-root hidden print:block"
+      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", fontSize: 10, background: "#fff", color: "#000" }}>
 
       {/* ── Section 1: Cover + program summary ──────────────────── */}
       <div className="pdf-page">
