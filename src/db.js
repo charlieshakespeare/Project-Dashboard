@@ -97,8 +97,8 @@ function projectFromRow(row) {
     pmId: row.pm_id ?? null,
     name: row.name ?? "",
     phase: row.phase ?? "",
-    health: row.health,
-    trend: row.trend,
+    health: row.health ?? "green",
+    trend: row.trend ?? "flat",
     variance: row.variance ?? "",
     nextMilestone: row.next_milestone ?? "",
     nextDate: row.next_date ?? "",
@@ -133,7 +133,7 @@ function actionFromRow(row) {
 }
 
 function registerItemFromRow(row) {
-  return { id: row.id, name: row.name ?? "", date: row.date ?? "", code: row.code };
+  return { id: row.id, name: row.name ?? "", date: row.date ?? "", code: row.code ?? "IP" };
 }
 
 /** Update calls succeed-but-return-zero-rows when RLS filters the row out (no thrown error).

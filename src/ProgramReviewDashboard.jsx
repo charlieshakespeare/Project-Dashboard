@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, Component } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
@@ -35,7 +35,7 @@ function cycleHealth(value) {
   return RAG_ORDER[(RAG_ORDER.indexOf(value) + 1) % 3];
 }
 function LightDot({ value, onClick, title }) {
-  const rag = RAG[value];
+  const rag = RAG[value] ?? RAG.green;
   return (
     <button onClick={onClick} title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto" style={{ background: rag.bg }}>
       <Circle size={9} fill={rag.dot} stroke="none" />
@@ -323,7 +323,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
-              : active && <ProjectView key={active.id} p={active} program={state.program} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
+              : active && <ProjectErrorBoundary key={active.id}><ProjectView p={active} program={state.program} setProject={setProject} schedule={schedule} notify={notify} reload={reload} /></ProjectErrorBoundary>}
           </main>
         </div>
       </div>
@@ -985,9 +985,31 @@ function LocationField({ lat, lng, address, onChange }) {
   );
 }
 
+/* ---------- project error boundary ---------- */
+class ProjectErrorBoundary extends Component {
+  constructor(props) { super(props); this.state = { error: null }; }
+  static getDerivedStateFromError(e) { return { error: e }; }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="flex flex-col items-center justify-center h-64 gap-3 text-sm text-gray-500">
+          <AlertTriangle size={24} className="text-red-400" />
+          <p className="font-medium text-gray-700">Could not render this project view.</p>
+          <p className="text-xs text-gray-400">{this.state.error.message}</p>
+          <button onClick={() => this.setState({ error: null })}
+            className="mt-1 px-3 py-1 rounded border border-gray-300 text-xs hover:bg-gray-50">
+            Try again
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 /* ---------- project view ---------- */
 function ProjectView({ p, program, setProject, schedule, notify, reload }) {
-  const Tr = TREND[p.trend], rag = RAG[p.health];
+  const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
 
   const setAction = (id, patch) => {
     setProject(p.id, { actions: p.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
@@ -2181,7 +2203,7 @@ function PrintReport({ state, openCount, reportRef }) {
 
 /* ---------- public share view (no auth, /share/:token) ---------- */
 function ReadOnlyLight({ value, title }) {
-  const rag = RAG[value];
+  const rag = RAG[value] ?? RAG.green;
   return (
     <span title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto">
       <Circle size={9} fill={rag.dot} stroke="none" />
