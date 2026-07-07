@@ -98,9 +98,9 @@ const CSS = `
 .xb-navactive{background:#F1F8E6 !important;border-color:${ACCENT} !important;color:#3F6B16 !important}
 .xb-root input::placeholder,.xb-root textarea::placeholder{color:#cbd5e1}
 @media print {
-  @page { margin: 12mm; }
+  @page { size: A4 portrait; margin: 14mm; }
+  body { margin: 0 !important; }
   body, .xb-root { background: #fff !important; min-height: 0 !important; }
-  .xb-root table tr { break-inside: avoid; }
 }
 `;
 
@@ -206,6 +206,18 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     } catch (e) { notify(e.message); }
   };
 
+  // Preload the static map image so it's in the browser cache before print fires —
+  // otherwise the <img> in PrintReport renders blank when window.print() is called.
+  const handleSnapshot = () => {
+    const located = state.projects.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+    const url = buildStaticMapUrl(located);
+    if (!url) { window.print(); return; }
+    const img = new window.Image();
+    img.onload = () => window.print();
+    img.onerror = () => window.print(); // print anyway if the API call fails
+    img.src = url;
+  };
+
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
@@ -244,7 +256,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               <button onClick={rollWeek} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
                 <RotateCw size={13} /> Roll to next week
               </button>
-              <button onClick={() => window.print()} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
+              <button onClick={handleSnapshot} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
                 <Printer size={13} /> Snapshot
               </button>
               <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
@@ -849,6 +861,21 @@ function ProjectMap({ projects, setView }) {
       )}
     </div>
   );
+}
+
+// Builds a Mapbox Static Images API URL for the print report — one coloured pin per
+// located project. Using `auto` bounds for multiple pins, specific zoom for one.
+function buildStaticMapUrl(located) {
+  const token = mapboxgl.accessToken;
+  if (!token || located.length === 0) return null;
+  const pins = located
+    .map((p) => `pin-s+${(RAG[p.health]?.dot ?? "#9CA3AF").slice(1)}(${p.lng.toFixed(5)},${p.lat.toFixed(5)})`)
+    .join(",");
+  const viewport =
+    located.length === 1
+      ? `${located[0].lng.toFixed(5)},${located[0].lat.toFixed(5)},13,0`
+      : "auto";
+  return `https://api.mapbox.com/styles/v1/mapbox/light-v11/static/${pins}/${viewport}/800x400@2x?access_token=${token}&padding=60`;
 }
 
 /* ---------- location (address search, project page) ---------- */
@@ -1549,13 +1576,178 @@ function ConstructionTimeline({ p, setProject }) {
 }
 
 /* ---------- print report ---------- */
-function PrintLight({ value, label }) {
+
+// Filled circle — used everywhere a RAG light appears in the report.
+function RptLight({ value }) {
+  const rag = RAG[value] ?? RAG.green;
+  return <span className="inline-block w-3 h-3 rounded-full align-middle" style={{ background: rag.dot }} />;
+}
+
+// Full cover header (first page) or compact repeat header (subsequent pages).
+function RptHeader({ program, compact = false }) {
+  const L = program.logos;
+  if (compact) {
+    return (
+      <div className="flex items-center gap-3 mb-3 pb-1.5" style={{ borderBottom: "1px solid #E5E7EB" }}>
+        {L.consultant ? <img src={L.consultant} alt="" className="h-5 object-contain" /> : <span className="xb-head text-xs">XBURO</span>}
+        <span className="h-3 w-px" style={{ background: "#D1D5DB" }} />
+        {L.client ? <img src={L.client} alt="" className="h-5 object-contain" /> : <span className="xb-head text-xs">WDRC</span>}
+        <span className="xb-head text-xs flex-1 truncate" style={{ marginLeft: 4 }}>{program.name}</span>
+        <span style={{ color: "#9CA3AF", fontSize: 9 }}>Wk ending {program.weekEnding || "—"} · Rev {program.rev}</span>
+      </div>
+    );
+  }
   return (
-    <span title={`${label} — ${RAG[value].label}`} className="inline-flex items-center gap-1">
-      <span className="inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: RAG[value].dot }} />
-    </span>
+    <div className="flex items-center justify-between pb-2 mb-4" style={{ borderBottom: "2px solid #000" }}>
+      <div className="flex items-center gap-3 shrink-0">
+        {L.consultant ? <img src={L.consultant} alt="" className="h-9 object-contain" style={{ maxWidth: 120 }} /> : <span className="xb-head text-sm">XBURO</span>}
+        <span className="h-6 w-px" style={{ background: "#D1D5DB" }} />
+        {L.client ? <img src={L.client} alt="" className="h-9 object-contain" style={{ maxWidth: 120 }} /> : <span className="xb-head text-sm">WDRC</span>}
+      </div>
+      <h1 className="xb-head text-xl text-center flex-1 px-4">{program.name}</h1>
+      <div className="text-right shrink-0" style={{ fontSize: 10, color: "#6B7280" }}>
+        <div>Week ending {program.weekEnding || "—"}</div>
+        <div>Rev {program.rev}</div>
+        <div>{new Date().toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" })}</div>
+      </div>
+    </div>
   );
 }
+
+// Program-level Gantt (same logic as ProgramTimeline; print-styled, no card chrome).
+function PrintProgramTimeline({ projects }) {
+  const allDates = [];
+  for (const p of projects) {
+    for (const ph of p.phases ?? []) {
+      const s = parseISODate(ph.start), e = parseISODate(ph.end);
+      if (s != null) allDates.push(s);
+      if (e != null) allDates.push(e);
+    }
+  }
+  if (allDates.length === 0) return null;
+
+  const min = Math.min(...allDates), max = Math.max(...allDates);
+  const span = max - min || 1;
+  const todayPct = clampPct((Date.now() - min) / span);
+  const ticks = buildAxisTicks(min, max);
+
+  const legend = new Map();
+  for (const p of projects) {
+    (p.phases ?? []).forEach((ph, idx) => {
+      const s = parseISODate(ph.start), e = parseISODate(ph.end);
+      if (s == null || e == null || e <= s) return;
+      const name = ph.name || "Untitled";
+      if (!legend.has(name)) legend.set(name, PHASE_PALETTE[idx % PHASE_PALETTE.length]);
+    });
+  }
+
+  return (
+    <div>
+      <div className="xb-head mb-2" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.06em", color: "#9CA3AF" }}>Program Timeline</div>
+      <div className="flex flex-wrap gap-x-3 gap-y-1 mb-3" style={{ fontSize: 10, color: "#6B7280" }}>
+        {Array.from(legend, ([name, color]) => (
+          <span key={name} className="flex items-center gap-1">
+            <span className="inline-block w-2 h-2 rounded-sm" style={{ background: color }} /> {name}
+          </span>
+        ))}
+        <span className="flex items-center gap-1">
+          <span className="inline-block w-2 h-2 rounded-sm" style={{ background: TODAY_COLOR }} /> Today
+        </span>
+      </div>
+      <div className="relative">
+        <div className="absolute" style={{
+          left: `calc(8rem + (100% - 8rem) * ${todayPct / 100})`,
+          top: 0, bottom: 0, width: 1,
+          background: TODAY_COLOR, opacity: 0.5, transform: "translateX(-50%)",
+        }} />
+        <div style={{ display: "grid", gridTemplateColumns: "8rem 1fr", rowGap: 4 }}>
+          <div />
+          <div className="relative mb-1" style={{ height: 16, fontSize: 9, color: "#9CA3AF" }}>
+            {ticks.map((t, i) => (
+              <span key={i} className="absolute whitespace-nowrap" style={{ left: `${t.pct}%`, transform: "translateX(-50%)" }}>{t.label}</span>
+            ))}
+          </div>
+          {projects.map((p) => {
+            const valid = (p.phases ?? [])
+              .map((ph, idx) => ({ idx, name: ph.name, startRaw: ph.start, endRaw: ph.end, s: parseISODate(ph.start), e: parseISODate(ph.end) }))
+              .filter((ph) => ph.s != null && ph.e != null && ph.e > ph.s);
+            if (valid.length === 0) return null;
+            const { placed, laneCount } = layoutPhaseLanes(valid);
+            const rowH = laneCount * LANE_HEIGHT + (laneCount - 1) * LANE_GAP;
+            return (
+              <>
+                <div key={`${p.id}-label`} className="truncate pr-2 self-center" style={{ fontSize: 10, color: "#4B5563" }}>{p.name || "Untitled"}</div>
+                <div key={`${p.id}-bars`} className="relative rounded-sm" style={{ height: rowH, background: "#F9FAFB" }}>
+                  {placed.map((ph) => {
+                    const left = clampPct((ph.s - min) / span);
+                    const width = clampPct((ph.e - min) / span) - left;
+                    return (
+                      <div key={ph.idx} title={`${ph.name || "Phase"}: ${formatDateLabel(ph.startRaw)} – ${formatDateLabel(ph.endRaw)}`}
+                        className="absolute rounded-sm"
+                        style={{ left: `${left}%`, width: `${width}%`, top: ph.lane * (LANE_HEIGHT + LANE_GAP), height: LANE_HEIGHT, background: PHASE_PALETTE[ph.idx % PHASE_PALETTE.length] }} />
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Simplified ConstructionTimeline for print — same layout logic, no date inputs.
+function PrintMilestoneTimeline({ p }) {
+  const start = parseISODate(p.startDate);
+  const pc = parseISODate(p.pcDate);
+  const hasRange = start != null && pc != null && pc > start;
+  const milestones = p.milestones.filter((m) => m.name || m.date);
+  if (milestones.length === 0) return null;
+
+  const todayPct = hasRange ? clampPct((Date.now() - start) / (pc - start)) : null;
+  const positioned = milestones.map((m, i) => {
+    const d = parseISODate(m.date);
+    const pct = hasRange && d != null
+      ? clampPct((d - start) / (pc - start))
+      : milestones.length > 1 ? (i / (milestones.length - 1)) * 100 : 50;
+    return { ...m, pct };
+  });
+
+  return (
+    <div>
+      <div className="xb-head mb-1" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.06em", color: "#9CA3AF" }}>
+        Construction program
+        {p.startDate && p.pcDate && (
+          <span style={{ fontFamily: "'Segoe UI Light','Segoe UI',system-ui,sans-serif", fontWeight: 300, marginLeft: 6, color: "#D1D5DB" }}>
+            {formatDateLabel(p.startDate)} → {formatDateLabel(p.pcDate)}
+          </span>
+        )}
+      </div>
+      <div className="relative mx-1" style={{ height: 72 }}>
+        <div className="absolute" style={{ top: "50%", left: 0, right: 0, height: 1, background: "#D1D5DB", transform: "translateY(-50%)" }} />
+        {todayPct != null && (
+          <div className="absolute" style={{ top: 0, bottom: 0, left: `${todayPct}%`, width: 1, background: "#000", opacity: 0.2, transform: "translateX(-50%)" }} />
+        )}
+        {positioned.map((m, i) => {
+          const edgeLeft = m.pct < 12;
+          const edgeRight = m.pct > 88;
+          const labelPos = edgeLeft ? { left: 0 } : edgeRight ? { right: 0 } : { transform: "translateX(-50%)" };
+          return (
+            <div key={m.id} className="absolute" style={{ top: "50%", left: `${m.pct}%`, transform: "translate(-50%,-50%)" }}>
+              <div className="rounded-full border-2 border-white" style={{ width: 9, height: 9, background: MILESTONE_DOT_COLOR[m.code] || "#9CA3AF", boxShadow: "0 0 0 1px rgba(0,0,0,0.12)" }} />
+              <div className="absolute w-20 text-center" style={{ ...labelPos, ...(i % 2 === 0 ? { bottom: "100%", marginBottom: 4 } : { top: "100%", marginTop: 4 }) }}>
+                <div className="xb-head leading-tight" style={{ fontSize: 9, color: "#374151", wordBreak: "break-word" }}>{m.name || "Untitled"}</div>
+                <div style={{ fontSize: 9, color: "#9CA3AF" }}>{formatDateLabel(m.date)}</div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function approvalLabel(status) {
   return APPROVAL_STATUSES.find((s) => s.value === status)?.label ?? "Not started";
 }
@@ -1629,94 +1821,284 @@ function KeyActionsSummary({ projects }) {
 }
 
 function PrintReport({ state, openCount }) {
-  const L = state.program.logos;
   const totalBudget = state.projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
-  const tbcCount = state.projects.filter((p) => p.budgetTbc).length;
-  return (
-    <div className="xb-root hidden print:block bg-white p-6 text-black">
-      <div className="flex items-center justify-between border-b-2 border-black pb-2">
-        {L.consultant ? <img src={L.consultant} alt="" className="h-9 object-contain" /> : <span className="xb-head text-sm">XBURO</span>}
-        <h1 className="xb-head text-lg text-center flex-1 px-3">{state.program.name}</h1>
-        {L.client ? <img src={L.client} alt="" className="h-9 object-contain" /> : <span className="xb-head text-sm">WDRC</span>}
-      </div>
-      <div className="text-right text-xs text-gray-500 mt-1">Week ending {state.program.weekEnding || "—"} · Rev {state.program.rev}</div>
+  const tbcCount   = state.projects.filter((p) => p.budgetTbc).length;
+  const atRisk     = state.projects.filter((p) => p.health === "amber").length;
+  const issues     = state.projects.filter((p) => p.health === "red").length;
+  const located    = state.projects.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  const staticMapUrl = buildStaticMapUrl(located);
+  const hasTimeline  = state.projects.some((p) => (p.phases ?? []).some((ph) => ph.start && ph.end));
 
-      <table className="w-full mt-3 text-xs border-collapse">
-        <thead><tr className="bg-black text-white text-left">
-          <th className="px-2 py-1.5">Project / phase</th><th className="px-2 py-1.5">Budget</th><th className="px-2 py-1.5">Design</th>
-          <th className="px-2 py-1.5 text-center">Program</th><th className="px-2 py-1.5 text-center">Budget</th><th className="px-2 py-1.5 text-center">Risk</th>
-          <th className="px-2 py-1.5">Next milestone</th><th className="px-2 py-1.5 text-center">Open</th>
-        </tr></thead>
+  const S = { fontSize: 10 }; // base cell font
+  const PAGE = { breakBefore: "page", pageBreakBefore: "always" };
+  const AVOID = { breakInside: "avoid", pageBreakInside: "avoid" };
+  const TH = { fontFamily: "'Segoe UI Semibold','Segoe UI',system-ui,sans-serif", fontWeight: 600, textAlign: "left", fontSize: 9, textTransform: "uppercase", letterSpacing: "0.04em", color: "#9CA3AF", borderBottom: "1px solid #E5E7EB", padding: "4px 6px 4px 0" };
+  const TD = { ...S, padding: "4px 6px 4px 0", borderBottom: "1px solid #F3F4F6", verticalAlign: "top" };
+
+  return (
+    <div className="xb-root hidden print:block bg-white text-black"
+      style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", fontSize: 10 }}>
+
+      {/* ── Section 1: Cover + program summary ──────────────────── */}
+      <RptHeader program={state.program} />
+
+      {/* KPI strip */}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginBottom: 12 }}>
+        {[
+          ["Total projects", state.projects.length],
+          ["Program budget", tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)],
+          ["At risk", atRisk],
+          ["Issues", issues],
+        ].map(([label, value]) => (
+          <div key={label} style={{ border: "1px solid #E5E7EB", borderRadius: 4, padding: "6px 8px" }}>
+            <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF" }}>{label}</div>
+            <div className="xb-head" style={{ fontSize: 16, marginTop: 2 }}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Projects table */}
+      <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 12 }}>
+        <thead>
+          <tr style={{ background: "#000", color: "#fff" }}>
+            {["Project / Phase", "Budget", "Design", "Program", "Budget", "Risk", "Next milestone", "Open"].map((h, i) => (
+              <th key={i} className="xb-head" style={{ padding: "5px 6px", fontSize: 9, textAlign: i >= 3 && i <= 5 ? "center" : "left" }}>{h}</th>
+            ))}
+          </tr>
+        </thead>
         <tbody>
           {state.projects.map((p) => (
-            <tr key={p.id} className="border-b border-gray-200">
-              <td className="px-2 py-1.5"><span className="xb-head">{p.name}</span><div className="text-gray-400">{p.phase}</div></td>
-              <td className="px-2 py-1.5">{p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</td>
-              <td className="px-2 py-1.5">{p.designStatus || "—"}</td>
-              <td className="px-2 py-1.5 text-center"><PrintLight value={p.health} label="Program" /></td>
-              <td className="px-2 py-1.5 text-center"><PrintLight value={p.budgetHealth} label="Budget" /></td>
-              <td className="px-2 py-1.5 text-center"><PrintLight value={p.riskHealth} label="Risk" /></td>
-              <td className="px-2 py-1.5">{p.nextMilestone}{p.nextDate && ` · ${p.nextDate}`}</td>
-              <td className="px-2 py-1.5 text-center">{openCount(p)}</td>
+            <tr key={p.id} style={{ borderBottom: "1px solid #E5E7EB", ...AVOID }}>
+              <td style={{ ...TD, paddingLeft: 6 }}>
+                <span className="xb-head">{p.name || "Untitled"}</span>
+                {p.phase && <div style={{ color: "#9CA3AF", fontSize: 9 }}>{p.phase}</div>}
+              </td>
+              <td style={{ ...TD }}>{p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</td>
+              <td style={{ ...TD }}>{p.designStatus || "—"}</td>
+              <td style={{ ...TD, textAlign: "center" }}><RptLight value={p.health} /></td>
+              <td style={{ ...TD, textAlign: "center" }}><RptLight value={p.budgetHealth} /></td>
+              <td style={{ ...TD, textAlign: "center" }}><RptLight value={p.riskHealth} /></td>
+              <td style={{ ...TD }}>{p.nextMilestone}{p.nextDate && <span style={{ color: "#9CA3AF" }}> · {p.nextDate}</span>}</td>
+              <td style={{ ...TD, textAlign: "center" }}>{openCount(p)}</td>
             </tr>
           ))}
         </tbody>
-        <tfoot><tr className="border-t-2 border-black">
-          <td className="px-2 py-1.5 xb-head">Program total</td>
-          <td className="px-2 py-1.5 xb-head">{tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)}</td>
-          <td colSpan={6} />
-        </tr></tfoot>
+        <tfoot>
+          <tr style={{ borderTop: "2px solid #000" }}>
+            <td className="xb-head" style={{ padding: "5px 6px", fontSize: 10 }}>Program total</td>
+            <td className="xb-head" style={{ padding: "5px 6px", fontSize: 10 }}>
+              {tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)}
+            </td>
+            <td colSpan={6} />
+          </tr>
+        </tfoot>
       </table>
 
-      <div className="mt-4"><h2 className="xb-head text-sm mb-1">Agreed priorities</h2>
-        <ol className="text-xs space-y-0.5 list-decimal list-inside">{state.priorities.filter(Boolean).map((pr, i) => <li key={i}>{pr}</li>)}</ol>
-      </div>
+      {/* Since last week */}
+      {(state.sinceLastWeek.met || state.sinceLastWeek.slipped || state.sinceLastWeek.risks) && (
+        <div style={{ marginBottom: 10, ...AVOID }}>
+          <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Since last week</div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, fontSize: 10 }}>
+            {state.sinceLastWeek.met && <div><span style={{ color: "#9CA3AF" }}>Milestones met: </span>{state.sinceLastWeek.met}</div>}
+            {state.sinceLastWeek.slipped && <div><span style={{ color: "#9CA3AF" }}>Slipped: </span>{state.sinceLastWeek.slipped}</div>}
+            {state.sinceLastWeek.risks && <div><span style={{ color: "#9CA3AF" }}>New risks: </span>{state.sinceLastWeek.risks}</div>}
+          </div>
+        </div>
+      )}
 
-      <KeyActionsSummary projects={state.projects} />
+      {/* Agreed priorities */}
+      {state.priorities.some(Boolean) && (
+        <div style={{ marginBottom: 8, ...AVOID }}>
+          <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Agreed priorities</div>
+          <ol style={{ listStyle: "decimal inside", padding: 0, margin: 0, fontSize: 10 }}>
+            {state.priorities.filter(Boolean).map((pr, i) => <li key={i} style={{ marginBottom: 2 }}>{pr}</li>)}
+          </ol>
+        </div>
+      )}
 
+      {/* ── Section 2: Timeline + map ────────────────────────────── */}
+      {(hasTimeline || staticMapUrl) && (
+        <div style={PAGE}>
+          <RptHeader program={state.program} compact />
+          {hasTimeline && (
+            <div style={{ marginBottom: 20, ...AVOID }}>
+              <PrintProgramTimeline projects={state.projects} />
+            </div>
+          )}
+          {staticMapUrl && (
+            <div style={AVOID}>
+              <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 6 }}>Project locations</div>
+              <img src={staticMapUrl} alt="Project locations map"
+                style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 4, border: "1px solid #E5E7EB" }} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Section 3+: Per-project pages ───────────────────────── */}
       {state.projects.map((p) => {
-        const open = p.actions.filter((a) => !a.closed);
+        const openActions = p.actions.filter((a) => !a.closed);
+        const risks = p.keyRisks.filter((r) => r.item);
+        const hasMilestones = p.milestones.some((m) => m.name || m.date);
         return (
-          <div key={p.id} className="mt-5 break-inside-avoid">
-            <h2 className="xb-head text-sm border-b border-gray-300 pb-0.5">{p.name} <span className="text-gray-400">· {p.phase}</span></h2>
-            {p.approvals.length > 0 && (
-              <div className="text-xs text-gray-600 mt-1">
-                Approvals — {p.approvals.map((a) => `${a.name || "Unnamed"}: ${approvalLabel(a.status)}`).join(", ")}
+          <div key={p.id} style={PAGE}>
+            <RptHeader program={state.program} compact />
+
+            {/* Project title row */}
+            <div className="flex items-baseline gap-3" style={{ borderBottom: "1px solid #E5E7EB", paddingBottom: 6, marginBottom: 10 }}>
+              <span className="xb-head" style={{ fontSize: 14 }}>{p.name || "Untitled"}</span>
+              {p.phase && <span style={{ color: "#9CA3AF", fontSize: 10 }}>{p.phase}</span>}
+            </div>
+
+            {/* Status cards row */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 10, ...AVOID }}>
+              <div style={{ border: "1px solid #E5E7EB", borderRadius: 4, padding: "6px 8px" }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Status lights</div>
+                <div style={{ display: "flex", gap: 12, fontSize: 10, color: "#4B5563" }}>
+                  {[["Program", p.health], ["Budget", p.budgetHealth], ["Risk", p.riskHealth]].map(([label, value]) => (
+                    <span key={label} style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <RptLight value={value} /> {label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div style={{ border: "1px solid #E5E7EB", borderRadius: 4, padding: "6px 8px" }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Schedule vs plan</div>
+                <div className="xb-head" style={{ fontSize: 11 }}>{p.variance || "—"}</div>
+              </div>
+              <div style={{ border: "1px solid #E5E7EB", borderRadius: 4, padding: "6px 8px" }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Next milestone</div>
+                <div className="xb-head" style={{ fontSize: 11 }}>{p.nextMilestone || "—"}</div>
+                {p.nextDate && <div style={{ fontSize: 9, color: "#9CA3AF" }}>{p.nextDate}</div>}
+              </div>
+            </div>
+
+            {/* Design status stepper */}
+            {(p.contractType || p.designStatus) && (
+              <div style={{ marginBottom: 8, ...AVOID }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Design status</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, flexWrap: "wrap" }}>
+                  {stagesFor(p.contractType).map((stage, i, arr) => (
+                    <span key={stage} style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                      <span className="xb-head" style={{ background: stage === p.designStatus ? ACCENT : "#F3F4F6", color: stage === p.designStatus ? "#000" : "#9CA3AF", borderRadius: 3, padding: "2px 6px", fontSize: 10 }}>
+                        {stage}
+                      </span>
+                      {i < arr.length - 1 && <span style={{ color: "#D1D5DB", fontSize: 10 }}>›</span>}
+                    </span>
+                  ))}
+                  {p.contractType && <span style={{ color: "#9CA3AF", marginLeft: 6 }}>({CONTRACT_TYPE_LABELS[p.contractType]})</span>}
+                </div>
               </div>
             )}
-            {p.keyRisks.filter((r) => r.item).length > 0 && (
-              <table className="w-full mt-1.5 text-xs border-collapse">
-                <thead><tr className="text-left text-gray-400">
-                  <th className="py-1 pr-2 font-normal">Key risk</th>
-                  <th className="py-1 px-2 font-normal">Owner</th>
-                  <th className="py-1 px-2 font-normal">Treatment</th>
-                  <th className="py-1 pl-2 font-normal">Decision needed</th>
-                </tr></thead>
-                <tbody>
-                  {p.keyRisks.filter((r) => r.item).map((r) => (
-                    <tr key={r.id} className="border-b border-gray-100">
-                      <td className="py-1 pr-2">{r.item}</td>
-                      <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{r.owner}</td>
-                      <td className="py-1 px-2 text-gray-500">{r.treatment}</td>
-                      <td className="py-1 pl-2 text-gray-500">{r.decision_needed}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+
+            {/* Budget */}
+            <div style={{ marginBottom: 10, ...AVOID }}>
+              <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 3 }}>Budget</div>
+              <span className="xb-head" style={{ fontSize: 11 }}>{p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</span>
+              {p.commitments && <span style={{ color: "#6B7280", marginLeft: 10, fontSize: 10 }}>Commitments: {formatMoney(p.commitments)}</span>}
+              {p.payments && <span style={{ color: "#6B7280", marginLeft: 10, fontSize: 10 }}>Payments: {formatMoney(p.payments)}</span>}
+            </div>
+
+            {/* Construction milestone timeline */}
+            {hasMilestones && (
+              <div style={{ marginBottom: 10, ...AVOID }}>
+                <PrintMilestoneTimeline p={p} />
+              </div>
             )}
-            <table className="w-full mt-1.5 text-xs"><tbody>
-              {open.map((a) => (
-                <tr key={a.id} className="border-b border-gray-100">
-                  <td className="py-1 pr-2">{a.status === "carried" ? "↻ " : "• "}{a.text}</td>
-                  <td className="py-1 px-2 text-gray-500 whitespace-nowrap">{a.owner}</td>
-                  <td className="py-1 pl-2 text-gray-500 whitespace-nowrap">{a.due}</td>
-                </tr>
-              ))}
-              {open.length === 0 && <tr><td className="py-1 text-gray-400">No open actions.</td></tr>}
-            </tbody></table>
+
+            {/* Approvals */}
+            {p.approvals.length > 0 && (
+              <div style={{ marginBottom: 10, ...AVOID }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Approvals</div>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
+                  <thead><tr>
+                    <th style={TH}>Approval</th><th style={TH}>Status</th><th style={TH}>Date</th>
+                  </tr></thead>
+                  <tbody>
+                    {p.approvals.map((a) => {
+                      const st = APPROVAL_STATUSES.find((s) => s.value === a.status) ?? APPROVAL_STATUSES[0];
+                      return (
+                        <tr key={a.id} style={AVOID}>
+                          <td style={TD}>{a.name || "—"}</td>
+                          <td style={TD}>
+                            <span className="xb-head" style={{ background: st.bg, color: st.fg, borderRadius: 3, padding: "1px 5px", fontSize: 9 }}>{st.label}</span>
+                          </td>
+                          <td style={{ ...TD, color: "#9CA3AF" }}>{a.date || "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Key risks */}
+            {risks.length > 0 && (
+              <div style={{ marginBottom: 10, ...AVOID }}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Key risks / issues</div>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
+                  <thead><tr>
+                    <th style={{ ...TH, width: "35%" }}>Item</th>
+                    <th style={{ ...TH, width: "15%" }}>Owner</th>
+                    <th style={{ ...TH, width: "30%" }}>Treatment</th>
+                    <th style={{ ...TH, width: "20%" }}>Decision needed</th>
+                  </tr></thead>
+                  <tbody>
+                    {risks.map((r) => (
+                      <tr key={r.id} style={AVOID}>
+                        <td style={TD}>{r.item}</td>
+                        <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{r.owner}</td>
+                        <td style={{ ...TD, color: "#6B7280" }}>{r.treatment}</td>
+                        <td style={{ ...TD, color: "#6B7280" }}>{r.decision_needed}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {/* Open actions */}
+            <div style={AVOID}>
+              <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>
+                Open actions ({openActions.length})
+              </div>
+              {openActions.length === 0 ? (
+                <div style={{ fontSize: 10, color: "#D1D5DB" }}>No open actions.</div>
+              ) : (
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
+                  <thead><tr>
+                    <th style={TH}>Action</th><th style={TH}>Owner</th><th style={TH}>Due</th><th style={TH}>Status</th>
+                  </tr></thead>
+                  <tbody>
+                    {openActions.map((a) => {
+                      const overdue = isOverdue(a.due);
+                      return (
+                        <tr key={a.id} style={AVOID}>
+                          <td style={TD}>{a.text}</td>
+                          <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{a.owner}</td>
+                          <td style={{ ...TD, whiteSpace: "nowrap", ...(overdue ? { color: "#C81E1E" } : { color: "#6B7280" }) }}>
+                            {a.due}
+                            {overdue && (
+                              <span className="xb-head" style={{ marginLeft: 4, background: "#FDECEC", color: "#C81E1E", borderRadius: 3, padding: "0 4px", fontSize: 9 }}>Overdue</span>
+                            )}
+                          </td>
+                          <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{ACTION_STATUS_LABELS[a.status]}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         );
       })}
+
+      {/* ── Key actions summary ──────────────────────────────────── */}
+      <div style={PAGE}>
+        <RptHeader program={state.program} compact />
+        <KeyActionsSummary projects={state.projects} />
+      </div>
     </div>
   );
 }
