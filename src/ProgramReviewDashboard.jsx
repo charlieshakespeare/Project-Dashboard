@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
-  Plus, Check, X, Printer, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
+  Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
@@ -218,6 +218,22 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     img.src = url;
   };
 
+  const reportRef = useRef(null);
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    if (!reportRef.current || exporting) return;
+    setExporting(true);
+    try {
+      const weekEnding = state.program.weekEnding || new Date().toISOString().slice(0, 10);
+      const { exportPdf } = await import("./exportPdf.js");
+      await exportPdf(reportRef.current, `WDRC-Program-${weekEnding}.pdf`);
+    } catch (e) {
+      notify(`Export failed: ${e.message}`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
@@ -258,6 +274,12 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               </button>
               <button onClick={handleSnapshot} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
                 <Printer size={13} /> Snapshot
+              </button>
+              <button onClick={handleExport} disabled={exporting} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors disabled:opacity-50">
+                {exporting
+                  ? <span className="h-3 w-3 rounded-full border border-white border-t-transparent animate-spin" />
+                  : <Download size={13} />}
+                {exporting ? "Exporting…" : "Export"}
               </button>
               <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
                 <LogOut size={13} /> Sign out
@@ -306,7 +328,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
         </div>
       </div>
 
-      <PrintReport state={state} openCount={openCount} />
+      <PrintReport state={state} openCount={openCount} reportRef={reportRef} />
     </div>
   );
 }
@@ -1875,7 +1897,7 @@ function KeyActionsSummary({ projects }) {
   );
 }
 
-function PrintReport({ state, openCount }) {
+function PrintReport({ state, openCount, reportRef }) {
   const totalBudget = state.projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const tbcCount   = state.projects.filter((p) => p.budgetTbc).length;
   const atRisk     = state.projects.filter((p) => p.health === "amber").length;
@@ -1891,10 +1913,11 @@ function PrintReport({ state, openCount }) {
   const TD = { ...S, padding: "4px 6px 4px 0", borderBottom: "1px solid #F3F4F6", verticalAlign: "top" };
 
   return (
-    <div className="xb-root hidden print:block bg-white text-black"
+    <div ref={reportRef} className="xb-root hidden print:block bg-white text-black"
       style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", fontSize: 10 }}>
 
       {/* ── Section 1: Cover + program summary ──────────────────── */}
+      <div className="pdf-page">
       <RptHeader program={state.program} />
 
       {/* KPI strip */}
@@ -1970,10 +1993,11 @@ function PrintReport({ state, openCount }) {
           </ol>
         </div>
       )}
+      </div>{/* end pdf-page section 1 */}
 
       {/* ── Section 2: Timeline + map ────────────────────────────── */}
       {(hasTimeline || staticMapUrl) && (
-        <div style={PAGE}>
+        <div className="pdf-page" style={PAGE}>
           <RptHeader program={state.program} compact />
           {hasTimeline && (
             <div style={{ marginBottom: 20, ...AVOID }}>
@@ -1983,7 +2007,7 @@ function PrintReport({ state, openCount }) {
           {staticMapUrl && (
             <div style={AVOID}>
               <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 6 }}>Project locations</div>
-              <img src={staticMapUrl} alt="Project locations map"
+              <img src={staticMapUrl} alt="Project locations map" crossOrigin="anonymous"
                 style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 4, border: "1px solid #E5E7EB" }} />
             </div>
           )}
@@ -1995,7 +2019,7 @@ function PrintReport({ state, openCount }) {
         const openActions = p.actions.filter((a) => !a.closed);
         const risks = p.keyRisks.filter((r) => r.item);
         return (
-          <div key={p.id} style={PAGE}>
+          <div key={p.id} className="pdf-page" style={PAGE}>
             <RptHeader program={state.program} compact />
 
             {/* Project title row */}
@@ -2147,7 +2171,7 @@ function PrintReport({ state, openCount }) {
       })}
 
       {/* ── Key actions summary ──────────────────────────────────── */}
-      <div style={PAGE}>
+      <div className="pdf-page" style={PAGE}>
         <RptHeader program={state.program} compact />
         <KeyActionsSummary projects={state.projects} />
       </div>
