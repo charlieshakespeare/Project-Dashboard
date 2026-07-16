@@ -14,6 +14,13 @@ mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
 const ACCENT = "#92D050";
 
+// Mirrors the preset keys in exportPdf.js — only label/short/suffix live here.
+const EXPORT_PRESETS_UI = [
+  { key: "compact",  label: "Email (compact)",  short: "Email",    suffix: "compact"  },
+  { key: "standard", label: "Standard",         short: "Standard", suffix: "standard" },
+  { key: "hires",    label: "High resolution",  short: "Hi-Res",   suffix: "hires"    },
+];
+
 // RAG stays a traffic-light system because the colour *is* the data.
 // Green is the brand #92D050; amber/red remain for at-risk / off-track so the read is instant.
 const RAG = {
@@ -113,6 +120,17 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   const schedule = useRef(db.createPatchDebouncer(400)).current;
   const reportRef = useRef(null);
   const [exporting, setExporting] = useState(false);
+  const [exportPreset, setExportPreset] = useState(
+    () => localStorage.getItem("xb-export-preset") ?? "compact"
+  );
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const close = () => setExportMenuOpen(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     let cancelled = false;
@@ -220,13 +238,21 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     img.src = url;
   };
 
+  const selectExportPreset = (key) => {
+    setExportPreset(key);
+    setExportMenuOpen(false);
+    localStorage.setItem("xb-export-preset", key);
+  };
+
   const handleExport = async () => {
     if (!reportRef.current || exporting) return;
     setExporting(true);
     try {
       const weekEnding = state.program.weekEnding || new Date().toISOString().slice(0, 10);
-      const { exportPdf } = await import("./exportPdf.js");
-      await exportPdf(reportRef.current, `WDRC-Program-${weekEnding}.pdf`);
+      const { exportPdf, EXPORT_PRESETS } = await import("./exportPdf.js");
+      const preset = EXPORT_PRESETS[exportPreset] ?? EXPORT_PRESETS.compact;
+      const ui = EXPORT_PRESETS_UI.find((p) => p.key === exportPreset) ?? EXPORT_PRESETS_UI[0];
+      await exportPdf(reportRef.current, `WDRC-Program-${weekEnding}-${ui.suffix}.pdf`, preset);
     } catch (e) {
       notify(`Export failed: ${e.message}`);
     } finally {
@@ -275,12 +301,37 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               <button onClick={handleSnapshot} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
                 <Printer size={13} /> Snapshot
               </button>
-              <button onClick={handleExport} disabled={exporting} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors disabled:opacity-50">
-                {exporting
-                  ? <span className="h-3 w-3 rounded-full border border-white border-t-transparent animate-spin" />
-                  : <Download size={13} />}
-                {exporting ? "Exporting…" : "Export"}
-              </button>
+              {/* Export split-button */}
+              <div className="relative flex items-center">
+                <button onClick={handleExport} disabled={exporting}
+                  className="xb-head flex items-center gap-1.5 rounded-l border-y border-l border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors disabled:opacity-50">
+                  {exporting
+                    ? <span className="h-3 w-3 rounded-full border border-white border-t-transparent animate-spin" />
+                    : <Download size={13} />}
+                  {exporting
+                    ? "Exporting…"
+                    : `Export · ${(EXPORT_PRESETS_UI.find((p) => p.key === exportPreset) ?? EXPORT_PRESETS_UI[0]).short}`}
+                </button>
+                <button
+                  onClick={(e) => { e.stopPropagation(); setExportMenuOpen((o) => !o); }}
+                  disabled={exporting}
+                  className="xb-head flex items-center rounded-r border border-white/30 hover:bg-white/10 px-1.5 py-1.5 text-xs transition-colors disabled:opacity-50">
+                  <ChevronDown size={11} />
+                </button>
+                {exportMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1 z-20 rounded shadow-lg text-xs overflow-hidden"
+                    style={{ background: "#111827", border: "1px solid rgba(255,255,255,0.15)", minWidth: 168 }}>
+                    {EXPORT_PRESETS_UI.map(({ key, label }) => (
+                      <button key={key} onClick={() => selectExportPreset(key)}
+                        className="xb-head flex items-center justify-between w-full text-left px-3 py-2 hover:bg-white/10 gap-3"
+                        style={{ color: key === exportPreset ? "#fff" : "#9CA3AF" }}>
+                        {label}
+                        {key === exportPreset && <Check size={11} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
                 <LogOut size={13} /> Sign out
               </button>
