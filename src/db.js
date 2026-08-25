@@ -129,7 +129,18 @@ function projectFromRow(row) {
 }
 
 function actionFromRow(row) {
-  return { id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed };
+  return {
+    id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed,
+    assigneeId: row.assignee_id ?? null, dueDate: row.due_date ?? null, externalNote: row.external_note ?? "",
+  };
+}
+
+const CONTACT_FIELDS = { name: "name", email: "email", organisation: "organisation", isExternal: "is_external", receivesReminders: "receives_reminders" };
+function contactFromRow(row) {
+  return {
+    id: row.id, name: row.name ?? "", email: row.email ?? "", organisation: row.organisation ?? "",
+    isExternal: row.is_external, receivesReminders: row.receives_reminders,
+  };
 }
 
 function registerItemFromRow(row) {
@@ -191,15 +202,18 @@ export async function loadHubPrograms() {
 }
 
 export async function loadProgramData(programId) {
-  const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }] =
+  const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }, { data: contactRows, error: cErr }] =
     await Promise.all([
       supabase.from("programs").select("*").eq("id", programId).single(),
       supabase.from("projects").select("*").eq("program_id", programId).order("sort"),
       supabase.from("priorities").select("*").eq("program_id", programId).order("position"),
+      // contacts is a single shared table, not scoped per-program — same list everywhere.
+      supabase.from("contacts").select("*").order("name"),
     ]);
   if (pErr) throw pErr;
   if (prErr) throw prErr;
   if (prioErr) throw prioErr;
+  if (cErr) throw cErr;
 
   const projectIds = (projectRows ?? []).map((p) => p.id);
   let actionRows = [];
@@ -242,6 +256,7 @@ export async function loadProgramData(programId) {
     sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
     priorities,
     projects,
+    contacts: (contactRows ?? []).map(contactFromRow),
   };
 }
 
@@ -319,6 +334,9 @@ export async function updateAction(id, patch) {
   if ("due" in patch) row.due = patch.due;
   if ("status" in patch) row.status = patch.status;
   if ("closed" in patch) row.closed = patch.closed;
+  if ("assigneeId" in patch) row.assignee_id = patch.assigneeId;
+  if ("dueDate" in patch) row.due_date = patch.dueDate || null;
+  if ("externalNote" in patch) row.external_note = patch.externalNote;
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("actions").update(row).eq("id", id).select("id"), "that action");
 }
@@ -326,6 +344,33 @@ export async function updateAction(id, patch) {
 export async function deleteAction(id) {
   const { error } = await supabase.from("actions").delete().eq("id", id);
   if (error) throw new PermissionError("Couldn't remove that action.");
+}
+
+// contacts.email has a unique index on lower(email) where not null — surface that
+// specific conflict as a plain, actionable message rather than a generic failure.
+function contactWriteError(error, fallback) {
+  if (error?.code === "23505") return new PermissionError("A contact with that email already exists.");
+  return new PermissionError(fallback);
+}
+
+export async function insertContact(fields) {
+  const row = toSnakeRow(fields, CONTACT_FIELDS);
+  const { data, error } = await supabase.from("contacts").insert(row).select().single();
+  if (error) throw contactWriteError(error, "Couldn't add that contact.");
+  return contactFromRow(data);
+}
+
+export async function updateContact(id, patch) {
+  const row = toSnakeRow(patch, CONTACT_FIELDS);
+  if (Object.keys(row).length === 0) return;
+  const { data, error } = await supabase.from("contacts").update(row).eq("id", id).select("id");
+  if (error) throw contactWriteError(error, "Couldn't save that contact.");
+  if (Array.isArray(data) && data.length === 0) throw new PermissionError("That contact could not be found.");
+}
+
+export async function deleteContact(id) {
+  const { error } = await supabase.from("contacts").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't remove that contact.");
 }
 
 export async function insertRegisterItem(projectId, kind, nextSort) {

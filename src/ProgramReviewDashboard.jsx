@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, Component } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
-  ChevronUp, ChevronDown,
+  ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -201,6 +201,25 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     });
   };
 
+  // contacts is a single shared list (not per-project), so these live at the
+  // program-dashboard level too, same shape as setProject/addAction/removeAction.
+  const setContact = (id, patch) => {
+    setState((s) => ({ ...s, contacts: s.contacts.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+    schedule(`contact:${id}`, patch, (merged) => {
+      db.updateContact(id, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+  const addContact = async (fields) => {
+    const row = await db.insertContact(fields); // let callers catch/report failure themselves
+    setState((s) => ({ ...s, contacts: [...s.contacts, row] }));
+    return row;
+  };
+  const removeContact = async (id) => {
+    schedule.cancel(`contact:${id}`);
+    setState((s) => ({ ...s, contacts: s.contacts.filter((c) => c.id !== id) }));
+    try { await db.deleteContact(id); } catch (e) { notify(e.message); reload(); }
+  };
+
   const pickLogo = async (which, file) => {
     try {
       const url = await db.uploadLogo(programId, which, file);
@@ -367,6 +386,10 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "team" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
               <Users size={16} /> Team
             </button>
+            <button onClick={() => setView("contacts")}
+              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "contacts" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+              <BookUser size={16} /> Contacts
+            </button>
           </nav>
 
           <main className="flex-1 min-w-0 p-6">
@@ -374,7 +397,9 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
-              : active && <ProjectErrorBoundary key={active.id}><ProjectView p={active} program={state.program} setProject={setProject} schedule={schedule} notify={notify} reload={reload} /></ProjectErrorBoundary>}
+              : view === "contacts"
+              ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
+              : active && <ProjectErrorBoundary key={active.id}><ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload} /></ProjectErrorBoundary>}
           </main>
         </div>
       </div>
@@ -1069,7 +1094,7 @@ class ProjectErrorBoundary extends Component {
 }
 
 /* ---------- project view ---------- */
-function ProjectView({ p, program, setProject, schedule, notify, reload }) {
+function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload }) {
   const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
 
   const setAction = (id, patch) => {
@@ -1205,16 +1230,7 @@ function ProjectView({ p, program, setProject, schedule, notify, reload }) {
               <div className="xb-head px-3 py-1.5 text-[11px] bg-gray-50/60" style={{ color: g.color }}>{g.label} · {g.rows.length}</div>
               {g.rows.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">—</div>}
               {g.rows.map((a) => (
-                <div key={a.id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50 group">
-                  <div className={`col-span-6 ${a.closed ? "line-through text-gray-400" : ""}`}><Inp value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" className="w-full" /></div>
-                  <div className="col-span-2 text-gray-600"><Inp value={a.owner} onChange={(v) => setAction(a.id, { owner: v })} placeholder="owner" className="w-full" /></div>
-                  <div className="col-span-2 text-gray-600"><Inp value={a.due} onChange={(v) => setAction(a.id, { due: v })} placeholder="DD Mon" className="w-full" /></div>
-                  <div className="col-span-2 flex items-center justify-end gap-1">
-                    <button onClick={() => setAction(a.id, { closed: !a.closed })} title={a.closed ? "Reopen" : "Mark closed"}
-                      className="rounded p-1" style={a.closed ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}><Check size={14} /></button>
-                    <button onClick={() => removeAction(a.id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100"><X size={14} /></button>
-                  </div>
-                </div>
+                <ActionRow key={a.id} a={a} contacts={contacts} addContact={addContact} setAction={setAction} removeAction={removeAction} />
               ))}
             </div>
           ))}
@@ -1226,6 +1242,184 @@ function ProjectView({ p, program, setProject, schedule, notify, reload }) {
         <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
         <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} onMove={(id, dir) => moveRow("decisions", id, dir)} />
       </div>
+    </div>
+  );
+}
+
+/* ---------- action register row: owner assignment, due date, external note ---------- */
+// One action row plus its optional expanded external-note panel. Pulled out of the
+// register's .map() into its own component so noteOpen (and OwnerField's/DueField's
+// own open state) can be real per-row useState — hooks can't safely live inside a
+// bare .map() callback since the number of rows varies render to render.
+function ActionRow({ a, contacts, addContact, setAction, removeAction }) {
+  const [noteOpen, setNoteOpen] = useState(false);
+  const assignedContact = a.assigneeId ? contacts.find((c) => c.id === a.assigneeId) : null;
+  const isExternalAssignee = assignedContact?.isExternal === true;
+
+  return (
+    <div className="border-t border-gray-50 group">
+      <div className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm">
+        <div className={`col-span-6 ${a.closed ? "line-through text-gray-400" : ""}`}>
+          <Inp value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" className="w-full" />
+        </div>
+        <div className="col-span-2 text-gray-600">
+          <OwnerField
+            value={a.owner} assigneeId={a.assigneeId} contacts={contacts}
+            onOwnerChange={(v) => setAction(a.id, { owner: v })}
+            onAssign={(c) => setAction(a.id, { assigneeId: c.id, owner: c.name })}
+            onUnassign={() => setAction(a.id, { assigneeId: null })}
+            onCreateContact={addContact}
+          />
+        </div>
+        <div className="col-span-2 text-gray-600">
+          <DueField due={a.due} dueDate={a.dueDate}
+            onDueChange={(v) => setAction(a.id, { due: v })}
+            onDueDateChange={(v) => setAction(a.id, { dueDate: v })} />
+        </div>
+        <div className="col-span-2 flex items-center justify-end gap-1">
+          {isExternalAssignee && (
+            <button onClick={() => setNoteOpen((v) => !v)} title="External note"
+              className="rounded p-1" style={noteOpen || a.externalNote ? { color: "#B45309", background: "#FEF3E2" } : { color: "#cbd5e1" }}>
+              <MessageSquareText size={14} />
+            </button>
+          )}
+          <button onClick={() => setAction(a.id, { closed: !a.closed })} title={a.closed ? "Reopen" : "Mark closed"}
+            className="rounded p-1" style={a.closed ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}><Check size={14} /></button>
+          <button onClick={() => removeAction(a.id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100"><X size={14} /></button>
+        </div>
+      </div>
+      {isExternalAssignee && noteOpen && (
+        <div className="mx-3 mb-2 rounded border p-2.5 text-xs" style={{ borderColor: "#FDE9C8", background: "#FFFBF3" }}>
+          <div className="xb-head text-[10px] uppercase tracking-wide mb-1.5" style={{ color: "#B45309" }}>
+            External note — this is what {assignedContact?.name || "this contact"} sees outside XBURO
+          </div>
+          <div className="mb-1.5">
+            <div className="text-[10px] uppercase tracking-wide text-gray-400">Action (internal — for reference while you paraphrase)</div>
+            <p className="text-gray-500 mt-0.5">{a.text || "—"}</p>
+          </div>
+          <textarea value={a.externalNote} onChange={(e) => setAction(a.id, { externalNote: e.target.value })}
+            placeholder="Plain, external-facing wording for the reminder email…" rows={2}
+            className="w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Combobox for actions.owner: a free-text field (legacy/unlinked names keep working
+// exactly as before) with a contacts dropdown layered on top, shell modeled on
+// LocationField's search-and-pick pattern. Picking a contact sets assigneeId and
+// overwrites owner with the contact's name in one update; picking "Unassigned" only
+// clears assigneeId — owner text is left exactly as it was, per spec.
+function OwnerField({ value, assigneeId, contacts, onOwnerChange, onAssign, onUnassign, onCreateContact }) {
+  const [open, setOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+
+  const query = value.trim().toLowerCase();
+  const matches = query
+    ? contacts.filter((c) => c.name.toLowerCase().includes(query) || (c.organisation ?? "").toLowerCase().includes(query))
+    : contacts;
+
+  const close = () => { setOpen(false); setAdding(false); };
+
+  return (
+    // onBlur (via relatedTarget) rather than LocationField's setTimeout trick: this
+    // dropdown can itself contain a focusable sub-form (add-new-contact), so closing
+    // has to check whether focus moved *within* the component, not just "did the
+    // input lose focus."
+    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
+      <input value={value} onChange={(e) => onOwnerChange(e.target.value)} onFocus={() => setOpen(true)} placeholder="owner"
+        className="w-full bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100" />
+      {open && (
+        <div className="absolute z-10 mt-1 w-56 rounded border border-gray-200 bg-white shadow-lg text-xs max-h-56 overflow-auto">
+          {adding ? (
+            <AddContactMiniForm onCancel={() => setAdding(false)}
+              onCreate={async (fields) => { const c = await onCreateContact(fields); onAssign(c); close(); }} />
+          ) : (
+            <>
+              {matches.map((c) => (
+                <button key={c.id} type="button" onClick={() => { onAssign(c); close(); }}
+                  className="flex w-full items-center justify-between px-2 py-1.5 text-left hover:bg-gray-50">
+                  <span className="truncate">{c.name}</span>
+                  {c.organisation && <span className="text-gray-400 truncate ml-2 shrink-0">{c.organisation}</span>}
+                </button>
+              ))}
+              {matches.length === 0 && <div className="px-2 py-1.5 text-gray-400">No matching contacts.</div>}
+              <button type="button" onClick={() => setAdding(true)}
+                className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-gray-600 hover:bg-gray-50 border-t border-gray-100">
+                <Plus size={12} /> Add new contact
+              </button>
+              {assigneeId && (
+                <button type="button" onClick={() => { onUnassign(); close(); }}
+                  className="w-full px-2 py-1.5 text-left text-gray-400 hover:bg-gray-50 border-t border-gray-100">
+                  — Unassigned —
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddContactMiniForm({ onCancel, onCreate }) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr("");
+    try {
+      await onCreate({ name: name.trim(), email: email.trim() || null, organisation: null, isExternal: true, receivesReminders: false });
+      // success: the caller assigns + closes this form, which unmounts us — nothing left to do.
+    } catch (e) {
+      setErr(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="p-2 space-y-1.5">
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required
+        className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
+      <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email (optional)"
+        className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
+      {err && <p className="text-red-500">{err}</p>}
+      <div className="flex items-center gap-2 pt-0.5">
+        <button type="submit" disabled={busy || !name.trim()} className="xb-head rounded px-2 py-1 text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          {busy ? "Adding…" : "Add & assign"}
+        </button>
+        <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+// due (free text — "TBC" etc.) stays directly editable exactly as before; due_date is
+// an additive picker next to it. formatDateLabel/parseISODate are declared later in
+// this file as plain function declarations, which are hoisted, so calling them here
+// (textually earlier) is safe.
+function DueField({ due, dueDate, onDueChange, onDueDateChange }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
+      <div className="flex items-center gap-1">
+        <Inp value={due} onChange={onDueChange} placeholder="DD Mon" className="flex-1 min-w-0" />
+        <button type="button" onClick={() => setOpen((v) => !v)} title="Pick a date" className="shrink-0 text-gray-300 hover:text-gray-600">
+          <CalendarDays size={13} />
+        </button>
+      </div>
+      {dueDate && <div className="text-[10px] text-gray-400 mt-0.5 truncate">{formatDateLabel(dueDate)}</div>}
+      {open && (
+        <div className="absolute z-10 mt-1 right-0 rounded border border-gray-200 bg-white shadow-lg p-2 text-xs">
+          <input type="date" value={dueDate ?? ""} onChange={(e) => onDueDateChange(e.target.value || null)} className="outline-none" />
+          {dueDate && <button type="button" onClick={() => onDueDateChange(null)} className="block mt-1 text-gray-400 hover:text-red-500">Clear date</button>}
+        </div>
+      )}
     </div>
   );
 }
@@ -1416,6 +1610,109 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/* ---------- contacts ---------- */
+// Global, shared across every program (no program_id on the table) — same list
+// whichever program you're in. Read/write is open to any authenticated user (RLS
+// `using(true)`), so there's no lead-only gate here unlike Team.
+function ContactsView({ contacts, setContact, addContact, removeContact, notify }) {
+  const [newName, setNewName] = useState("");
+  const [newEmail, setNewEmail] = useState("");
+  const [newOrg, setNewOrg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+
+  const addRow = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setAddErr("");
+    try {
+      await addContact({ name: newName.trim(), email: newEmail.trim() || null, organisation: newOrg.trim() || null, isExternal: true, receivesReminders: false });
+      setNewName(""); setNewEmail(""); setNewOrg("");
+    } catch (e) {
+      setAddErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (c) => {
+    if (!window.confirm(`Remove ${c.name || "this contact"}? Any actions assigned to them will become unassigned.`)) return;
+    await removeContact(c.id);
+  };
+
+  return (
+    <div className="max-w-4xl">
+      <h1 className="xb-head text-2xl tracking-tight">Contacts</h1>
+      <p className="text-sm text-gray-500 mt-0.5">Shared across every program — used to assign actions and send reminder emails.</p>
+
+      <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+          <div className="col-span-3">Name</div>
+          <div className="col-span-3">Email</div>
+          <div className="col-span-2">Organisation</div>
+          <div className="col-span-2 text-center">External</div>
+          <div className="col-span-1 text-center">Reminders</div>
+          <div className="col-span-1"></div>
+        </div>
+        {contacts.map((c) => (
+          <div key={c.id} className="border-t border-gray-50">
+            <div className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm">
+              <div className="col-span-3"><Inp value={c.name} onChange={(v) => setContact(c.id, { name: v })} placeholder="Name" className="w-full" /></div>
+              <div className="col-span-3 text-gray-600"><Inp value={c.email ?? ""} onChange={(v) => setContact(c.id, { email: v || null })} placeholder="name@company.com" className="w-full" /></div>
+              <div className="col-span-2 text-gray-600"><Inp value={c.organisation ?? ""} onChange={(v) => setContact(c.id, { organisation: v || null })} placeholder="—" className="w-full" /></div>
+              <div className="col-span-2 flex justify-center">
+                <button onClick={() => setContact(c.id, { isExternal: !c.isExternal })}
+                  className="rounded-full px-2.5 py-0.5 text-xs xb-head"
+                  style={c.isExternal ? { background: "#FEF3E2", color: "#B45309" } : { background: "#F3F4F6", color: "#6B7280" }}>
+                  {c.isExternal ? "External" : "Internal"}
+                </button>
+              </div>
+              <div className="col-span-1 flex justify-center">
+                <button onClick={() => setContact(c.id, { receivesReminders: !c.receivesReminders })} title="Send reminder emails"
+                  className="rounded p-1" style={c.receivesReminders ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}>
+                  <Check size={14} />
+                </button>
+              </div>
+              <div className="col-span-1 flex justify-end">
+                <button onClick={() => remove(c)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+              </div>
+            </div>
+            {c.isExternal && c.receivesReminders && (
+              <div className="mx-3 mb-2 rounded px-2.5 py-1.5 text-xs" style={{ background: "#FEF3E2", color: "#92400E" }}>
+                Reminders for {c.name || "this contact"} will only send on actions with an external note filled in.
+              </div>
+            )}
+          </div>
+        ))}
+        {contacts.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No contacts yet.</div>}
+      </div>
+
+      <form onSubmit={addRow} className="mt-4 rounded-lg border border-gray-200 bg-white p-4 flex items-end gap-3 flex-wrap">
+        <div className="flex-1 min-w-[160px]">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Name</div>
+          <input value={newName} onChange={(e) => setNewName(e.target.value)} required placeholder="Jane Smith"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <div className="flex-1 min-w-[180px]">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
+          <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" placeholder="name@company.com"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <div className="flex-1 min-w-[140px]">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Organisation</div>
+          <input value={newOrg} onChange={(e) => setNewOrg(e.target.value)} placeholder="—"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <button type="submit" disabled={busy || !newName.trim()} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          {busy ? "Adding…" : "Add"}
+        </button>
+        {addErr && <p className="w-full text-xs text-red-500 mt-1">{addErr}</p>}
+      </form>
+      <p className="mt-1.5 text-xs text-gray-400">New contacts default to External, with reminders off — adjust either here.</p>
     </div>
   );
 }
