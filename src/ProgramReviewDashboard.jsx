@@ -1929,15 +1929,20 @@ function KeyActionsSummary({ projects }) {
   const totalOpen = groups.reduce((sum, g) => sum + g.rows.length, 0);
   if (totalOpen === 0) return null;
 
+  // Each project's action list is its own data-pdf-block="group" so the PDF exporter
+  // can move it — or split it row-by-row — onto a continuation page independently,
+  // rather than the whole (potentially very long) summary being one atomic block.
   return (
-    <div className="mt-4 break-inside-avoid">
-      <h2 className="xb-head text-sm mb-0.5">Key actions</h2>
-      <p className="text-xs mb-2" style={{ color: "#6B7280" }}>
-        {totalOpen} open action{totalOpen === 1 ? "" : "s"} across {groups.length} project{groups.length === 1 ? "" : "s"}
-      </p>
+    <>
+      <div data-pdf-block="atomic" className="mt-4 break-inside-avoid">
+        <h2 className="xb-head text-sm mb-0.5">Key actions</h2>
+        <p className="text-xs mb-2" style={{ color: "#6B7280" }}>
+          {totalOpen} open action{totalOpen === 1 ? "" : "s"} across {groups.length} project{groups.length === 1 ? "" : "s"}
+        </p>
+      </div>
       {groups.map(({ p, rows }) => (
-        <div key={p.id} className="mt-3 break-inside-avoid">
-          <h3 className="xb-head text-xs pb-0.5" style={{ borderBottom: "1px solid #D1D5DB" }}>{p.name || "Untitled"}</h3>
+        <div key={p.id} data-pdf-block="group" className="mt-3 break-inside-avoid">
+          <h3 data-pdf-group-label className="xb-head text-xs pb-0.5" style={{ borderBottom: "1px solid #D1D5DB" }}>{p.name || "Untitled"}</h3>
           <table className="w-full mt-1 text-xs border-collapse">
             <thead><tr className="text-left" style={{ color: "#9CA3AF" }}>
               <th className="py-1 pr-2 font-normal">Action</th>
@@ -1949,7 +1954,7 @@ function KeyActionsSummary({ projects }) {
               {rows.map((a) => {
                 const overdue = isOverdue(a.due);
                 return (
-                  <tr key={a.id} style={{ borderBottom: "1px solid #F3F4F6" }}>
+                  <tr key={a.id} data-pdf-row style={{ borderBottom: "1px solid #F3F4F6" }}>
                     <td className="py-1 pr-2">{a.text}</td>
                     <td className="py-1 px-2 whitespace-nowrap" style={{ color: "#6B7280" }}>{a.owner}</td>
                     <td className="py-1 px-2 whitespace-nowrap" style={{ color: overdue ? "#C81E1E" : "#000" }}>
@@ -1966,7 +1971,7 @@ function KeyActionsSummary({ projects }) {
           </table>
         </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -1989,12 +1994,20 @@ function PrintReport({ state, openCount, reportRef }) {
     <div ref={reportRef} className="xb-root hidden print:block"
       style={{ printColorAdjust: "exact", WebkitPrintColorAdjust: "exact", fontSize: 10, background: "#fff", color: "#000" }}>
 
+      {/* Cloned onto any continuation page the PDF exporter creates when a section's
+          content overflows one page — see paginateReport() in exportPdf.js. This
+          template itself is never shown (display:none, and native print never
+          reaches it since nothing here has a break-before onto it). */}
+      <div data-pdf-header-template style={{ display: "none" }}>
+        <RptHeader program={state.program} compact />
+      </div>
+
       {/* ── Section 1: Cover + program summary ──────────────────── */}
       <div className="pdf-page">
-      <RptHeader program={state.program} />
+      <div data-pdf-block="atomic"><RptHeader program={state.program} /></div>
 
       {/* KPI strip */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginBottom: 12 }}>
+      <div data-pdf-block="atomic" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 8, marginBottom: 12 }}>
         {[
           ["Total projects", state.projects.length],
           ["Program budget", tbcCount > 0 ? `${formatMoney(totalBudget)} (${tbcCount} TBC)` : formatMoney(totalBudget)],
@@ -2008,8 +2021,10 @@ function PrintReport({ state, openCount, reportRef }) {
         ))}
       </div>
 
-      {/* Projects table */}
-      <table style={{ width: "100%", borderCollapse: "collapse", marginBottom: 12 }}>
+      {/* Projects table — tagged as a splittable group so a long project list moves
+          onto continuation pages row-by-row instead of being clipped mid-table. */}
+      <div data-pdf-block="group" style={{ marginBottom: 12 }}>
+      <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead>
           <tr style={{ background: "#000", color: "#fff" }}>
             {["Project / Phase", "Budget", "Design", "Program", "Budget", "Risk", "Next milestone", "Open"].map((h, i) => (
@@ -2019,7 +2034,7 @@ function PrintReport({ state, openCount, reportRef }) {
         </thead>
         <tbody>
           {state.projects.map((p) => (
-            <tr key={p.id} style={{ borderBottom: "1px solid #E5E7EB", ...AVOID }}>
+            <tr key={p.id} data-pdf-row style={{ borderBottom: "1px solid #E5E7EB", ...AVOID }}>
               <td style={{ ...TD, paddingLeft: 6 }}>
                 <span className="xb-head">{p.name || "Untitled"}</span>
                 {p.phase && <div style={{ color: "#9CA3AF", fontSize: 9 }}>{p.phase}</div>}
@@ -2044,10 +2059,11 @@ function PrintReport({ state, openCount, reportRef }) {
           </tr>
         </tfoot>
       </table>
+      </div>
 
       {/* Since last week */}
       {(state.sinceLastWeek.met || state.sinceLastWeek.slipped || state.sinceLastWeek.risks) && (
-        <div style={{ marginBottom: 10, ...AVOID }}>
+        <div data-pdf-block="atomic" style={{ marginBottom: 10, ...AVOID }}>
           <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Since last week</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, fontSize: 10 }}>
             {state.sinceLastWeek.met && <div><span style={{ color: "#9CA3AF" }}>Milestones met: </span>{state.sinceLastWeek.met}</div>}
@@ -2059,7 +2075,7 @@ function PrintReport({ state, openCount, reportRef }) {
 
       {/* Agreed priorities */}
       {state.priorities.some(Boolean) && (
-        <div style={{ marginBottom: 8, ...AVOID }}>
+        <div data-pdf-block="atomic" style={{ marginBottom: 8, ...AVOID }}>
           <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Agreed priorities</div>
           <ol style={{ listStyle: "decimal inside", padding: 0, margin: 0, fontSize: 10 }}>
             {state.priorities.filter(Boolean).map((pr, i) => <li key={i} style={{ marginBottom: 2 }}>{pr}</li>)}
@@ -2071,14 +2087,14 @@ function PrintReport({ state, openCount, reportRef }) {
       {/* ── Section 2: Timeline + map ────────────────────────────── */}
       {(hasTimeline || staticMapUrl) && (
         <div className="pdf-page" style={PAGE}>
-          <RptHeader program={state.program} compact />
+          <div data-pdf-block="atomic"><RptHeader program={state.program} compact /></div>
           {hasTimeline && (
-            <div style={{ marginBottom: 20, ...AVOID }}>
+            <div data-pdf-block="atomic" style={{ marginBottom: 20, ...AVOID }}>
               <PrintProgramTimeline projects={state.projects} />
             </div>
           )}
           {staticMapUrl && (
-            <div style={AVOID}>
+            <div data-pdf-block="atomic" style={AVOID}>
               <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 6 }}>Project locations</div>
               <img src={staticMapUrl} alt="Project locations map" crossOrigin="anonymous"
                 style={{ width: "100%", maxHeight: 340, objectFit: "contain", borderRadius: 4, border: "1px solid #E5E7EB" }} />
@@ -2093,16 +2109,16 @@ function PrintReport({ state, openCount, reportRef }) {
         const risks = p.keyRisks.filter((r) => r.item);
         return (
           <div key={p.id} className="pdf-page" style={PAGE}>
-            <RptHeader program={state.program} compact />
+            <div data-pdf-block="atomic"><RptHeader program={state.program} compact /></div>
 
             {/* Project title row */}
-            <div className="flex items-baseline gap-3" style={{ borderBottom: "1px solid #E5E7EB", paddingBottom: 6, marginBottom: 10 }}>
+            <div data-pdf-block="atomic" className="flex items-baseline gap-3" style={{ borderBottom: "1px solid #E5E7EB", paddingBottom: 6, marginBottom: 10 }}>
               <span className="xb-head" style={{ fontSize: 14 }}>{p.name || "Untitled"}</span>
               {p.phase && <span style={{ color: "#9CA3AF", fontSize: 10 }}>{p.phase}</span>}
             </div>
 
             {/* Status cards row */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 10, ...AVOID }}>
+            <div data-pdf-block="atomic" style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 8, marginBottom: 10, ...AVOID }}>
               <div style={{ border: "1px solid #E5E7EB", borderRadius: 4, padding: "6px 8px" }}>
                 <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Status lights</div>
                 <div style={{ display: "flex", gap: 12, fontSize: 10, color: "#4B5563" }}>
@@ -2126,7 +2142,7 @@ function PrintReport({ state, openCount, reportRef }) {
 
             {/* Design status stepper */}
             {(p.contractType || p.designStatus) && (
-              <div style={{ marginBottom: 8, ...AVOID }}>
+              <div data-pdf-block="atomic" style={{ marginBottom: 8, ...AVOID }}>
                 <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Design status</div>
                 <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, flexWrap: "wrap" }}>
                   {stagesFor(p.contractType).map((stage, i, arr) => (
@@ -2143,7 +2159,7 @@ function PrintReport({ state, openCount, reportRef }) {
             )}
 
             {/* Budget */}
-            <div style={{ marginBottom: 10, ...AVOID }}>
+            <div data-pdf-block="atomic" style={{ marginBottom: 10, ...AVOID }}>
               <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 3 }}>Budget</div>
               <span className="xb-head" style={{ fontSize: 11 }}>{p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</span>
               {p.commitments && <span style={{ color: "#6B7280", marginLeft: 10, fontSize: 10 }}>Commitments: {formatMoney(p.commitments)}</span>}
@@ -2151,14 +2167,14 @@ function PrintReport({ state, openCount, reportRef }) {
             </div>
 
             {/* Phase bar chart (same visual as program overview timeline, single project) */}
-            <div style={{ marginBottom: 10, ...AVOID }}>
+            <div data-pdf-block="atomic" style={{ marginBottom: 10, ...AVOID }}>
               <PrintProjectTimeline p={p} />
             </div>
 
             {/* Approvals */}
             {p.approvals.length > 0 && (
-              <div style={{ marginBottom: 10, ...AVOID }}>
-                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Approvals</div>
+              <div data-pdf-block="group" style={{ marginBottom: 10, ...AVOID }}>
+                <div data-pdf-group-label className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Approvals</div>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
                   <thead><tr>
                     <th style={TH}>Approval</th><th style={TH}>Status</th><th style={TH}>Date</th>
@@ -2167,7 +2183,7 @@ function PrintReport({ state, openCount, reportRef }) {
                     {p.approvals.map((a) => {
                       const st = APPROVAL_STATUSES.find((s) => s.value === a.status) ?? APPROVAL_STATUSES[0];
                       return (
-                        <tr key={a.id} style={AVOID}>
+                        <tr key={a.id} data-pdf-row style={AVOID}>
                           <td style={TD}>{a.name || "—"}</td>
                           <td style={TD}>
                             <span className="xb-head" style={{ background: st.bg, color: st.fg, borderRadius: 3, padding: "1px 5px", fontSize: 9 }}>{st.label}</span>
@@ -2183,8 +2199,8 @@ function PrintReport({ state, openCount, reportRef }) {
 
             {/* Key risks */}
             {risks.length > 0 && (
-              <div style={{ marginBottom: 10, ...AVOID }}>
-                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Key risks / issues</div>
+              <div data-pdf-block="group" style={{ marginBottom: 10, ...AVOID }}>
+                <div data-pdf-group-label className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>Key risks / issues</div>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
                   <thead><tr>
                     <th style={{ ...TH, width: "35%" }}>Item</th>
@@ -2194,7 +2210,7 @@ function PrintReport({ state, openCount, reportRef }) {
                   </tr></thead>
                   <tbody>
                     {risks.map((r) => (
-                      <tr key={r.id} style={AVOID}>
+                      <tr key={r.id} data-pdf-row style={AVOID}>
                         <td style={TD}>{r.item}</td>
                         <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{r.owner}</td>
                         <td style={{ ...TD, color: "#6B7280" }}>{r.treatment}</td>
@@ -2207,13 +2223,18 @@ function PrintReport({ state, openCount, reportRef }) {
             )}
 
             {/* Open actions */}
-            <div style={AVOID}>
-              <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>
-                Open actions ({openActions.length})
-              </div>
-              {openActions.length === 0 ? (
+            {openActions.length === 0 ? (
+              <div data-pdf-block="atomic" style={AVOID}>
+                <div className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>
+                  Open actions (0)
+                </div>
                 <div style={{ fontSize: 10, color: "#D1D5DB" }}>No open actions.</div>
-              ) : (
+              </div>
+            ) : (
+              <div data-pdf-block="group" style={AVOID}>
+                <div data-pdf-group-label className="xb-head" style={{ fontSize: 9, textTransform: "uppercase", letterSpacing: "0.05em", color: "#9CA3AF", marginBottom: 4 }}>
+                  Open actions ({openActions.length})
+                </div>
                 <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 10 }}>
                   <thead><tr>
                     <th style={TH}>Action</th><th style={TH}>Owner</th><th style={TH}>Due</th><th style={TH}>Status</th>
@@ -2222,7 +2243,7 @@ function PrintReport({ state, openCount, reportRef }) {
                     {openActions.map((a) => {
                       const overdue = isOverdue(a.due);
                       return (
-                        <tr key={a.id} style={AVOID}>
+                        <tr key={a.id} data-pdf-row style={AVOID}>
                           <td style={TD}>{a.text}</td>
                           <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{a.owner}</td>
                           <td style={{ ...TD, whiteSpace: "nowrap", ...(overdue ? { color: "#C81E1E" } : { color: "#6B7280" }) }}>
@@ -2237,15 +2258,15 @@ function PrintReport({ state, openCount, reportRef }) {
                     })}
                   </tbody>
                 </table>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         );
       })}
 
       {/* ── Key actions summary ──────────────────────────────────── */}
       <div className="pdf-page" style={PAGE}>
-        <RptHeader program={state.program} compact />
+        <div data-pdf-block="atomic"><RptHeader program={state.program} compact /></div>
         <KeyActionsSummary projects={state.projects} />
       </div>
     </div>
