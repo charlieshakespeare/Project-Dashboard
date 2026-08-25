@@ -2,9 +2,12 @@ import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
 
 const A4_W_MM = 210;
+const A4_H_MM = 297;
 const MARGIN_MM = 14;
 const CONTENT_W_MM = A4_W_MM - MARGIN_MM * 2; // 182mm
+const CONTENT_H_MM = A4_H_MM - MARGIN_MM * 2; // 269mm
 const CONTENT_PX = Math.round((CONTENT_W_MM / 25.4) * 96); // ≈688px
+const CONTENT_H_PX = Math.round((CONTENT_H_MM / 25.4) * 96); // ≈1017px
 
 // Preset config — tune scale and jpeg quality here.
 // emailTarget: auto-reduce quality until the PDF blob is under this byte limit.
@@ -68,16 +71,189 @@ function preResolveColors(root) {
   };
 }
 
+// Wait for every <img> under root to finish loading (or fail). Needed after cloning
+// or after moving/re-creating nodes (the header template is cloned via innerHTML for
+// each continuation page) since the browser treats those as freshly-loading images
+// even when the same URL is already cached.
+function waitForImages(root) {
+  return Promise.all(
+    Array.from(root.querySelectorAll("img")).map((img) => {
+      if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+      return new Promise((resolve) => {
+        img.addEventListener("load", resolve, { once: true });
+        img.addEventListener("error", resolve, { once: true });
+      });
+    })
+  );
+}
+
+// Outer (margin-inclusive) height — what an element actually costs a page once
+// placed, not just its border-box height.
+function outerHeight(el) {
+  const rect = el.getBoundingClientRect();
+  const cs = window.getComputedStyle(el);
+  return rect.height + parseFloat(cs.marginTop || 0) + parseFloat(cs.marginBottom || 0);
+}
+
+/* ---------- pagination ----------
+ * The report is authored as a handful of `.pdf-page` sections (cover, timeline/map,
+ * one per project, summary). That grouping still drives native browser printing via
+ * CSS break-before/break-inside — which html2canvas ignores completely, since it just
+ * rasterizes whatever DOM height a section happens to have. If a section's real
+ * content is taller than one physical page, the excess used to be silently cut off.
+ *
+ * Here we re-paginate each section independently against its actual measured content:
+ * direct children tagged data-pdf-block="atomic" move as a whole onto a fresh page if
+ * they don't fit the remaining space; children tagged data-pdf-block="group" (a
+ * labelled table) may break between rows instead, repeating the table header — and,
+ * on whichever page ends up last, the footer — on the continuation page. Nothing is
+ * ever rasterized past a page's usable height.
+ */
+export function paginateReport(rootEl, contentHeightPx = CONTENT_H_PX) {
+  const headerTemplate = rootEl.querySelector("[data-pdf-header-template]");
+  const headerHtml = headerTemplate ? headerTemplate.innerHTML : "";
+  const sections = Array.from(rootEl.querySelectorAll(":scope > .pdf-page"));
+  for (const section of sections) paginateSection(section, headerHtml, contentHeightPx);
+  if (headerTemplate) headerTemplate.remove();
+}
+
+function paginateSection(section, headerHtml, contentHeightPx) {
+  const blocks = Array.from(section.children).filter((el) => el.dataset.pdfBlock);
+  if (blocks.length === 0) return;
+
+  const ctx = { page: section, used: 0, lastPage: section };
+  ctx.newPage = () => {
+    const page = document.createElement("div");
+    page.className = "pdf-page";
+    ctx.lastPage.parentNode.insertBefore(page, ctx.lastPage.nextSibling);
+    ctx.lastPage = page;
+    ctx.page = page;
+    ctx.used = 0;
+    if (headerHtml) {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = headerHtml;
+      while (tmp.firstChild) page.appendChild(tmp.firstChild);
+      ctx.used = outerHeight(page);
+    }
+  };
+
+  // Blocks already sitting on the right page must be left alone: appendChild on a
+  // node that's already a child of ctx.page moves it to the *end*, which would
+  // silently reorder same-page siblings that haven't been visited yet.
+  const place = (block, height) => {
+    if (block.parentNode !== ctx.page) ctx.page.appendChild(block);
+    ctx.used += height;
+  };
+
+  for (const block of blocks) {
+    const isGroup = block.dataset.pdfBlock === "group";
+    const height = outerHeight(block);
+
+    if (ctx.used + height <= contentHeightPx) {
+      place(block, height);
+    } else if (isGroup) {
+      splitGroup(ctx, block, contentHeightPx);
+    } else if (height > contentHeightPx) {
+      // Atomic block taller than a whole empty page by itself (e.g. an oversized
+      // chart) — isolate it on its own page. buildPdf()'s canvas slicer is the
+      // last-resort safety net if even that single page overflows.
+      if (ctx.used > 0) ctx.newPage();
+      place(block, height);
+    } else {
+      ctx.newPage();
+      place(block, height);
+    }
+  }
+}
+
+// Move a labelled table's rows across as many pages as it takes, repeating the
+// <thead> (and, on whichever page ends up last, the <tfoot>) on each continuation.
+// Rows themselves are never split, only distributed whole.
+function splitGroup(ctx, block, contentHeightPx) {
+  const label = block.querySelector("[data-pdf-group-label]");
+  const table = block.querySelector("table");
+  const thead = table.querySelector("thead");
+  const tfoot = table.querySelector("tfoot");
+  const rows = Array.from(table.querySelectorAll(":scope > tbody > [data-pdf-row]"));
+
+  const labelH = label ? outerHeight(label) : 0;
+  const theadH = thead ? outerHeight(thead) : 0;
+  const tfootH = tfoot ? outerHeight(tfoot) : 0;
+  const rowHeights = rows.map(outerHeight);
+
+  if (ctx.used > 0 && ctx.used + labelH + theadH + (rowHeights[0] ?? 0) > contentHeightPx) {
+    ctx.newPage();
+  }
+
+  let currentTable = null;
+  let body = null;
+  const startTable = () => {
+    currentTable = table.cloneNode(false);
+    if (thead) currentTable.appendChild(thead.cloneNode(true));
+    body = document.createElement("tbody");
+    currentTable.appendChild(body);
+    ctx.page.appendChild(currentTable);
+    ctx.used += theadH;
+  };
+
+  if (label) { ctx.page.appendChild(label); ctx.used += labelH; }
+  startTable();
+
+  rows.forEach((row, i) => {
+    const h = rowHeights[i];
+    if (body.children.length > 0 && ctx.used + h > contentHeightPx) {
+      ctx.newPage();
+      startTable();
+    }
+    body.appendChild(row);
+    ctx.used += h;
+  });
+
+  if (tfoot) {
+    if (body.children.length > 0 && ctx.used + tfootH > contentHeightPx) {
+      ctx.newPage();
+      startTable();
+    }
+    currentTable.appendChild(tfoot.cloneNode(true));
+    ctx.used += tfootH;
+  }
+
+  block.remove();
+}
+
+// Split a canvas taller than one page's pixel budget into page-sized strips — a
+// safety net for the rare block pagination couldn't avoid overflowing a page for
+// (e.g. a single oversized image). Guarantees content is sliced across pages rather
+// than silently dropped past the page edge.
+function sliceCanvas(canvas, maxPageHeightPx) {
+  const slices = [];
+  for (let y = 0; y < canvas.height; y += maxPageHeightPx) {
+    const sh = Math.min(maxPageHeightPx, canvas.height - y);
+    const c = document.createElement("canvas");
+    c.width = canvas.width;
+    c.height = sh;
+    c.getContext("2d").drawImage(canvas, 0, y, canvas.width, sh, 0, 0, canvas.width, sh);
+    slices.push(c);
+  }
+  return slices;
+}
+
 // Build and save a PDF from pre-captured canvases at a given JPEG quality.
 // Returns the jsPDF blob so the caller can check its size.
 function buildPdf(canvases, quality) {
   const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
-  for (let i = 0; i < canvases.length; i++) {
-    const canvas = canvases[i];
-    const imgData = canvas.toDataURL("image/jpeg", quality);
-    const imgH = (canvas.height / canvas.width) * CONTENT_W_MM;
-    if (i > 0) pdf.addPage();
-    pdf.addImage(imgData, "JPEG", MARGIN_MM, MARGIN_MM, CONTENT_W_MM, imgH);
+  let first = true;
+  for (const canvas of canvases) {
+    const pxPerMm = canvas.width / CONTENT_W_MM;
+    const maxPageHeightPx = Math.floor(CONTENT_H_MM * pxPerMm);
+    const slices = canvas.height > maxPageHeightPx ? sliceCanvas(canvas, maxPageHeightPx) : [canvas];
+    for (const slice of slices) {
+      const imgData = slice.toDataURL("image/jpeg", quality);
+      const imgH = (slice.height / slice.width) * CONTENT_W_MM;
+      if (!first) pdf.addPage();
+      first = false;
+      pdf.addImage(imgData, "JPEG", MARGIN_MM, MARGIN_MM, CONTENT_W_MM, imgH);
+    }
   }
   return pdf;
 }
@@ -103,37 +279,66 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
 
   document.body.appendChild(_probe);
 
+  let clone = null;
   try {
     // Await every <img> in the report — including the cross-origin Mapbox static map.
-    await Promise.all(
-      Array.from(reportEl.querySelectorAll("img")).map((img) => {
-        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-        return new Promise((resolve) => {
-          img.addEventListener("load",  resolve, { once: true });
-          img.addEventListener("error", resolve, { once: true });
-        });
-      })
-    );
+    await waitForImages(reportEl);
 
-    const pages = Array.from(reportEl.querySelectorAll(".pdf-page"));
+    // Paginate a detached clone, never the live React-rendered tree: pagination
+    // moves real DOM nodes between page containers, which React's own reconciliation
+    // must never be surprised by on the next render.
+    clone = reportEl.cloneNode(true);
+    Object.assign(clone.style, {
+      display: "block", position: "fixed", left: "-99999px", top: "0", width: `${CONTENT_PX}px`,
+    });
+    document.body.appendChild(clone);
+    await waitForImages(clone);
+
+    paginateReport(clone, CONTENT_H_PX);
+    await waitForImages(clone); // header-template clones injected during pagination
+
+    const pages = Array.from(clone.querySelectorAll(".pdf-page"));
 
     // Capture all pages first (expensive) — the PDF build (cheap) may repeat if we
     // need to step down JPEG quality to hit the email size target.
     const canvases = [];
     for (let i = 0; i < pages.length; i++) {
-      const restoreColors = preResolveColors(pages[i]);
+      const page = pages[i];
+
+      // Capture from a small, isolated off-screen host rather than straight out of
+      // the tall shared `clone` stack. html2canvas needs an internal render window
+      // at least as tall as wherever the target sits within the source document it
+      // clones — for a page buried several projects deep in a long report that can
+      // be thousands of px, and `clone` being position:fixed means it never grows
+      // document.scrollHeight to cover it (a plain windowHeight override sized off
+      // the page's cumulative offset in that stack turned out not to be reliable
+      // for pages requiring multiple continuation pages). Reparenting each page
+      // into its own host bounds the required window height to ~one page, however
+      // many total/continuation pages the report has.
+      const host = document.createElement("div");
+      Object.assign(host.style, { position: "fixed", left: "-99999px", top: "0", width: `${CONTENT_PX}px` });
+      document.body.appendChild(host);
+      host.appendChild(page); // moves page out of `clone`, not a clone of it
+
+      const restoreColors = preResolveColors(page);
       try {
-        canvases.push(await html2canvas(pages[i], {
+        const pageRect = page.getBoundingClientRect();
+        canvases.push(await html2canvas(page, {
           scale:           preset.scale,
           useCORS:         true,
           allowTaint:      false,
           backgroundColor: "#ffffff",
           logging:         false,
+          windowWidth:     CONTENT_PX,
+          windowHeight:    Math.ceil(pageRect.height) + 50,
+          scrollX:         0,
+          scrollY:         0,
         }));
       } catch (e) {
         throw new Error(`Export failed on page ${i + 1}: ${e.message}`);
       } finally {
         restoreColors();
+        host.remove();
       }
     }
 
@@ -159,6 +364,7 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
     }
   } finally {
     if (_probe.parentNode) _probe.parentNode.removeChild(_probe);
+    if (clone && clone.parentNode) clone.parentNode.removeChild(clone);
     Object.assign(reportEl.style, prev);
   }
 }
