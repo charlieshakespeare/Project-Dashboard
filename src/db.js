@@ -129,7 +129,18 @@ function projectFromRow(row) {
 }
 
 function actionFromRow(row) {
-  return { id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed };
+  return {
+    id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed,
+    assigneeId: row.assignee_id ?? null, dueDate: row.due_date ?? null, externalNote: row.external_note ?? "",
+  };
+}
+
+const CONTACT_FIELDS = { name: "name", email: "email", organisation: "organisation", isExternal: "is_external", receivesReminders: "receives_reminders" };
+function contactFromRow(row) {
+  return {
+    id: row.id, name: row.name ?? "", email: row.email ?? "", organisation: row.organisation ?? "",
+    isExternal: row.is_external, receivesReminders: row.receives_reminders,
+  };
 }
 
 function registerItemFromRow(row) {
@@ -191,15 +202,18 @@ export async function loadHubPrograms() {
 }
 
 export async function loadProgramData(programId) {
-  const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }] =
+  const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }, { data: contactRows, error: cErr }] =
     await Promise.all([
       supabase.from("programs").select("*").eq("id", programId).single(),
       supabase.from("projects").select("*").eq("program_id", programId).order("sort"),
       supabase.from("priorities").select("*").eq("program_id", programId).order("position"),
+      // contacts is a single shared table, not scoped per-program — same list everywhere.
+      supabase.from("contacts").select("*").order("name"),
     ]);
   if (pErr) throw pErr;
   if (prErr) throw prErr;
   if (prioErr) throw prioErr;
+  if (cErr) throw cErr;
 
   const projectIds = (projectRows ?? []).map((p) => p.id);
   let actionRows = [];
@@ -242,6 +256,7 @@ export async function loadProgramData(programId) {
     sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
     priorities,
     projects,
+    contacts: (contactRows ?? []).map(contactFromRow),
   };
 }
 
@@ -319,6 +334,9 @@ export async function updateAction(id, patch) {
   if ("due" in patch) row.due = patch.due;
   if ("status" in patch) row.status = patch.status;
   if ("closed" in patch) row.closed = patch.closed;
+  if ("assigneeId" in patch) row.assignee_id = patch.assigneeId;
+  if ("dueDate" in patch) row.due_date = patch.dueDate || null;
+  if ("externalNote" in patch) row.external_note = patch.externalNote;
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("actions").update(row).eq("id", id).select("id"), "that action");
 }
@@ -326,6 +344,199 @@ export async function updateAction(id, patch) {
 export async function deleteAction(id) {
   const { error } = await supabase.from("actions").delete().eq("id", id);
   if (error) throw new PermissionError("Couldn't remove that action.");
+}
+
+// contacts.email has a unique index on lower(email) where not null — surface that
+// specific conflict as a plain, actionable message rather than a generic failure.
+function contactWriteError(error, fallback) {
+  if (error?.code === "23505") return new PermissionError("A contact with that email already exists.");
+  return new PermissionError(fallback);
+}
+
+export async function insertContact(fields) {
+  const row = toSnakeRow(fields, CONTACT_FIELDS);
+  const { data, error } = await supabase.from("contacts").insert(row).select().single();
+  if (error) throw contactWriteError(error, "Couldn't add that contact.");
+  return contactFromRow(data);
+}
+
+export async function updateContact(id, patch) {
+  const row = toSnakeRow(patch, CONTACT_FIELDS);
+  if (Object.keys(row).length === 0) return;
+  const { data, error } = await supabase.from("contacts").update(row).eq("id", id).select("id");
+  if (error) throw contactWriteError(error, "Couldn't save that contact.");
+  if (Array.isArray(data) && data.length === 0) throw new PermissionError("That contact could not be found.");
+}
+
+export async function deleteContact(id) {
+  const { error } = await supabase.from("contacts").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't remove that contact.");
+}
+
+/* ---------- samples register ----------
+   sample_items/sample_settings/sample_lead_times/sample_discrepancies and the
+   v_sample_items_derived/v_sample_weekly_brief views already exist (migration
+   applied manually, not by this module) — see the ASSUMPTION notes below for the
+   handful of column/RPC names the task prose didn't spell out explicitly; those are
+   my best guess from context and need confirming against the real schema. */
+
+// Generic snake_case -> camelCase for the two derived views: they return an
+// open-ended set of computed columns (days_to_*, disc_*, eff_*, lead_assumed, ...)
+// that the client must pass through as-is rather than recompute, so an explicit
+// per-field allow-list (as used everywhere else in this file) isn't appropriate here.
+function keysToCamel(row) {
+  const out = {};
+  for (const [k, v] of Object.entries(row)) {
+    out[k.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase())] = v;
+  }
+  return out;
+}
+
+export async function listSampleItems(projectId) {
+  const { data, error } = await supabase
+    .from("v_sample_items_derived")
+    .select("*")
+    .eq("project_id", projectId)
+    .order("submission_due_date", { ascending: true, nullsFirst: false });
+  if (error) throw error;
+  return (data ?? []).map(keysToCamel);
+}
+
+// Explicit allow-list of base-table (writable) columns only — this is the safety
+// property the task calls out: order_by_date/submission_due_date/days_to_*/disc_*/
+// eff_*/lead_assumed are computed by the view and don't exist on sample_items, so
+// even if a caller passes a whole derived row back in here, only these keys survive.
+// ASSUMPTION (unconfirmed, added after the schema review): `category` — the derived
+// view's per-item eff_lead_time_weeks has to come from *somewhere* matching the item
+// to a sample_lead_times row, and confirmed columns don't include it elsewhere, so
+// sample_items must carry a category text column for that lookup. Needs confirming.
+const SAMPLE_ITEM_FIELDS = {
+  ref: "ref",
+  description: "description",
+  location: "location",
+  category: "category",
+  specClause: "spec_clause",
+  specManufacturer: "spec_manufacturer",
+  specProduct: "spec_product",
+  orEquivalent: "or_equivalent",
+  builderManufacturer: "builder_manufacturer",
+  builderProduct: "builder_product",
+  inBuilderRegister: "in_builder_register",
+  installStart: "install_start",
+  leadTimeWeeks: "lead_time_weeks",
+  deliveryBufferDays: "delivery_buffer_days",
+  reviewWd: "review_wd",
+  resubmissionWd: "resubmission_wd",
+  notes: "notes",
+};
+const NULLABLE_DURATION_COLUMNS = ["lead_time_weeks", "delivery_buffer_days", "review_wd", "resubmission_wd"];
+
+export async function upsertSampleItem(projectId, item) {
+  const row = toSnakeRow(item, SAMPLE_ITEM_FIELDS);
+  // Duration overrides are nullable inherited-default fields — an empty input must
+  // clear back to "inherit", never persist as a literal 0.
+  for (const col of NULLABLE_DURATION_COLUMNS) {
+    if (col in row && row[col] === "") row[col] = null;
+  }
+  if (item.id) {
+    await assertWritten(supabase.from("sample_items").update(row).eq("id", item.id).select("id"), "that sample item");
+    return item.id;
+  }
+  const { data, error } = await supabase.from("sample_items").insert({ ...row, project_id: projectId }).select("id").single();
+  if (error) throw new PermissionError("Couldn't add that sample item — you don't have permission to edit this project.");
+  return data.id;
+}
+
+export async function deleteSampleItem(id) {
+  const { error } = await supabase.from("sample_items").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't remove that sample item.");
+}
+
+// Confirmed against the migration: no default_ prefix — review_wd/resubmission_wd/
+// delivery_buffer_days are the same column names as the per-item override columns,
+// just on this table instead. There's no project-wide default_lead_time_weeks at
+// all; lead time defaults are entirely per-category via sample_lead_times, with the
+// view falling back to a hardcoded 8 when no category row matches. register_
+// requested_at/register_cadence_days also exist on this table but aren't part of
+// this UI yet — deliberately left out of the allow-list, not lost.
+const SAMPLE_SETTINGS_FIELDS = {
+  specRevision: "spec_revision",
+  programRevision: "program_revision",
+  reviewWd: "review_wd",
+  resubmissionWd: "resubmission_wd",
+  deliveryBufferDays: "delivery_buffer_days",
+};
+
+// Returns null when the project has no sample_settings row yet — the caller's cue
+// to run seedSampleDefaults() (first time the Samples tab is opened for a project).
+export async function getSampleSettings(projectId) {
+  const { data, error } = await supabase.from("sample_settings").select("*").eq("project_id", projectId).maybeSingle();
+  if (error) throw error;
+  return data ? keysToCamel(data) : null;
+}
+
+export async function updateSampleSettings(projectId, patch) {
+  const row = toSnakeRow(patch, SAMPLE_SETTINGS_FIELDS);
+  if (Object.keys(row).length === 0) return;
+  await assertWritten(supabase.from("sample_settings").update(row).eq("project_id", projectId).select("project_id"), "the sample settings");
+}
+
+export async function listSampleLeadTimes(projectId) {
+  const { data, error } = await supabase.from("sample_lead_times").select("category, lead_time_weeks").eq("project_id", projectId).order("category");
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ category: r.category, leadTimeWeeks: r.lead_time_weeks }));
+}
+
+// (project_id, category) is the real primary key — confirmed.
+export async function upsertSampleLeadTime(projectId, category, leadTimeWeeks) {
+  const { error } = await supabase
+    .from("sample_lead_times")
+    .upsert({ project_id: projectId, category, lead_time_weeks: leadTimeWeeks }, { onConflict: "project_id,category" });
+  if (error) throw new PermissionError("Couldn't save that lead time — you don't have permission to edit this project.");
+}
+
+// Confirmed against the migration: no project_id on this table, joined through
+// sample_items (RLS goes through that same join). status is text with a check
+// constraint (open/raised/accepted/resolved), not an enum. first_seen/raised_at/
+// resolved_at also exist — surfaced here for the Discrepancies view's "grouped
+// open-first" ordering, but this module never sets raised_at/resolved_at itself yet
+// (per the schema review, that's fine to leave null for now). first_seen needs no
+// explicit set on our end either: it's `default current_date` on the base table, so
+// a first-time upsert (real INSERT) picks it up automatically, and since it's never
+// in setSampleDiscrepancyTriage's own column set, an existing row's original
+// first_seen is left untouched on every later update.
+export async function listSampleDiscrepancyTriage(projectId) {
+  const { data, error } = await supabase
+    .from("sample_discrepancies")
+    .select("item_id, kind, status, note, first_seen, raised_at, resolved_at, sample_items!inner(project_id)")
+    .eq("sample_items.project_id", projectId);
+  if (error) throw error;
+  return (data ?? []).map((r) => ({
+    itemId: r.item_id, kind: r.kind, status: r.status, note: r.note ?? "",
+    firstSeen: r.first_seen, raisedAt: r.raised_at, resolvedAt: r.resolved_at,
+  }));
+}
+
+export async function setSampleDiscrepancyTriage(itemId, kind, patch) {
+  const row = {};
+  if ("status" in patch) row.status = patch.status;
+  if ("note" in patch) row.note = patch.note;
+  if (Object.keys(row).length === 0) return;
+  const { error } = await supabase
+    .from("sample_discrepancies")
+    .upsert({ item_id: itemId, kind, ...row }, { onConflict: "item_id,kind" });
+  if (error) throw new PermissionError("Couldn't save that triage state.");
+}
+
+export async function listSampleWeeklyBrief(projectId) {
+  const { data, error } = await supabase.from("v_sample_weekly_brief").select("*").eq("project_id", projectId);
+  if (error) throw error;
+  return (data ?? []).map(keysToCamel);
+}
+
+export async function seedSampleDefaults(projectId) {
+  const { error } = await supabase.rpc("sample_seed_defaults", { p_project: projectId });
+  if (error) throw new PermissionError("Couldn't set up sample defaults for this project.");
 }
 
 export async function insertRegisterItem(projectId, kind, nextSort) {
