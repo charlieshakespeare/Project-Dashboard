@@ -683,6 +683,16 @@ function buildAxisTicks(min, max, count = 5) {
   return ticks;
 }
 
+// A tick centered (translateX(-50%)) on its own left:X% position runs off the edge
+// once X is 0 or 100 — the first/last labels straddle the container boundary and, in
+// the PDF export, get cropped by html2canvas rather than just visually overflowing.
+// Anchor the two end ticks to their inside edge instead of centering them.
+function tickAnchorTransform(i, count) {
+  if (i === 0) return "translateX(0)";
+  if (i === count - 1) return "translateX(-100%)";
+  return "translateX(-50%)";
+}
+
 // Greedy interval partitioning: assigns each phase the lowest-numbered lane whose
 // last-placed phase already ended, so overlapping phases land in different lanes
 // (stacked) and non-overlapping ones share a lane — this is what lets the timeline
@@ -1759,7 +1769,7 @@ function PrintProgramTimeline({ projects }) {
           <div />
           <div className="relative mb-1" style={{ height: 16, fontSize: 9, color: "#9CA3AF" }}>
             {ticks.map((t, i) => (
-              <span key={i} className="absolute whitespace-nowrap" style={{ left: `${t.pct}%`, transform: "translateX(-50%)" }}>{t.label}</span>
+              <span key={i} className="absolute whitespace-nowrap" style={{ left: `${t.pct}%`, transform: tickAnchorTransform(i, ticks.length) }}>{t.label}</span>
             ))}
           </div>
           {projects.map((p) => {
@@ -1878,7 +1888,7 @@ function PrintProjectTimeline({ p }) {
         <div style={{ position: "absolute", top: 0, bottom: 0, left: `${todayPct}%`, width: 1, background: TODAY_COLOR, opacity: 0.7, transform: "translateX(-50%)", zIndex: 1 }} />
         <div style={{ position: "relative", height: 14, marginBottom: 3, fontSize: 9, color: "#9CA3AF" }}>
           {ticks.map((t, i) => (
-            <span key={i} style={{ position: "absolute", left: `${t.pct}%`, transform: "translateX(-50%)", whiteSpace: "nowrap" }}>{t.label}</span>
+            <span key={i} style={{ position: "absolute", left: `${t.pct}%`, transform: tickAnchorTransform(i, ticks.length), whiteSpace: "nowrap" }}>{t.label}</span>
           ))}
         </div>
         <div style={{ position: "relative", height: rowH, background: "#F9FAFB", borderRadius: 3 }}>

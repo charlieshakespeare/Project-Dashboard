@@ -9,6 +9,19 @@ const CONTENT_H_MM = A4_H_MM - MARGIN_MM * 2; // 269mm
 const CONTENT_PX = Math.round((CONTENT_W_MM / 25.4) * 96); // ≈688px
 const CONTENT_H_PX = Math.round((CONTENT_H_MM / 25.4) * 96); // ≈1017px
 
+// Defensive buffer subtracted from the fill threshold pagination measures against.
+// Row/block heights are measured once, pre-split; the table-column-width freeze in
+// splitGroup() below removes the main source of measurement/render mismatch, but this
+// margin absorbs whatever sub-pixel drift remains (rounding, border-collapse, etc.) so
+// a page's *true* rendered height can't creep past its budget and trip buildPdf()'s
+// last-resort pixel slicer — which, unlike pagination here, has no row/header concept
+// and was showing up as headerless orphan pages and bisected rows.
+const PAGE_SAFETY_MARGIN_PX = 6;
+
+// A continuation page shouldn't leave a lone row or two stranded — pull rows back from
+// the previous page instead when a chunk boundary would otherwise leave a widow.
+const MIN_TAIL_ROWS = 3;
+
 // Preset config — tune scale and jpeg quality here.
 // emailTarget: auto-reduce quality until the PDF blob is under this byte limit.
 export const EXPORT_PRESETS = {
@@ -176,6 +189,21 @@ function splitGroup(ctx, block, contentHeightPx) {
   const tfoot = table.querySelector("tfoot");
   const rows = Array.from(table.querySelectorAll(":scope > tbody > [data-pdf-row]"));
 
+  // Freeze column widths before measuring. table-layout:auto (the default, and what
+  // every one of these tables uses) recomputes each table's column widths from only
+  // the rows *that table currently holds* — so a row measured here, while still part
+  // of the full unsplit table, can wrap onto an extra line (and render taller) once
+  // it ends up alone or with few siblings in one of the per-page clones startTable()
+  // creates below. Locking every fragment to the widths the original — fully
+  // populated — table already resolved to keeps wrapping, and therefore height,
+  // identical between measurement and final capture.
+  if (thead) {
+    const headCells = Array.from(thead.querySelectorAll(":scope > tr > th"));
+    const widths = headCells.map((th) => th.getBoundingClientRect().width);
+    table.style.tableLayout = "fixed";
+    headCells.forEach((th, i) => { th.style.width = `${widths[i]}px`; });
+  }
+
   const labelH = label ? outerHeight(label) : 0;
   const theadH = thead ? outerHeight(thead) : 0;
   const tfootH = tfoot ? outerHeight(tfoot) : 0;
@@ -185,34 +213,70 @@ function splitGroup(ctx, block, contentHeightPx) {
     ctx.newPage();
   }
 
+  // chunks[n] holds the tbody a page received rows into, plus the indices (into
+  // `rows`/`rowHeights`) of the rows it holds — needed after the fill pass to find
+  // and fix a short tail chunk without re-measuring anything.
+  const chunks = [];
   let currentTable = null;
   let body = null;
-  const startTable = () => {
+
+  const startTable = (continued) => {
+    if (continued && label) {
+      // Continuation heading: same full label text (so the count keeps referring to
+      // the whole set, not this page's subset) with a plain suffix appended.
+      const node = label.cloneNode(true);
+      node.textContent = `${label.textContent} - continued`;
+      ctx.page.appendChild(node);
+      ctx.used += outerHeight(node);
+    }
     currentTable = table.cloneNode(false);
     if (thead) currentTable.appendChild(thead.cloneNode(true));
     body = document.createElement("tbody");
     currentTable.appendChild(body);
     ctx.page.appendChild(currentTable);
     ctx.used += theadH;
+    chunks.push({ tbody: body, rowIdx: [] });
   };
 
   if (label) { ctx.page.appendChild(label); ctx.used += labelH; }
-  startTable();
+  startTable(false);
 
   rows.forEach((row, i) => {
     const h = rowHeights[i];
     if (body.children.length > 0 && ctx.used + h > contentHeightPx) {
       ctx.newPage();
-      startTable();
+      startTable(true);
     }
     body.appendChild(row);
     ctx.used += h;
+    chunks[chunks.length - 1].rowIdx.push(i);
   });
+
+  // Widow control: a continuation page left with only 1-2 rows reads as a mistake.
+  // Pull rows back from the end of the previous page instead, as long as it can
+  // spare them (leaving it with at least one row of its own).
+  if (chunks.length > 1) {
+    const last = chunks[chunks.length - 1];
+    const prev = chunks[chunks.length - 2];
+    if (last.rowIdx.length > 0 && last.rowIdx.length < MIN_TAIL_ROWS) {
+      const need = Math.min(MIN_TAIL_ROWS - last.rowIdx.length, prev.rowIdx.length - 1);
+      let pulled = 0;
+      for (let k = 0; k < need; k++) {
+        const donorRow = prev.tbody.lastElementChild;
+        if (!donorRow) break;
+        const idx = prev.rowIdx.pop();
+        last.tbody.insertBefore(donorRow, last.tbody.firstChild);
+        last.rowIdx.unshift(idx);
+        pulled += rowHeights[idx];
+      }
+      ctx.used += pulled; // last page (= ctx.page) grew by exactly the rows pulled onto it
+    }
+  }
 
   if (tfoot) {
     if (body.children.length > 0 && ctx.used + tfootH > contentHeightPx) {
       ctx.newPage();
-      startTable();
+      startTable(true);
     }
     currentTable.appendChild(tfoot.cloneNode(true));
     ctx.used += tfootH;
@@ -294,7 +358,7 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
     document.body.appendChild(clone);
     await waitForImages(clone);
 
-    paginateReport(clone, CONTENT_H_PX);
+    paginateReport(clone, CONTENT_H_PX - PAGE_SAFETY_MARGIN_PX);
     await waitForImages(clone); // header-template clones injected during pagination
 
     const pages = Array.from(clone.querySelectorAll(".pdf-page"));
