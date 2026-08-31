@@ -445,7 +445,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               : active && (
                 <ProjectErrorBoundary key={`${active.id}:${projectTab}`}>
                   {projectTab === "samples"
-                    ? <SamplesView p={active} notify={notify} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
+                    ? <SamplesView p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
                     : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
                 </ProjectErrorBoundary>
               )}
@@ -1677,13 +1677,17 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
 // the only way to pick up another user's edits to spec/program revision — but only
 // ever calls the seed RPC itself via ensureSampleSeed, which is what actually
 // prevents a redundant call.
-function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }) {
+function SamplesView({ p, notify, schedule, seededProjects, markSeeded, ensureSampleSeed }) {
   const [settings, setSettings] = useState(null);
   const [items, setItems] = useState(null);
   const [leadTimes, setLeadTimes] = useState(null);
   const [triage, setTriage] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [seedErr, setSeedErr] = useState("");
+  // Which item's edit drawer is open, if any — lives here (not in the table) since
+  // opening it from "Add item" needs to follow a freshly-inserted row, and every
+  // write needs access to `items`/`schedule`/reload, which the table doesn't own.
+  const [drawerItemId, setDrawerItemId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -1729,6 +1733,57 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
 
   const revLabel = (v) => (v ? v : <span className="text-gray-400">Not recorded</span>);
 
+  // Every visible date on this screen — the gauge, Submit/order, the drawer's
+  // derivation chain — comes from v_sample_items_derived, never recalculated here.
+  // That means a write that changes any of its inputs (install_start, a duration
+  // override) leaves the locally-held item's derived fields stale until the view is
+  // re-read, so every successful write below re-fetches the full item list rather
+  // than trusting the optimistic patch alone to stay correct.
+  const refreshItems = async () => {
+    try {
+      setItems(await db.listSampleItems(p.id));
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+
+  const setItemPatch = (id, patch) => {
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+    schedule(`sample-item:${id}`, patch, async (merged) => {
+      try {
+        await db.upsertSampleItem(p.id, { id, ...merged });
+      } catch (e) {
+        notify(e.message);
+      }
+      await refreshItems(); // re-sync derived fields whether the write succeeded or not
+    });
+  };
+
+  const addItem = async () => {
+    try {
+      const newId = await db.upsertSampleItem(p.id, {});
+      await refreshItems();
+      setDrawerItemId(newId);
+    } catch (e) {
+      notify(e.message);
+    }
+  };
+
+  const removeItem = async (id) => {
+    if (!window.confirm("Remove this sample item? This can't be undone.")) return;
+    schedule.cancel(`sample-item:${id}`);
+    setDrawerItemId((cur) => (cur === id ? null : cur));
+    setItems((prev) => prev.filter((it) => it.id !== id));
+    try {
+      await db.deleteSampleItem(id);
+    } catch (e) {
+      notify(e.message);
+      await refreshItems();
+    }
+  };
+
+  const drawerItem = drawerItemId ? items.find((it) => it.id === drawerItemId) ?? null : null;
+
   return (
     <div className="max-w-[1400px]">
       <h1 className="xb-head text-2xl tracking-tight">Samples — {p.name || "Untitled"}</h1>
@@ -1751,7 +1806,13 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
         </div>
       )}
 
-      <SampleRegisterTable items={items} triage={triage} settings={settings} projectName={p.name} />
+      <SampleRegisterTable items={items} triage={triage} settings={settings} projectName={p.name}
+        onActivate={setDrawerItemId} onAddItem={addItem} />
+
+      {drawerItem && (
+        <SampleItemDrawer item={drawerItem} onClose={() => setDrawerItemId(null)}
+          onPatch={(patch) => setItemPatch(drawerItem.id, patch)} onDelete={() => removeItem(drawerItem.id)} />
+      )}
     </div>
   );
 }
@@ -1883,14 +1944,6 @@ function computeGaugeDomain(rows) {
   return { min: min - pad, max: max + pad };
 }
 
-// Row click/keyboard target for the future drawer — currently just logs, per spec:
-// the interaction surface (click + Enter, keyboard-reachable) lands now so the
-// drawer commit stays small.
-function handleSampleItemActivate(id) {
-  // eslint-disable-next-line no-console
-  console.log("sample item activated:", id);
-}
-
 function SampleGauge({ item, domain }) {
   const span = domain.max - domain.min;
   const toPct = (ms) => clampPct((ms - domain.min) / span);
@@ -1999,7 +2052,7 @@ function SampleStatusCell({ item }) {
   );
 }
 
-function SampleRegisterTable({ items, triage, settings, projectName }) {
+function SampleRegisterTable({ items, triage, settings, projectName, onActivate, onAddItem }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [sortKey, setSortKey] = useState("submission");
@@ -2054,7 +2107,7 @@ function SampleRegisterTable({ items, triage, settings, projectName }) {
       {items.length === 0 ? (
         <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
           <p className="text-sm text-gray-400">No sample items yet.</p>
-          <button onClick={() => handleSampleItemActivate(null)}
+          <button onClick={onAddItem}
             className="mt-3 inline-flex items-center gap-1 rounded border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
             <Plus size={13} /> Add item
           </button>
@@ -2081,8 +2134,8 @@ function SampleRegisterTable({ items, triage, settings, projectName }) {
               const borderColor = SAMPLE_BUCKET_STYLES[bucket].border;
               return (
                 <div key={item.id} role="button" tabIndex={0}
-                  onClick={() => handleSampleItemActivate(item.id)}
-                  onKeyDown={(e) => { if (e.key === "Enter") handleSampleItemActivate(item.id); }}
+                  onClick={() => onActivate(item.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter") onActivate(item.id); }}
                   className="grid grid-cols-12 gap-3 items-center px-3 py-2 text-sm border-t border-gray-50 cursor-pointer hover:bg-gray-50/60 focus:outline-none focus:bg-gray-50"
                   style={{ borderLeft: `3px solid ${borderColor}` }}>
                   <div className="col-span-1 truncate font-mono text-xs text-gray-600">{item.ref || "—"}</div>
@@ -2099,6 +2152,150 @@ function SampleRegisterTable({ items, triage, settings, projectName }) {
         </>
       )}
     </div>
+  );
+}
+
+/* ---------- samples item drawer ---------- */
+// Sections per spec, fields mapped 1:1 to the register's columns: Identification,
+// Specified by architect, Program & durations (+ the read-only derivation chain),
+// Our record, Builder's register, Notes.
+function DrawerSection({ title, children }) {
+  return (
+    <div>
+      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">{title}</div>
+      <div className="space-y-2">{children}</div>
+    </div>
+  );
+}
+function LabeledInput({ label, value, onChange }) {
+  return (
+    <label className="block">
+      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <input value={value ?? ""} onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+    </label>
+  );
+}
+function LabeledDate({ label, value, onChange }) {
+  return (
+    <label className="block">
+      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <input type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}
+        className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+    </label>
+  );
+}
+// Nullable override: placeholder shows the resolved default (the view's own eff_*
+// value, which already IS the correct default whenever the override itself is
+// null — no separate lookup needed). Empty input always commits null, never 0.
+function LabeledNumber({ label, value, placeholder, onChange }) {
+  return (
+    <label className="block">
+      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <input type="number" value={value ?? ""} placeholder={placeholder != null ? String(placeholder) : ""}
+        onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
+        className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+    </label>
+  );
+}
+function LabeledCheckbox({ label, checked, onChange }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-gray-700">
+      <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} className="rounded" />
+      {label}
+    </label>
+  );
+}
+
+// The one part of the spec that's explicitly load-bearing: "when a date is put in
+// front of the builder we need to be able to show exactly how it was derived."
+// Every value here is read straight off the item (already resolved by
+// v_sample_items_derived) — nothing here recomputes a date.
+function SampleDerivationChain({ item }) {
+  const dateRow = (label, value) => (
+    <div className="flex items-baseline justify-between">
+      <span className="text-gray-500">{label}</span>
+      <span className="xb-head">{formatDateLabel(value) || "—"}</span>
+    </div>
+  );
+  const step = (text) => <div className="text-xs text-gray-400 pl-3 py-0.5">{text}</div>;
+  return (
+    <div className="mt-2 rounded border border-gray-100 bg-gray-50/60 px-3 py-2 text-sm">
+      {dateRow("Install start", item.installStart)}
+      {item.installStart && step(
+        `− ${item.effBufferDays ?? "—"} days delivery − ${item.effLeadWeeks ?? "—"} weeks supply${item.leadAssumed ? " (assumed)" : ""}`
+      )}
+      {dateRow("Order by", item.orderByDate)}
+      {item.orderByDate && step(`− ${item.effReviewWd ?? "—"} WD review − ${item.effResubWd ?? "—"} WD resubmission allowance`)}
+      {dateRow("Submission due", item.submissionDueDate)}
+    </div>
+  );
+}
+
+function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <>
+      <div className="fixed inset-0 bg-black/20 z-40" onClick={onClose} />
+      <div className="fixed top-0 right-0 bottom-0 w-full max-w-md bg-white z-50 shadow-xl overflow-y-auto">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-gray-100 sticky top-0 bg-white z-10">
+          <div className="min-w-0">
+            <div className="xb-head text-sm truncate">{item.ref || "New item"}</div>
+            <div className="text-xs text-gray-400 truncate">{item.description || "Untitled item"}</div>
+          </div>
+          <button onClick={onClose} title="Close" className="shrink-0 rounded p-1 text-gray-400 hover:text-black hover:bg-gray-50"><X size={16} /></button>
+        </div>
+
+        <div className="p-4 space-y-5">
+          <DrawerSection title="Identification">
+            <LabeledInput label="Ref" value={item.ref} onChange={(v) => onPatch({ ref: v })} />
+            <LabeledInput label="Description" value={item.description} onChange={(v) => onPatch({ description: v })} />
+            <LabeledInput label="Location" value={item.location} onChange={(v) => onPatch({ location: v })} />
+            <LabeledInput label="Category" value={item.category} onChange={(v) => onPatch({ category: v })} />
+          </DrawerSection>
+
+          <DrawerSection title="Specified by architect">
+            <LabeledInput label="Manufacturer" value={item.specManufacturer} onChange={(v) => onPatch({ specManufacturer: v })} />
+            <LabeledInput label="Product" value={item.specProduct} onChange={(v) => onPatch({ specProduct: v })} />
+            <LabeledInput label="Spec clause" value={item.specClause} onChange={(v) => onPatch({ specClause: v })} />
+            <LabeledCheckbox label="Or equivalent permitted" checked={item.orEquivalent} onChange={(v) => onPatch({ orEquivalent: v })} />
+          </DrawerSection>
+
+          <DrawerSection title="Program & durations">
+            <LabeledDate label="Install start" value={item.installStart} onChange={(v) => onPatch({ installStart: v })} />
+            <div className="grid grid-cols-2 gap-2">
+              <LabeledNumber label="Lead time (weeks)" value={item.leadTimeWeeks} placeholder={item.effLeadWeeks} onChange={(v) => onPatch({ leadTimeWeeks: v })} />
+              <LabeledNumber label="Delivery buffer (days)" value={item.deliveryBufferDays} placeholder={item.effBufferDays} onChange={(v) => onPatch({ deliveryBufferDays: v })} />
+              <LabeledNumber label="Review (WD)" value={item.reviewWd} placeholder={item.effReviewWd} onChange={(v) => onPatch({ reviewWd: v })} />
+              <LabeledNumber label="Resubmission (WD)" value={item.resubmissionWd} placeholder={item.effResubWd} onChange={(v) => onPatch({ resubmissionWd: v })} />
+            </div>
+            <SampleDerivationChain item={item} />
+          </DrawerSection>
+
+          <DrawerSection title="Our record">
+            <LabeledInput label="Status" value={item.status} onChange={(v) => onPatch({ status: v })} />
+          </DrawerSection>
+
+          <DrawerSection title="Builder's register">
+            <LabeledCheckbox label="In builder's register" checked={item.inBuilderRegister} onChange={(v) => onPatch({ inBuilderRegister: v })} />
+            <LabeledInput label="Manufacturer" value={item.builderManufacturer} onChange={(v) => onPatch({ builderManufacturer: v })} />
+            <LabeledInput label="Product" value={item.builderProduct} onChange={(v) => onPatch({ builderProduct: v })} />
+          </DrawerSection>
+
+          <DrawerSection title="Notes">
+            <textarea value={item.notes ?? ""} onChange={(e) => onPatch({ notes: e.target.value })} rows={3}
+              className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+          </DrawerSection>
+
+          <button onClick={onDelete} className="text-xs text-red-500 hover:text-red-600">Remove this item</button>
+        </div>
+      </div>
+    </>
   );
 }
 

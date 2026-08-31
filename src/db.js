@@ -443,7 +443,10 @@ export async function upsertSampleItem(projectId, item) {
     return item.id;
   }
   const { data, error } = await supabase.from("sample_items").insert({ ...row, project_id: projectId }).select("id").single();
-  if (error) throw new PermissionError("Couldn't add that sample item — you don't have permission to edit this project.");
+  // Keep the real Supabase message here (not just the generic wording other inserts
+  // in this file use) — this is the "Add item" entry point; if it fails on some
+  // constraint this module doesn't know about, that detail is what tells you why.
+  if (error) throw new PermissionError(`Couldn't add that sample item: ${error.message}`);
   return data.id;
 }
 
