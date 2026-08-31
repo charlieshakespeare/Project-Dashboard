@@ -1571,10 +1571,15 @@ function TeamView({ state, programId, currentUserId, notify }) {
 
       <div className="mt-6">
         <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project editors</div>
-        <p className="text-xs text-gray-400 mb-3">Anyone added here can edit that project — being a program member alone only lets them view it. Program leads can edit every project regardless.</p>
+        <p className="text-xs text-gray-400 mb-3">
+          Anyone added here can edit that project — being a program member alone only lets them view it. Program
+          leads can edit every project regardless, and any existing editor of a project can grant or revoke others
+          on it. Editors are picked from program members with an account — a contact without a login can't be made
+          an editor here.
+        </p>
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
           {state.projects.map((p) => (
-            <ProjectEditorsBlock key={p.id} project={p} isLead={isLead} notify={notify} />
+            <ProjectEditorsBlock key={p.id} project={p} isLead={isLead} members={members} currentUserId={currentUserId} notify={notify} />
           ))}
           {state.projects.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No projects.</div>}
         </div>
@@ -1583,10 +1588,19 @@ function TeamView({ state, programId, currentUserId, notify }) {
   );
 }
 
-function ProjectEditorsBlock({ project, isLead, notify }) {
+// isLead OR an existing editor of *this* project can grant/revoke on it — matches
+// can_edit_project() (0006/0010), not just program-lead status. The list itself stays
+// visible to anyone who can see the Team tab at all (list_project_editors only
+// requires program membership) — only the add/remove controls are gated, and only as
+// a UX nicety: the real gate is the RPCs' own can_edit_project() check, so a rejected
+// write (e.g. a stale isLead/editor read) is handled the same way a load error is,
+// not assumed to succeed.
+function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify }) {
   const [editors, setEditors] = useState(null);
   const [loadErr, setLoadErr] = useState("");
-  const [newEmail, setNewEmail] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [discipline, setDiscipline] = useState("");
+  const [allocationPct, setAllocationPct] = useState("");
   const [busy, setBusy] = useState(false);
   const [addErr, setAddErr] = useState("");
 
@@ -1605,13 +1619,26 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id]);
 
+  const canManage = isLead || (editors ?? []).some((ed) => ed.user_id === currentUserId);
+
+  // Grantable = program members (accounts) not already an editor here. A contact
+  // without a login never appears — this picker only ever draws from `members`
+  // (list_program_members, which joins auth.users), so there's no control to
+  // silently fail or disable; the pool is just correct by construction.
+  const grantable = useMemo(() => {
+    const editorIds = new Set((editors ?? []).map((ed) => ed.user_id));
+    return members.filter((m) => !editorIds.has(m.user_id));
+  }, [members, editors]);
+
   const addEditor = async (e) => {
     e.preventDefault();
+    const member = members.find((m) => m.user_id === selectedUserId);
+    if (!member) return;
     setBusy(true);
     setAddErr("");
     try {
-      await db.addProjectEditor(project.id, newEmail.trim());
-      setNewEmail("");
+      await db.addProjectEditor(project.id, member.email, discipline.trim(), allocationPct);
+      setSelectedUserId(""); setDiscipline(""); setAllocationPct("");
       await refresh();
     } catch (e) {
       setAddErr(e.message);
@@ -1620,9 +1647,22 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
     }
   };
 
-  const removeEditor = async (userId) => {
+  const removeEditor = async (ed) => {
+    // A soft, early check ahead of the round-trip — the real guarantee is the RPC's
+    // own last-editor guard (0010), which fires regardless of whether this branch
+    // ever runs (e.g. a race between two tabs), so a rejection here still surfaces
+    // through the normal catch below rather than being assumed impossible.
+    if (editors.length === 1) {
+      notify("Can't remove the last editor on this project — add another editor first.");
+      return;
+    }
+    const isSelf = ed.user_id === currentUserId;
+    const msg = isSelf
+      ? `Remove your own edit access to "${project.name || "this project"}"? You won't be able to undo this yourself.`
+      : `Remove ${ed.email} as an editor of "${project.name || "this project"}"?`;
+    if (!window.confirm(msg)) return;
     try {
-      await db.removeProjectEditor(project.id, userId);
+      await db.removeProjectEditor(project.id, ed.user_id);
       await refresh();
     } catch (e) { notify(e.message); }
   };
@@ -1636,26 +1676,52 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
         <p className="text-xs text-gray-400 mt-1">Loading editors…</p>
       ) : (
         <>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-1.5 space-y-1">
             {editors.map((ed) => (
-              <span key={ed.user_id} className="flex items-center gap-1 rounded-full bg-gray-100 text-gray-600 text-xs px-2 py-0.5">
-                {ed.email}
-                {isLead && (
-                  <button onClick={() => removeEditor(ed.user_id)} title="Remove" className="text-gray-400 hover:text-red-500"><X size={11} /></button>
+              <div key={ed.user_id} className="flex items-center justify-between gap-2 rounded bg-gray-50 px-2 py-1 text-xs">
+                <span className="text-gray-700 truncate">
+                  {ed.email}
+                  {ed.user_id === currentUserId && <span className="text-gray-400"> (you)</span>}
+                  {ed.discipline && <span className="text-gray-400"> · {ed.discipline}</span>}
+                  {ed.allocation_pct != null && <span className="text-gray-400"> · {ed.allocation_pct}%</span>}
+                </span>
+                {canManage && (
+                  <button onClick={() => removeEditor(ed)} title="Remove" className="shrink-0 text-gray-400 hover:text-red-500"><X size={12} /></button>
                 )}
-              </span>
+              </div>
             ))}
             {editors.length === 0 && <span className="text-xs text-gray-300">No editors yet.</span>}
           </div>
-          {isLead && (
-            <form onSubmit={addEditor} className="mt-2 flex items-center gap-2 flex-wrap">
-              <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" required placeholder="name@company.com"
-                className="flex-1 min-w-[180px] rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
-              <button type="submit" disabled={busy || !newEmail} className="xb-head rounded px-2.5 py-1 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
+
+          {canManage ? (
+            <form onSubmit={addEditor} className="mt-2 flex items-end gap-2 flex-wrap">
+              <div className="flex-1 min-w-[160px]">
+                <div className="text-[10px] text-gray-400 mb-0.5">Person</div>
+                <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} required
+                  className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none">
+                  <option value="">Select…</option>
+                  {grantable.map((m) => <option key={m.user_id} value={m.user_id}>{m.email}</option>)}
+                </select>
+              </div>
+              <div className="min-w-[110px]">
+                <div className="text-[10px] text-gray-400 mb-0.5">Discipline</div>
+                <input value={discipline} onChange={(e) => setDiscipline(e.target.value)} required placeholder="e.g. Mechanical"
+                  className="w-full rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+              </div>
+              <div className="min-w-[90px]">
+                <div className="text-[10px] text-gray-400 mb-0.5">Allocation %</div>
+                <input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} type="number" min="0" max="100" placeholder="optional"
+                  className="w-full rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+              </div>
+              <button type="submit" disabled={busy || !selectedUserId || !discipline.trim()}
+                className="xb-head rounded px-2.5 py-1 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
                 {busy ? "Adding…" : "Add"}
               </button>
+              {grantable.length === 0 && <p className="w-full text-[10px] text-gray-400">Everyone in this program is already an editor of this project.</p>}
               {addErr && <p className="w-full text-xs text-red-500">{addErr}</p>}
             </form>
+          ) : (
+            <p className="mt-1.5 text-[10px] text-gray-400">Only this project's editors (or a program lead) can change who can edit it.</p>
           )}
         </>
       )}

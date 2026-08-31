@@ -620,8 +620,16 @@ export async function listProjectEditors(projectId) {
   return data ?? [];
 }
 
-export async function addProjectEditor(projectId, email) {
-  const { data, error } = await supabase.rpc("add_project_editor", { p_project: projectId, p_email: email });
+// discipline/allocationPct are the resourcing fields 0010 added to project_editors.
+// allocationPct stays null on empty/undefined rather than coercing to 0 — a blank
+// allocation means "not set," not "zero."
+export async function addProjectEditor(projectId, email, discipline, allocationPct) {
+  const { data, error } = await supabase.rpc("add_project_editor", {
+    p_project: projectId,
+    p_email: email,
+    p_discipline: discipline || null,
+    p_allocation_pct: allocationPct === "" || allocationPct == null ? null : Number(allocationPct),
+  });
   if (error) throw new PermissionError(error.message);
   return data?.[0] ?? null;
 }
