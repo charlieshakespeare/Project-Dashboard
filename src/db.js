@@ -536,7 +536,10 @@ export async function listSampleWeeklyBrief(projectId) {
 
 export async function seedSampleDefaults(projectId) {
   const { error } = await supabase.rpc("sample_seed_defaults", { p_project: projectId });
-  if (error) throw new PermissionError("Couldn't set up sample defaults for this project.");
+  // Unlike most PermissionError throws elsewhere in this file, keep the real
+  // Supabase message attached — an RLS rejection here needs to read differently
+  // from a network failure, not collapse into the same generic wording.
+  if (error) throw new PermissionError(`Couldn't set up sample defaults for this project: ${error.message}`);
 }
 
 export async function insertRegisterItem(projectId, kind, nextSort) {

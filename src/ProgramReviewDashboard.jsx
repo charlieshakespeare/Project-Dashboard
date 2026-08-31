@@ -120,6 +120,28 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   // sub-tabs, so this is additive to the existing view model rather than a
   // replacement for it.
   const [projectTab, setProjectTab] = useState("overview");
+  // Project ids confirmed (this session) to already have a sample_settings row —
+  // lifted up here rather than living in SamplesView because SamplesView fully
+  // remounts on every Overview<->Samples tab switch, and this must survive that so
+  // a rapid switch can't re-trigger seedSampleDefaults for a project already known
+  // to be seeded. Naturally per-project (Set keyed by id), so switching to a
+  // different project just checks that project's own — absent-until-checked — entry;
+  // nothing needs explicit clearing.
+  const [seededProjects, setSeededProjects] = useState(() => new Set());
+  // projectId -> in-flight seed Promise, so a genuinely concurrent call (e.g. two
+  // tabs open on the same project) joins the one already running instead of firing
+  // a second RPC. Not React state — nothing here should trigger a re-render.
+  const seedInFlight = useRef(new Map()).current;
+  const ensureSampleSeed = useCallback(async (projectId) => {
+    if (seededProjects.has(projectId)) return;
+    if (seedInFlight.has(projectId)) return seedInFlight.get(projectId);
+    const promise = db.seedSampleDefaults(projectId)
+      .then(() => setSeededProjects((s) => new Set(s).add(projectId)))
+      .finally(() => seedInFlight.delete(projectId));
+    seedInFlight.set(projectId, promise);
+    return promise;
+  }, [seededProjects, seedInFlight]);
+
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
@@ -423,7 +445,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               : active && (
                 <ProjectErrorBoundary key={`${active.id}:${projectTab}`}>
                   {projectTab === "samples"
-                    ? <SamplesView p={active} notify={notify} />
+                    ? <SamplesView p={active} notify={notify} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
                     : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
                 </ProjectErrorBoundary>
               )}
@@ -1647,46 +1669,94 @@ function ProjectEditorsBlock({ project, isLead, notify }) {
 // fetch) rather than being purely cosmetic, so switching to this tab actually
 // exercises getSampleSettings/seedSampleDefaults/listSampleItems end to end before
 // any UI is built on top of them.
-function SamplesView({ p, notify }) {
+//
+// seededProjects/ensureSampleSeed live in ProgramReviewDashboard (see there for why:
+// this component fully remounts on every Overview<->Samples tab switch, so anything
+// meant to survive that has to live above it). This component still does a fresh
+// getSampleSettings() read on every mount — that's a cheap, harmless round-trip and
+// the only way to pick up another user's edits to spec/program revision — but only
+// ever calls the seed RPC itself via ensureSampleSeed, which is what actually
+// prevents a redundant call.
+function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }) {
   const [settings, setSettings] = useState(null);
   const [items, setItems] = useState(null);
+  const [leadTimes, setLeadTimes] = useState(null);
   const [loadErr, setLoadErr] = useState("");
+  const [seedErr, setSeedErr] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     setSettings(null);
     setItems(null);
+    setLeadTimes(null);
     setLoadErr("");
+    setSeedErr("");
     (async () => {
       try {
         let s = await db.getSampleSettings(p.id);
-        if (!s) {
-          await db.seedSampleDefaults(p.id);
+        if (s) {
+          // A row exists — whether or not we're the ones who find out first, make
+          // sure the shared cache knows, so no later mount even considers seeding.
+          // A seeded row's spec_revision/program_revision are null by default; that
+          // is not a signal to re-seed, only an absent row is.
+          if (!seededProjects.has(p.id)) markSeeded((set) => new Set(set).add(p.id));
+        } else if (!seededProjects.has(p.id)) {
+          try {
+            await ensureSampleSeed(p.id);
+          } catch (e) {
+            // Surface it, but still fall through to loading items/lead times below —
+            // an unseeded project should degrade to a readable empty register, not
+            // a dead screen.
+            if (!cancelled) setSeedErr(e.message);
+          }
           s = await db.getSampleSettings(p.id);
         }
-        const rows = await db.listSampleItems(p.id);
-        if (!cancelled) { setSettings(s); setItems(rows); }
+        const [rows, leads] = await Promise.all([db.listSampleItems(p.id), db.listSampleLeadTimes(p.id)]);
+        if (!cancelled) { setSettings(s); setItems(rows); setLeadTimes(leads); }
       } catch (e) {
         if (!cancelled) setLoadErr(e.message);
       }
     })();
     return () => { cancelled = true; };
-  }, [p.id]);
+  }, [p.id, seededProjects, markSeeded, ensureSampleSeed]);
 
-  if (loadErr) return <div className="max-w-3xl text-sm text-red-500">{loadErr}</div>;
-  if (!settings || !items) return <div className="text-gray-400 text-sm">Loading samples…</div>;
+  if (loadErr) return <div className="max-w-3xl text-sm text-red-500">Couldn't load samples: {loadErr}</div>;
+  if (!items || !leadTimes) return <div className="text-gray-400 text-sm">Loading samples…</div>;
+
+  const revLabel = (v) => (v ? v : <span className="text-gray-400">Not recorded</span>);
 
   return (
     <div className="max-w-5xl">
       <h1 className="xb-head text-2xl tracking-tight">Samples — {p.name || "Untitled"}</h1>
       <p className="text-sm text-gray-500 mt-0.5">
-        {items.length} item{items.length === 1 ? "" : "s"} · spec rev {settings.specRevision || "—"} · program rev {settings.programRevision || "—"}
+        {items.length === 0 ? "0 items" : `${items.length} item${items.length === 1 ? "" : "s"}`}
+        {" · "}spec rev {revLabel(settings?.specRevision)} · program rev {revLabel(settings?.programRevision)}
       </p>
-      <div className="mt-5 rounded-lg border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-400">
-        Register table, gauge, edit drawer, Discrepancies and This Week sub-views, and
-        Settings are next — this confirms the nav tab and the settings/items data
-        layer are wired up correctly first.
-      </div>
+
+      {seedErr && (
+        <div className="mt-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-600">
+          Couldn't set up sample defaults for this project: {seedErr}
+        </div>
+      )}
+
+      {leadTimes.length === 0 && (
+        <div className="mt-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
+          No lead time defaults are set up for this project — every derived order date
+          is currently falling back to a hardcoded 8-week assumption. Set up lead times
+          by category in Samples settings before relying on these dates.
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <div className="mt-5 rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-400 text-center">
+          No sample items yet.
+        </div>
+      ) : (
+        <div className="mt-5 rounded-lg border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-400">
+          Register table, gauge, edit drawer, Discrepancies and This Week sub-views, and
+          Settings are next.
+        </div>
+      )}
     </div>
   );
 }
