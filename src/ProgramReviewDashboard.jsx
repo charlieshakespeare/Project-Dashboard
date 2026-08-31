@@ -1,8 +1,8 @@
-import { useState, useEffect, useRef, useCallback, Component } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo, Component } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
-  ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical,
+  ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -1681,6 +1681,7 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
   const [settings, setSettings] = useState(null);
   const [items, setItems] = useState(null);
   const [leadTimes, setLeadTimes] = useState(null);
+  const [triage, setTriage] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [seedErr, setSeedErr] = useState("");
 
@@ -1689,6 +1690,7 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
     setSettings(null);
     setItems(null);
     setLeadTimes(null);
+    setTriage(null);
     setLoadErr("");
     setSeedErr("");
     (async () => {
@@ -1711,8 +1713,10 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
           }
           s = await db.getSampleSettings(p.id);
         }
-        const [rows, leads] = await Promise.all([db.listSampleItems(p.id), db.listSampleLeadTimes(p.id)]);
-        if (!cancelled) { setSettings(s); setItems(rows); setLeadTimes(leads); }
+        const [rows, leads, triageRows] = await Promise.all([
+          db.listSampleItems(p.id), db.listSampleLeadTimes(p.id), db.listSampleDiscrepancyTriage(p.id),
+        ]);
+        if (!cancelled) { setSettings(s); setItems(rows); setLeadTimes(leads); setTriage(triageRows); }
       } catch (e) {
         if (!cancelled) setLoadErr(e.message);
       }
@@ -1721,12 +1725,12 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
   }, [p.id, seededProjects, markSeeded, ensureSampleSeed]);
 
   if (loadErr) return <div className="max-w-3xl text-sm text-red-500">Couldn't load samples: {loadErr}</div>;
-  if (!items || !leadTimes) return <div className="text-gray-400 text-sm">Loading samples…</div>;
+  if (!items || !leadTimes || !triage) return <div className="text-gray-400 text-sm">Loading samples…</div>;
 
   const revLabel = (v) => (v ? v : <span className="text-gray-400">Not recorded</span>);
 
   return (
-    <div className="max-w-5xl">
+    <div className="max-w-[1400px]">
       <h1 className="xb-head text-2xl tracking-tight">Samples — {p.name || "Untitled"}</h1>
       <p className="text-sm text-gray-500 mt-0.5">
         {items.length === 0 ? "0 items" : `${items.length} item${items.length === 1 ? "" : "s"}`}
@@ -1747,15 +1751,352 @@ function SamplesView({ p, notify, seededProjects, markSeeded, ensureSampleSeed }
         </div>
       )}
 
+      <SampleRegisterTable items={items} triage={triage} settings={settings} projectName={p.name} />
+    </div>
+  );
+}
+
+/* ---------- samples register table ---------- */
+// Bucket precedence must match v_sample_weekly_brief exactly — kept as one ordered
+// list of (predicate, bucket) pairs rather than a lookup table so the precedence is
+// visually obvious and can't silently drift from the view's own logic.
+const SAMPLE_BUCKET_ORDER = ["order_overdue", "submission_overdue", "order_due", "submission_due", "in_review", "clear", "no_date"];
+const SAMPLE_BUCKET_STYLES = {
+  order_overdue:      { label: "Order overdue",       fg: "#C81E1E", bg: "#FDECEC", border: "#C81E1E" },
+  submission_overdue: { label: "Submission overdue",  fg: "#C81E1E", bg: "#FDECEC", border: "#C81E1E" },
+  order_due:           { label: "Order this week",    fg: "#B45309", bg: "#FEF3E2", border: "#B45309" },
+  submission_due:      { label: "Submit this week",   fg: "#B45309", bg: "#FEF3E2", border: "#B45309" },
+  in_review:            { label: "With reviewer",      fg: "#6B7280", bg: "#F3F4F6", border: "#D1D5DB" },
+  no_date:              { label: "No install date",    fg: "#9CA3AF", bg: "#F9FAFB", border: "#E5E7EB" },
+  clear:                { label: "On track",           fg: "#4F7A1F", bg: "#EAF6DA", border: ACCENT },
+};
+function sampleBucket(item) {
+  if (item.orderOutstanding && item.daysToOrder < 0) return "order_overdue";
+  if (item.submissionOutstanding && item.daysToSubmission < 0) return "submission_overdue";
+  if (item.orderOutstanding && item.daysToOrder <= 7) return "order_due";
+  if (item.submissionOutstanding && item.daysToSubmission <= 7) return "submission_due";
+  if (item.status === "submitted") return "in_review";
+  if (item.installStart == null) return "no_date";
+  return "clear";
+}
+
+// ASSUMPTION (unconfirmed against the real schema — sample_discrepancies.kind has no
+// enum constraint, just `text not null`): these slugs, matching the boolean flag names
+// with the disc_ prefix stripped. Needed to look up each flagged discrepancy's own
+// triage row for the "exclude accepted/resolved" rule below; if the real kind strings
+// differ, the Discrepancies filter chip will just never find a triage match (every
+// flagged item reads as untriaged/open) rather than fail outright.
+const DISC_FLAG_TO_KIND = {
+  discAbsent: "absent",
+  discSupplier: "supplier",
+  discProduct: "product",
+  discSubmissionSlip: "submission_slip",
+  discOrderSlip: "order_slip",
+  discStatusConflict: "status_conflict",
+};
+function discFlagCount(item) {
+  return Object.keys(DISC_FLAG_TO_KIND).filter((k) => item[k]).length;
+}
+// "Discrepancies" filter excludes flags whose triage row is already accepted/resolved
+// — an untriaged flag (no row yet) counts as active/open, not excluded.
+function hasActiveDiscrepancy(item, triageByKey) {
+  for (const [flag, kind] of Object.entries(DISC_FLAG_TO_KIND)) {
+    if (!item[flag]) continue;
+    const status = triageByKey.get(`${item.id}:${kind}`)?.status ?? "open";
+    if (status !== "accepted" && status !== "resolved") return true;
+  }
+  return false;
+}
+
+function compareNullsLast(a, b) {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+const SAMPLE_SORTS = {
+  submission: { label: "Submission due", cmp: (a, b) => compareNullsLast(a.submissionDueDate, b.submissionDueDate) },
+  install:    { label: "Install date",   cmp: (a, b) => compareNullsLast(a.installStart, b.installStart) },
+  ref:        { label: "Ref",            cmp: (a, b) => (a.ref || "").localeCompare(b.ref || "") },
+  status:     { label: "Status",         cmp: (a, b) => SAMPLE_BUCKET_ORDER.indexOf(sampleBucket(a)) - SAMPLE_BUCKET_ORDER.indexOf(sampleBucket(b)) },
+};
+
+const SAMPLE_SEARCH_FIELDS = ["ref", "description", "location", "specManufacturer", "specProduct", "builderManufacturer", "specClause"];
+const SAMPLE_FILTERS = ["All", "This week", "Overdue", "Discrepancies", "With reviewer"];
+
+function csvEscape(v) {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function filenameSafe(v) {
+  return (v || "unrecorded").toString().replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "") || "unrecorded";
+}
+function exportSampleCsv(rows, settings, projectName) {
+  const headers = [
+    "Ref", "Description", "Location", "Category", "Spec clause",
+    "Spec manufacturer", "Spec product", "Or equivalent",
+    "Builder manufacturer", "Builder product", "In builder register",
+    "Install start", "Submission due", "Order by", "Lead time basis",
+    "Lead time weeks (override)", "Delivery buffer days (override)", "Review WD (override)", "Resubmission WD (override)",
+    "Status", "Discrepancies", "Notes",
+  ];
+  const body = rows.map((it) => {
+    const discSummary = Object.entries(DISC_FLAG_TO_KIND)
+      .filter(([flag]) => it[flag]).map(([, kind]) => kind.replace(/_/g, " ")).join("; ") || "None";
+    return [
+      it.ref, it.description, it.location, it.category, it.specClause,
+      it.specManufacturer, it.specProduct, it.orEquivalent ? "Yes" : "No",
+      it.builderManufacturer, it.builderProduct, it.inBuilderRegister ? "Yes" : "No",
+      it.installStart ?? "", it.submissionDueDate ?? "", it.orderByDate ?? "",
+      it.leadAssumed ? "Assumed (category default)" : "Confirmed",
+      it.leadTimeWeeks ?? "", it.deliveryBufferDays ?? "", it.reviewWd ?? "", it.resubmissionWd ?? "",
+      SAMPLE_BUCKET_STYLES[sampleBucket(it)].label, discSummary, it.notes ?? "",
+    ];
+  });
+  const headerNote = `Spec revision: ${settings?.specRevision || "not recorded"}; Program revision: ${settings?.programRevision || "not recorded"}`;
+  const csv = [headerNote, headers.map(csvEscape).join(","), ...body.map((r) => r.map(csvEscape).join(","))].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `samples-${filenameSafe(projectName)}-spec-${filenameSafe(settings?.specRevision)}-prog-${filenameSafe(settings?.programRevision)}-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Shared time domain across every currently-visible row, so gauge bars stay
+// comparable to each other — recomputed whenever the visible set changes, per spec.
+function computeGaugeDomain(rows) {
+  const now = Date.now();
+  const times = [now];
+  for (const r of rows) {
+    const sd = parseISODate(r.submissionDueDate);
+    const ins = parseISODate(r.installStart);
+    if (sd != null) times.push(sd);
+    if (ins != null) times.push(ins);
+  }
+  let min = Math.min(...times), max = Math.max(...times);
+  if (min === max) { min -= 15 * 86400000; max += 15 * 86400000; } // degenerate domain guard (e.g. only "today")
+  const pad = (max - min) * 0.04;
+  return { min: min - pad, max: max + pad };
+}
+
+// Row click/keyboard target for the future drawer — currently just logs, per spec:
+// the interaction surface (click + Enter, keyboard-reachable) lands now so the
+// drawer commit stays small.
+function handleSampleItemActivate(id) {
+  // eslint-disable-next-line no-console
+  console.log("sample item activated:", id);
+}
+
+function SampleGauge({ item, domain }) {
+  const span = domain.max - domain.min;
+  const toPct = (ms) => clampPct((ms - domain.min) / span);
+  const sd = parseISODate(item.submissionDueDate);
+  const ob = parseISODate(item.orderByDate);
+  const ins = parseISODate(item.installStart);
+  const todayPct = toPct(Date.now());
+  const tip = `Submission due: ${item.submissionDueDate ? formatDateLabel(item.submissionDueDate) : "—"}\n`
+    + `Order by: ${item.orderByDate ? formatDateLabel(item.orderByDate) : "—"}\n`
+    + `Install start: ${item.installStart ? formatDateLabel(item.installStart) : "—"}`;
+
+  return (
+    <div className="relative h-4" title={tip}>
+      <div className="absolute left-0 right-0 top-1/2 h-px bg-gray-100" style={{ transform: "translateY(-50%)" }} />
+      {ins != null && sd != null && (
+        <div className="absolute top-1/2 h-px bg-gray-300" style={{
+          left: `${Math.min(toPct(sd), toPct(ins))}%`, width: `${Math.abs(toPct(ins) - toPct(sd))}%`, transform: "translateY(-50%)",
+        }} />
+      )}
+      {ins != null && (
+        <div className="absolute top-1/2 rounded-full" style={{ left: `${toPct(ins)}%`, width: 7, height: 7, background: "#374151", transform: "translate(-50%,-50%)" }} />
+      )}
+      {sd != null && (
+        <div className="absolute top-1/2" style={{ left: `${toPct(sd)}%`, width: 5, height: 5, background: "#6B7280", transform: "translate(-50%,-50%) rotate(45deg)" }} />
+      )}
+      {ob != null && (
+        <div className="absolute top-1/2" style={{ left: `${toPct(ob)}%`, width: 5, height: 5, background: "#6B7280", transform: "translate(-50%,-50%)" }} />
+      )}
+      <div className="absolute top-0 bottom-0" style={{ left: `${todayPct}%`, width: 1, background: "#C81E1E", opacity: 0.55 }} />
+    </div>
+  );
+}
+
+function SampleGaugeLegend() {
+  const Mark = ({ shape, color }) => (
+    <span className="inline-block shrink-0" style={{
+      width: shape === "dot" ? 7 : 6, height: shape === "dot" ? 7 : 6, background: color,
+      borderRadius: shape === "dot" ? "50%" : 0, transform: shape === "diamond" ? "rotate(45deg)" : undefined,
+    }} />
+  );
+  return (
+    <div className="flex items-center gap-4 text-[10px] text-gray-400 mb-1.5">
+      <span className="flex items-center gap-1.5"><Mark shape="diamond" color="#6B7280" /> Submission due</span>
+      <span className="flex items-center gap-1.5"><Mark shape="square" color="#6B7280" /> Order by</span>
+      <span className="flex items-center gap-1.5"><Mark shape="dot" color="#374151" /> Install</span>
+      <span className="flex items-center gap-1.5"><span className="inline-block" style={{ width: 10, height: 1, background: "#C81E1E" }} /> Today</span>
+    </div>
+  );
+}
+
+function SampleItemCell({ item }) {
+  const sub = [item.location, item.specClause].filter(Boolean).join(" · ");
+  return (
+    <div className="min-w-0">
+      <div className="xb-head truncate">{item.description || <span className="text-gray-400 font-normal">Untitled item</span>}</div>
+      {sub && <div className="text-xs text-gray-400 truncate">{sub}</div>}
+    </div>
+  );
+}
+function SampleSpecifiedCell({ item }) {
+  return (
+    <div className="min-w-0">
+      <div className="truncate">{item.specManufacturer || <span className="text-gray-300">—</span>}</div>
+      <div className="text-xs text-gray-400 truncate">{item.specProduct || "—"}{item.orEquivalent ? " · or equiv." : ""}</div>
+    </div>
+  );
+}
+function SampleBuilderCell({ item }) {
+  if (!item.inBuilderRegister) {
+    return <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Absent</span>;
+  }
+  if (!item.builderManufacturer && !item.builderProduct) {
+    return <span className="text-xs text-gray-400">Not stated</span>;
+  }
+  return (
+    <div className="min-w-0">
+      <div className="truncate">{item.builderManufacturer || <span className="text-gray-300">—</span>}</div>
+      <div className="text-xs text-gray-400 truncate">{item.builderProduct || "—"}</div>
+    </div>
+  );
+}
+function SampleSubmitOrderCell({ item }) {
+  const sub = formatDateLabel(item.submissionDueDate) || "—";
+  const ord = formatDateLabel(item.orderByDate) || "—";
+  return (
+    <div className="min-w-0">
+      <div className="truncate">{sub}</div>
+      <div className="text-xs text-gray-400 truncate flex items-center gap-1">
+        {ord}
+        {item.leadAssumed && ord !== "—" && (
+          <span title="Lead time is a category assumption, not supplier-confirmed" className="cursor-help">~</span>
+        )}
+      </div>
+    </div>
+  );
+}
+function SampleStatusCell({ item }) {
+  const bucket = sampleBucket(item);
+  const style = SAMPLE_BUCKET_STYLES[bucket];
+  const discCount = discFlagCount(item);
+  return (
+    <div className="text-right">
+      <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: style.bg, color: style.fg }}>{style.label}</span>
+      {discCount > 0 && <div className="text-[10px] text-gray-400 mt-0.5">{discCount} discrepanc{discCount === 1 ? "y" : "ies"}</div>}
+    </div>
+  );
+}
+
+function SampleRegisterTable({ items, triage, settings, projectName }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [sortKey, setSortKey] = useState("submission");
+
+  const triageByKey = useMemo(() => new Map(triage.map((t) => [`${t.itemId}:${t.kind}`, t])), [triage]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((it) => {
+      if (q && !SAMPLE_SEARCH_FIELDS.some((f) => (it[f] || "").toLowerCase().includes(q))) return false;
+      if (filter === "All") return true;
+      const bucket = sampleBucket(it);
+      if (filter === "This week") return ["order_overdue", "submission_overdue", "order_due", "submission_due"].includes(bucket);
+      if (filter === "Overdue") return bucket === "order_overdue" || bucket === "submission_overdue";
+      if (filter === "Discrepancies") return hasActiveDiscrepancy(it, triageByKey);
+      if (filter === "With reviewer") return bucket === "in_review";
+      return true;
+    });
+  }, [items, query, filter, triageByKey]);
+
+  const visible = useMemo(() => [...filtered].sort(SAMPLE_SORTS[sortKey].cmp), [filtered, sortKey]);
+  const domain = useMemo(() => computeGaugeDomain(visible), [visible]);
+
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="relative flex-1 min-w-[220px] max-w-xs">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-300" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ref, description, supplier, clause…"
+            className="w-full rounded border border-gray-200 pl-7 pr-2 py-1.5 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <div className="flex items-center gap-1">
+          {SAMPLE_FILTERS.map((f) => (
+            <button key={f} onClick={() => setFilter(f)}
+              className={`rounded-full px-2.5 py-1 text-xs ${filter === f ? "xb-head text-black" : "text-gray-500 hover:bg-gray-50 border border-gray-200"}`}
+              style={filter === f ? { background: ACCENT } : undefined}>
+              {f}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1" />
+        <select value={sortKey} onChange={(e) => setSortKey(e.target.value)}
+          className="rounded border border-gray-200 bg-white px-2 py-1.5 text-xs text-gray-600 outline-none">
+          {Object.entries(SAMPLE_SORTS).map(([key, { label }]) => <option key={key} value={key}>Sort: {label}</option>)}
+        </select>
+        <button onClick={() => exportSampleCsv(visible, settings, projectName)}
+          className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
+          <Download size={13} /> Export CSV
+        </button>
+      </div>
+
       {items.length === 0 ? (
-        <div className="mt-5 rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-400 text-center">
-          No sample items yet.
+        <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
+          <p className="text-sm text-gray-400">No sample items yet.</p>
+          <button onClick={() => handleSampleItemActivate(null)}
+            className="mt-3 inline-flex items-center gap-1 rounded border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
+            <Plus size={13} /> Add item
+          </button>
+        </div>
+      ) : visible.length === 0 ? (
+        <div className="rounded-lg border border-gray-200 bg-white p-8 text-center text-sm text-gray-400">
+          No items match this filter.
         </div>
       ) : (
-        <div className="mt-5 rounded-lg border border-dashed border-gray-300 bg-white p-6 text-sm text-gray-400">
-          Register table, gauge, edit drawer, Discrepancies and This Week sub-views, and
-          Settings are next.
-        </div>
+        <>
+          <SampleGaugeLegend />
+          <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
+            <div className="xb-head grid grid-cols-12 gap-3 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+              <div className="col-span-1">Ref</div>
+              <div className="col-span-2">Item</div>
+              <div className="col-span-2">Specified</div>
+              <div className="col-span-2">Builder</div>
+              <div className="col-span-2">Submit / order</div>
+              <div className="col-span-2">Window</div>
+              <div className="col-span-1 text-right">Status</div>
+            </div>
+            {visible.map((item) => {
+              const bucket = sampleBucket(item);
+              const borderColor = SAMPLE_BUCKET_STYLES[bucket].border;
+              return (
+                <div key={item.id} role="button" tabIndex={0}
+                  onClick={() => handleSampleItemActivate(item.id)}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleSampleItemActivate(item.id); }}
+                  className="grid grid-cols-12 gap-3 items-center px-3 py-2 text-sm border-t border-gray-50 cursor-pointer hover:bg-gray-50/60 focus:outline-none focus:bg-gray-50"
+                  style={{ borderLeft: `3px solid ${borderColor}` }}>
+                  <div className="col-span-1 truncate font-mono text-xs text-gray-600">{item.ref || "—"}</div>
+                  <div className="col-span-2"><SampleItemCell item={item} /></div>
+                  <div className="col-span-2"><SampleSpecifiedCell item={item} /></div>
+                  <div className="col-span-2"><SampleBuilderCell item={item} /></div>
+                  <div className="col-span-2"><SampleSubmitOrderCell item={item} /></div>
+                  <div className="col-span-2"><SampleGauge item={item} domain={domain} /></div>
+                  <div className="col-span-1"><SampleStatusCell item={item} /></div>
+                </div>
+              );
+            })}
+          </div>
+        </>
       )}
     </div>
   );
