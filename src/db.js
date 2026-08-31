@@ -428,6 +428,24 @@ const SAMPLE_ITEM_FIELDS = {
   reviewWd: "review_wd",
   resubmissionWd: "resubmission_wd",
   notes: "notes",
+  // The five sequential workflow gates (added by the manually-applied migration) —
+  // never workflow_stage or disc_sequence_gap, which are view-only derived fields
+  // with no base-table column to write to.
+  sampleOrdered: "sample_ordered",
+  sampleOrderedDate: "sample_ordered_date",
+  consultantReceived: "consultant_received",
+  consultantReceivedDate: "consultant_received_date",
+  consultantApproved: "consultant_approved",
+  consultantApprovedDate: "consultant_approved_date",
+  clientReceived: "client_received",
+  clientReceivedDate: "client_received_date",
+  clientApproved: "client_approved",
+  clientApprovedDate: "client_approved_date",
+  // The material procurement order — a different event from sample_ordered above,
+  // happening after approval; kept in the same allow-list but never conflated with
+  // the gates in the UI.
+  orderPlaced: "order_placed",
+  orderPlacedDate: "order_placed_date",
 };
 const NULLABLE_DURATION_COLUMNS = ["lead_time_weeks", "delivery_buffer_days", "review_wd", "resubmission_wd"];
 

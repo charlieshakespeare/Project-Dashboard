@@ -1897,14 +1897,31 @@ const SAMPLE_BUCKET_STYLES = {
   no_date:              { label: "No install date",    fg: "#9CA3AF", bg: "#F9FAFB", border: "#E5E7EB" },
   clear:                { label: "On track",           fg: "#4F7A1F", bg: "#EAF6DA", border: ACCENT },
 };
+// KEEP IN SYNC WITH v_sample_weekly_brief: that view's own in_review bucket uses
+// workflow_stage in ('with_consultant','with_client') — if that list changes there,
+// this condition must change to match. `status` no longer drives anything here (or
+// anywhere) — it's a legacy column workflow_stage replaced.
 function sampleBucket(item) {
   if (item.orderOutstanding && item.daysToOrder < 0) return "order_overdue";
   if (item.submissionOutstanding && item.daysToSubmission < 0) return "submission_overdue";
   if (item.orderOutstanding && item.daysToOrder <= 7) return "order_due";
   if (item.submissionOutstanding && item.daysToSubmission <= 7) return "submission_due";
-  if (item.status === "submitted") return "in_review";
+  if (item.workflowStage === "with_consultant" || item.workflowStage === "with_client") return "in_review";
   if (item.installStart == null) return "no_date";
   return "clear";
+}
+// The in_review bucket now covers two distinct workflow_stage values with different
+// reviewers — its pill/CSV label is dynamic (project-specific consultant/client
+// labels from the view) rather than the generic static "With reviewer" the other
+// buckets use, so it's kept as its own function rather than folded into
+// SAMPLE_BUCKET_STYLES's flat label strings.
+function sampleBucketLabel(item, bucket) {
+  if (bucket === "in_review") {
+    return item.workflowStage === "with_client"
+      ? `With ${item.clientLabel || "Client"}`
+      : `With ${item.consultantLabel || "Consultant"}`;
+  }
+  return SAMPLE_BUCKET_STYLES[bucket].label;
 }
 
 // ASSUMPTION (unconfirmed against the real schema — sample_discrepancies.kind has no
@@ -1977,7 +1994,7 @@ function exportSampleCsv(rows, settings, projectName) {
       it.installStart ?? "", it.submissionDueDate ?? "", it.orderByDate ?? "",
       it.leadAssumed ? "Assumed (category default)" : "Confirmed",
       it.leadTimeWeeks ?? "", it.deliveryBufferDays ?? "", it.reviewWd ?? "", it.resubmissionWd ?? "",
-      SAMPLE_BUCKET_STYLES[sampleBucket(it)].label, discSummary, it.notes ?? "",
+      sampleBucketLabel(it, sampleBucket(it)), discSummary, it.notes ?? "",
     ];
   });
   const headerNote = `Spec revision: ${settings?.specRevision || "not recorded"}; Program revision: ${settings?.programRevision || "not recorded"}`;
@@ -2112,7 +2129,7 @@ function SampleStatusCell({ item }) {
   const discCount = discFlagCount(item);
   return (
     <div className="text-right">
-      <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: style.bg, color: style.fg }}>{style.label}</span>
+      <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: style.bg, color: style.fg }}>{sampleBucketLabel(item, bucket)}</span>
       {discCount > 0 && <div className="text-[10px] text-gray-400 mt-0.5">{discCount} discrepanc{discCount === 1 ? "y" : "ies"}</div>}
     </div>
   );
@@ -2273,6 +2290,64 @@ function LabeledCheckbox({ label, checked, onChange }) {
   );
 }
 
+function todayISO() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+// The five sequential workflow gates. Order here is the assumed sequence used both
+// to render the chain and to explain a sequence gap (see sampleSequenceGapMessage) —
+// it is not enforced (people discover things out of order and the register has to
+// accept that), only used to describe what's out of order when the view flags it.
+// consultant_label/client_label come straight off the item (v_sample_items_derived,
+// generic passthrough) — never hardcode a specific program's reviewer names here.
+const WORKFLOW_GATES = [
+  { key: "sampleOrdered", dateKey: "sampleOrderedDate", label: () => "Sample ordered" },
+  { key: "consultantReceived", dateKey: "consultantReceivedDate", label: (item) => `Sample received by ${item.consultantLabel || "Consultant"}` },
+  { key: "consultantApproved", dateKey: "consultantApprovedDate", label: (item) => `Sample approved by ${item.consultantLabel || "Consultant"}` },
+  { key: "clientReceived", dateKey: "clientReceivedDate", label: (item) => `Sample received by ${item.clientLabel || "Client"}` },
+  { key: "clientApproved", dateKey: "clientApprovedDate", label: (item) => `Sample approved by ${item.clientLabel || "Client"}` },
+];
+
+// disc_sequence_gap (the view's own flag) only says *that* something's out of order,
+// not *what* — this derives a specific, human-readable explanation by re-reading the
+// same gate booleans being edited. It doesn't independently decide whether a gap
+// exists; it only runs to explain one the view has already flagged.
+function sampleSequenceGapMessage(item) {
+  for (let i = 1; i < WORKFLOW_GATES.length; i++) {
+    const prev = WORKFLOW_GATES[i - 1], cur = WORKFLOW_GATES[i];
+    if (item[cur.key] && !item[prev.key]) {
+      return `"${cur.label(item)}" is ticked, but "${prev.label(item)}" isn't — worth checking.`;
+    }
+  }
+  return null;
+}
+
+// One gate in the vertical chain: a circular toggle connected to its neighbours by a
+// line (green once ticked), the label, and — only while ticked — its date input.
+// Order is never enforced here; ticking/unticking any gate is always allowed
+// regardless of the others' state.
+function SampleWorkflowGate({ label, checked, date, onToggle, onDateChange, isLast }) {
+  return (
+    <div className={`relative pl-6 ${isLast ? "" : "pb-3"}`}>
+      {!isLast && (
+        <div className="absolute top-4 bottom-0 w-px" style={{ left: 6, background: checked ? ACCENT : "#E5E7EB" }} />
+      )}
+      <button type="button" onClick={() => onToggle(!checked)} title={checked ? "Untick" : "Tick"}
+        className="absolute top-0.5 rounded-full flex items-center justify-center"
+        style={{ left: 0, width: 14, height: 14, border: `2px solid ${checked ? ACCENT : "#D1D5DB"}`, background: checked ? ACCENT : "#fff" }}>
+        {checked && <Check size={9} color="#000" strokeWidth={3} />}
+      </button>
+      <div onClick={() => onToggle(!checked)} className="text-sm cursor-pointer select-none" style={{ color: checked ? "#000" : "#6B7280" }}>
+        {label}
+      </div>
+      {checked && (
+        <input type="date" value={date ?? ""} onChange={(e) => onDateChange(e.target.value || null)}
+          className="mt-1 rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+      )}
+    </div>
+  );
+}
+
 // The one part of the spec that's explicitly load-bearing: "when a date is put in
 // front of the builder we need to be able to show exactly how it was derived."
 // Every value here is read straight off the item (already resolved by
@@ -2304,6 +2379,16 @@ function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  // Ticking defaults the date to today (still editable, and can be cleared back to
+  // blank afterwards without unticking); unticking always clears the date, no
+  // confirmation — these are cheap to re-enter, per spec.
+  const toggleGate = (key, dateKey, checked) => {
+    onPatch(checked ? { [key]: true, [dateKey]: item[dateKey] ?? todayISO() } : { [key]: false, [dateKey]: null });
+  };
+  const toggleOrderPlaced = (checked) => {
+    onPatch(checked ? { orderPlaced: true, orderPlacedDate: item.orderPlacedDate ?? todayISO() } : { orderPlaced: false, orderPlacedDate: null });
+  };
 
   return (
     <>
@@ -2344,7 +2429,38 @@ function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
           </DrawerSection>
 
           <DrawerSection title="Our record">
-            <LabeledInput label="Status" value={item.status} onChange={(v) => onPatch({ status: v })} />
+            <div className="pt-1">
+              {WORKFLOW_GATES.map((g, i) => (
+                <SampleWorkflowGate key={g.key} label={g.label(item)}
+                  checked={item[g.key]} date={item[g.dateKey]}
+                  onToggle={(checked) => toggleGate(g.key, g.dateKey, checked)}
+                  onDateChange={(v) => onPatch({ [g.dateKey]: v })}
+                  isLast={i === WORKFLOW_GATES.length - 1} />
+              ))}
+            </div>
+            {item.discSequenceGap && (
+              <div className="mt-2 rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-700">
+                {sampleSequenceGapMessage(item) || "A later gate is ticked without its predecessor — worth checking the order."}
+              </div>
+            )}
+
+            {/* order_placed is a different event from sample_ordered above — the
+                material procurement order that happens after approval, the one
+                order_by_date protects — kept visually separate and never folded
+                into the gate chain. */}
+            <div className="mt-3 rounded border border-gray-100 bg-gray-50/60 px-2.5 py-2">
+              <div className="text-[10px] text-gray-400 mb-1.5">
+                Material order — separate from "Sample ordered" above. This is the
+                procurement order placed after approval, the one the derivation
+                chain's "Order by" date protects.
+              </div>
+              <LabeledCheckbox label="Order placed" checked={item.orderPlaced} onChange={toggleOrderPlaced} />
+              {item.orderPlaced && (
+                <div className="mt-1.5">
+                  <LabeledDate label="Order placed date" value={item.orderPlacedDate} onChange={(v) => onPatch({ orderPlacedDate: v })} />
+                </div>
+              )}
+            </div>
           </DrawerSection>
 
           <DrawerSection title="Builder's register">
