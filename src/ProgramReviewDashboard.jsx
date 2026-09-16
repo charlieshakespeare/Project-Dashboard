@@ -2139,6 +2139,24 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [sortKey, setSortKey] = useState("submission");
+  const [addingItem, setAddingItem] = useState(false);
+
+  // Single entry point for both "Add item" affordances (persistent toolbar button and
+  // the empty-state CTA) — disables itself for the duration of the insert+refetch+
+  // drawer-open round trip in onAddItem, and clears any active search/filter first so
+  // a filter that would hide the freshly-created row can't make it look like the add
+  // silently failed.
+  const handleAddItem = async () => {
+    if (addingItem) return;
+    setAddingItem(true);
+    setQuery("");
+    setFilter("All");
+    try {
+      await onAddItem();
+    } finally {
+      setAddingItem(false);
+    }
+  };
 
   const triageByKey = useMemo(() => new Map(triage.map((t) => [`${t.itemId}:${t.kind}`, t])), [triage]);
 
@@ -2185,14 +2203,18 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
           className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
           <Download size={13} /> Export CSV
         </button>
+        <button onClick={handleAddItem} disabled={addingItem}
+          className="xb-head flex items-center gap-1 rounded px-2.5 py-1.5 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          <Plus size={13} /> {addingItem ? "Adding…" : "Add item"}
+        </button>
       </div>
 
       {items.length === 0 ? (
         <div className="rounded-lg border border-gray-200 bg-white p-8 text-center">
           <p className="text-sm text-gray-400">No sample items yet.</p>
-          <button onClick={onAddItem}
-            className="mt-3 inline-flex items-center gap-1 rounded border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
-            <Plus size={13} /> Add item
+          <button onClick={handleAddItem} disabled={addingItem}
+            className="mt-3 inline-flex items-center gap-1 rounded border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+            <Plus size={13} /> {addingItem ? "Adding…" : "Add item"}
           </button>
         </div>
       ) : visible.length === 0 ? (
