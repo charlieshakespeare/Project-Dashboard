@@ -3065,11 +3065,11 @@ function RptHeader({ program, compact = false }) {
   const L = program.logos;
   if (compact) {
     return (
-      <div className="flex items-center gap-3 mb-3 pb-1.5" style={{ borderBottom: "1px solid #E5E7EB" }}>
+      <div className="pdf-header-band flex items-center gap-3 mb-3 pb-1.5" style={{ borderBottom: "1px solid #E5E7EB" }}>
         {L.consultant ? <img src={L.consultant} alt="" className="h-5 object-contain" /> : <span className="xb-head text-xs">XBURO</span>}
         <span className="h-3 w-px" style={{ background: "#D1D5DB" }} />
         {L.client ? <img src={L.client} alt="" className="h-5 object-contain" /> : <span className="xb-head text-xs">WDRC</span>}
-        <span className="xb-head text-xs flex-1 truncate" style={{ marginLeft: 4 }}>{program.name}</span>
+        <span className="pdf-header-title xb-head text-xs flex-1 truncate" style={{ marginLeft: 4 }}>{program.name}</span>
         <span style={{ color: "#9CA3AF", fontSize: 9 }}>Wk ending {program.weekEnding || "—"} · Rev {program.rev}</span>
       </div>
     );
@@ -3529,13 +3529,17 @@ function PrintReport({ state, openCount, reportRef }) {
                 <div style={{ display: "flex", alignItems: "center", gap: 3, fontSize: 10, flexWrap: "wrap" }}>
                   {stagesFor(p.contractType).map((stage, i, arr) => (
                     <span key={stage} style={{ display: "flex", alignItems: "center", gap: 3 }}>
-                      <span className="xb-head" style={{ background: stage === p.designStatus ? ACCENT : "#F3F4F6", color: stage === p.designStatus ? "#000" : "#9CA3AF", borderRadius: 3, padding: "2px 6px", fontSize: 10 }}>
+                      <span className="pdf-design-chip xb-head" style={{ background: stage === p.designStatus ? ACCENT : "#F3F4F6", color: stage === p.designStatus ? "#000" : "#9CA3AF", borderRadius: 3, padding: "2px 6px", fontSize: 10 }}>
                         {stage}
                       </span>
                       {i < arr.length - 1 && <span style={{ color: "#D1D5DB", fontSize: 10 }}>›</span>}
                     </span>
                   ))}
-                  {p.contractType && <span style={{ color: "#9CA3AF", marginLeft: 6 }}>({CONTRACT_TYPE_LABELS[p.contractType]})</span>}
+                  {/* contract_type is free text at the DB level (no check constraint) — a
+                      handful of older projects carry a value that predates this label map,
+                      so look up the label and only render the parenthetical if it resolved
+                      to something, instead of trusting p.contractType alone. */}
+                  {CONTRACT_TYPE_LABELS[p.contractType] && <span style={{ color: "#9CA3AF", marginLeft: 6 }}>({CONTRACT_TYPE_LABELS[p.contractType]})</span>}
                 </div>
               </div>
             )}
@@ -3568,7 +3572,7 @@ function PrintReport({ state, openCount, reportRef }) {
                         <tr key={a.id} data-pdf-row style={AVOID}>
                           <td style={TD}>{a.name || "—"}</td>
                           <td style={TD}>
-                            <span className="xb-head" style={{ background: st.bg, color: st.fg, borderRadius: 3, padding: "1px 5px", fontSize: 9 }}>{st.label}</span>
+                            <span className="pdf-status-pill xb-head" style={{ background: st.bg, color: st.fg, borderRadius: 3, padding: "1px 5px", fontSize: 9 }}>{st.label}</span>
                           </td>
                           <td style={{ ...TD, color: "#9CA3AF" }}>{a.date || "—"}</td>
                         </tr>

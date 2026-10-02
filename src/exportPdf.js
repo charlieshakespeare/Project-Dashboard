@@ -100,6 +100,28 @@ function waitForImages(root) {
   );
 }
 
+// html2canvas renders text a few px lower than the browser lays it out, so a few
+// small, tightly-boxed PrintReport elements (compact header titles, design-status
+// chips, approval status pills) were losing descenders ("p", "j") in the rasterized
+// capture even though nothing clips on screen. Fixed by widening those boxes' own
+// line-height/padding/overflow — but only for the duration of the export, and only
+// for these dedicated export-only classnames (not used anywhere outside PrintReport,
+// so this can never affect the live, on-screen dashboard). Appended before the clone
+// is paginated, so paginateReport()'s height measurements already include the extra
+// room these rules add, rather than being invalidated by it after the fact.
+function injectExportTextFixes() {
+  const style = document.createElement("style");
+  style.setAttribute("data-pdf-export-fix", "");
+  style.textContent = `
+    .pdf-header-band { padding-bottom: 10px !important; }
+    .pdf-header-title { overflow: visible !important; line-height: 1.3 !important; padding-bottom: 4px !important; }
+    .pdf-design-chip { overflow: visible !important; line-height: 1.3 !important; padding-bottom: 6px !important; }
+    .pdf-status-pill { overflow: visible !important; line-height: 1.3 !important; padding-bottom: 5px !important; }
+  `;
+  document.head.appendChild(style);
+  return () => { if (style.parentNode) style.parentNode.removeChild(style); };
+}
+
 // Outer (margin-inclusive) height — what an element actually costs a page once
 // placed, not just its border-box height.
 function outerHeight(el) {
@@ -344,6 +366,7 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
   document.body.appendChild(_probe);
 
   let clone = null;
+  const removeExportTextFixes = injectExportTextFixes();
   try {
     // Await every <img> in the report — including the cross-origin Mapbox static map.
     await waitForImages(reportEl);
@@ -429,6 +452,7 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
   } finally {
     if (_probe.parentNode) _probe.parentNode.removeChild(_probe);
     if (clone && clone.parentNode) clone.parentNode.removeChild(clone);
+    removeExportTextFixes();
     Object.assign(reportEl.style, prev);
   }
 }
