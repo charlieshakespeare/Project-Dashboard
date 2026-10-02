@@ -179,7 +179,9 @@ export async function loadHubPrograms() {
   const programIds = (programs ?? []).map((p) => p.id);
   let projectRows = [];
   if (programIds.length) {
-    const { data, error } = await supabase.from("projects").select("program_id, health").in("program_id", programIds);
+    // active=true only — an archived project shouldn't count toward a hub card's
+    // health breakdown any more than it should appear in the program it belongs to.
+    const { data, error } = await supabase.from("projects").select("program_id, health").eq("active", true).in("program_id", programIds);
     if (error) throw error;
     projectRows = data ?? [];
   }
@@ -205,7 +207,9 @@ export async function loadProgramData(programId) {
   const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }, { data: contactRows, error: cErr }] =
     await Promise.all([
       supabase.from("programs").select("*").eq("id", programId).single(),
-      supabase.from("projects").select("*").eq("program_id", programId).order("sort"),
+      // active=true by default — archived projects are fetched separately via
+      // fetchArchivedProjects(), never mixed into the main dashboard list.
+      supabase.from("projects").select("*").eq("program_id", programId).eq("active", true).order("sort"),
       supabase.from("priorities").select("*").eq("program_id", programId).order("position"),
       // contacts is a single shared table, not scoped per-program — same list everywhere.
       supabase.from("contacts").select("*").order("name"),
@@ -315,6 +319,40 @@ export async function upsertProject(id, patch) {
   }
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("projects").update(row).eq("id", id).select("id"), "the project");
+}
+
+// Archived projects live outside the main dashboard list entirely (loadProgramData
+// only returns active=true) — this is the dedicated fetch for the "Archived (n)"
+// list. Deliberately a lightweight shape, not the full projectFromRow mapping: the
+// archived list only ever needs enough to show a name and a Restore button.
+export async function fetchArchivedProjects(programId) {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, name, sort, updated_at")
+    .eq("program_id", programId)
+    .eq("active", false)
+    .order("name");
+  if (error) throw error;
+  return data ?? [];
+}
+
+// A DB trigger (not written here — already in place per this task's own brief)
+// blocks non-leads from changing `active`. That block can surface two different
+// ways depending on how the trigger raises it: a Postgres error with code 42501
+// (insufficient_privilege), or — the more common Supabase/RLS-style outcome — no
+// error at all, just zero rows back, since a blocked write that matches no
+// visible/writable row simply updates nothing. Both are the same user-facing
+// fact, so both get the same message.
+export async function setProjectActive(projectId, active) {
+  const { data, error } = await supabase.from("projects").update({ active }).eq("id", projectId).select();
+  if (error) {
+    if (error.code === "42501") throw new PermissionError("Only program admins can archive or restore projects.");
+    throw new PermissionError(`Couldn't update this project: ${error.message}`);
+  }
+  if (!data || data.length === 0) {
+    throw new PermissionError("Only program admins can archive or restore projects.");
+  }
+  return data[0];
 }
 
 export async function insertAction(projectId) {

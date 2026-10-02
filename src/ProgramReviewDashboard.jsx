@@ -142,6 +142,10 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
     return promise;
   }, [seededProjects, seedInFlight]);
 
+  // Archived (active=false) projects live outside `state` entirely — loadProgramData
+  // only ever returns active ones now — so this is its own small, independent list,
+  // loaded alongside state and re-queried after any archive/restore.
+  const [archivedProjects, setArchivedProjects] = useState([]);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
@@ -189,6 +193,15 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   }, [programId]);
 
   useEffect(() => {
+    if (!programId) return;
+    let cancelled = false;
+    db.fetchArchivedProjects(programId)
+      .then((rows) => { if (!cancelled) setArchivedProjects(rows); })
+      .catch(() => { /* non-fatal — the Archived toggle just stays hidden/empty */ });
+    return () => { cancelled = true; };
+  }, [programId]);
+
+  useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 6000);
     return () => clearTimeout(t);
@@ -201,6 +214,26 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   const notify = (msg) => setNotice(msg);
   const reload = async () => {
     try { setState(await db.loadProgramData(programId)); } catch (e) { notify(e.message); }
+  };
+  const refreshArchived = async () => {
+    try { setArchivedProjects(await db.fetchArchivedProjects(programId)); } catch (e) { notify(e.message); }
+  };
+
+  // Both just flip `active` and re-fetch both lists — loadProgramData's own
+  // active=true filter is what makes an archived project vanish from the main
+  // dashboard/nav/PDF export, and what puts a restored one back in its original
+  // sort position, without either list needing to be hand-edited locally.
+  const archiveProject = async (projectId) => {
+    try {
+      await db.setProjectActive(projectId, false);
+      await Promise.all([reload(), refreshArchived()]);
+    } catch (e) { notify(e.message); }
+  };
+  const restoreProject = async (projectId) => {
+    try {
+      await db.setProjectActive(projectId, true);
+      await Promise.all([reload(), refreshArchived()]);
+    } catch (e) { notify(e.message); }
   };
 
   const setProgram = (patch) => {
@@ -437,7 +470,8 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
 
           <main className="flex-1 min-w-0 p-6">
             {view === "overview"
-              ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify} />
+              ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify}
+                  archivedProjects={archivedProjects} restoreProject={restoreProject} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
               : view === "contacts"
@@ -446,7 +480,8 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
                 <ProjectErrorBoundary key={`${active.id}:${projectTab}`}>
                   {projectTab === "samples"
                     ? <SamplesView p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
-                    : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload} />}
+                    : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload}
+                        isLead={isLead} archiveProject={archiveProject} />}
                 </ProjectErrorBoundary>
               )}
           </main>
@@ -577,16 +612,41 @@ function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputC
 }
 
 /* ---------- overview ---------- */
-function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify }) {
+function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify, archivedProjects, restoreProject }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const tbcCount = projects.filter((p) => p.budgetTbc).length;
   const atRisk = projects.filter((p) => p.health === "amber").length;
   const issues = projects.filter((p) => p.health === "red").length;
+  const [showArchived, setShowArchived] = useState(false);
 
   return (
     <div className="max-w-5xl">
-      <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
+        {archivedProjects.length > 0 && (
+          <button onClick={() => setShowArchived((v) => !v)} className="text-xs text-gray-400 hover:text-gray-600 underline">
+            Archived ({archivedProjects.length})
+          </button>
+        )}
+      </div>
+
+      {showArchived && (
+        <div className="mt-3 rounded-lg border border-gray-200 bg-white">
+          <div className="xb-head px-4 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">Archived projects</div>
+          {archivedProjects.map((p) => (
+            <div key={p.id} className="flex items-center justify-between gap-3 border-t border-gray-50 px-4 py-2 text-sm first:border-t-0">
+              <span className="text-gray-600">{p.name || "Untitled"}</span>
+              {isLead && (
+                <button onClick={() => restoreProject(p.id)}
+                  className="xb-head shrink-0 rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50">
+                  Restore
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
         <KpiCard label="Total projects" value={projects.length} />
@@ -1143,7 +1203,33 @@ class ProjectErrorBoundary extends Component {
 }
 
 /* ---------- project view ---------- */
-function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload }) {
+// Archiving is destructive enough to want named, labelled buttons (not a generic
+// window.confirm OK/Cancel) — the one new dialog pattern in this task, kept small
+// and self-contained rather than a general-purpose modal system.
+function ArchiveConfirmDialog({ projectName, onCancel, onConfirm }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <p className="text-sm text-gray-700">
+          Archive <span className="xb-head text-black">{projectName || "this project"}</span>? It will be hidden
+          from the dashboard, program review and PDF exports. Its actions, registers and samples are kept, and it
+          can be restored at any time.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} className="rounded border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50">
+            Cancel
+          </button>
+          <button onClick={onConfirm} className="xb-head rounded px-3 py-1.5 text-sm text-black" style={{ background: ACCENT }}>
+            Archive
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload, isLead, archiveProject }) {
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
 
   const setAction = (id, patch) => {
@@ -1205,7 +1291,18 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
       <div className="flex flex-wrap items-center gap-3">
         <Inp value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight" />
         <span className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600"><Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32" /></span>
+        {isLead && (
+          <button onClick={() => setShowArchiveConfirm(true)}
+            className="ml-auto rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:border-red-200 hover:text-red-600 hover:bg-red-50">
+            Archive project
+          </button>
+        )}
       </div>
+
+      {showArchiveConfirm && (
+        <ArchiveConfirmDialog projectName={p.name} onCancel={() => setShowArchiveConfirm(false)}
+          onConfirm={async () => { setShowArchiveConfirm(false); await archiveProject(p.id); }} />
+      )}
 
       <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card label="Overall Health">
