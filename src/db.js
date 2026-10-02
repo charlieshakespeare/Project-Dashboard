@@ -256,6 +256,10 @@ export async function loadProgramData(programId) {
       shareEnabled: program.share_enabled ?? false,
       shareToken: program.share_token ?? null,
       allowTbcValue: program.allow_tbc_value ?? false,
+      // Box folder-synced programs (see supabase/migrations/box-sync-migration.sql)
+      // get their projects from the sync job, not manual entry — the UI reads this
+      // to hide the "Add project" button for those programs.
+      syncType: program.sync_type ?? null,
     },
     sinceLastWeek: { met: program.since_met ?? "", slipped: program.since_slipped ?? "", risks: program.since_risks ?? "" },
     priorities,
@@ -353,6 +357,57 @@ export async function setProjectActive(projectId, active) {
     throw new PermissionError("Only program admins can archive or restore projects.");
   }
   return data[0];
+}
+
+// Program leads adding a project from the dashboard — no schema/RLS change,
+// the existing projects_write policy already lets a lead insert into their
+// own program. Keeps duplicate-name/sort/phase-template logic server-side
+// here rather than in the component, same as every other write in this file.
+export async function createProject(programId, { name, startDate, pcDate }) {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) throw new Error("Project name is required.");
+
+  // One query covers both checks below: the duplicate-name scan needs archived
+  // projects too (so we can point to "restore it instead"), and the sort/phase
+  // lookups need every project in the program regardless of active state.
+  const { data: siblings, error: sibErr } = await supabase
+    .from("projects")
+    .select("name, sort, active, extra")
+    .eq("program_id", programId)
+    .order("sort");
+  if (sibErr) throw sibErr;
+
+  const lower = trimmed.toLowerCase();
+  const dup = (siblings ?? []).find((p) => (p.name ?? "").trim().toLowerCase() === lower);
+  if (dup) {
+    throw new Error(
+      dup.active
+        ? "A project with that name already exists."
+        : "A project with that name is archived — restore it instead."
+    );
+  }
+
+  const maxSort = (siblings ?? []).reduce((max, p) => Math.max(max, p.sort ?? 0), 0);
+  const template = (siblings ?? []).find((p) => p.active && Array.isArray(p.extra?.phases) && p.extra.phases.length > 0);
+  const phases = (template?.extra?.phases ?? []).map((ph) => ({ id: crypto.randomUUID(), name: ph.name ?? "", start: "", end: "" }));
+
+  const row = {
+    program_id: programId,
+    name: trimmed,
+    sort: maxSort + 1,
+    active: true,
+    extra: { phases },
+  };
+  if (startDate) row.start_date = startDate;
+  if (pcDate) row.pc_date = pcDate;
+
+  const { data, error } = await supabase.from("projects").insert(row).select().single();
+  if (error) {
+    if (error.code === "42501") throw new PermissionError("Only program admins can add projects.");
+    throw new PermissionError(`Couldn't add the project: ${error.message}`);
+  }
+  if (!data) throw new PermissionError("Only program admins can add projects.");
+  return projectFromRow(data);
 }
 
 export async function insertAction(projectId) {

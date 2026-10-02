@@ -146,6 +146,11 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
   // only ever returns active ones now — so this is its own small, independent list,
   // loaded alongside state and re-queried after any archive/restore.
   const [archivedProjects, setArchivedProjects] = useState([]);
+  const [showAddProject, setShowAddProject] = useState(false);
+  // Set right after a successful add so Overview can scroll to / flash the new
+  // row, then cleared a couple seconds later — purely a transient UI cue, not
+  // part of the persisted project shape.
+  const [highlightProjectId, setHighlightProjectId] = useState(null);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
@@ -234,6 +239,17 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
       await db.setProjectActive(projectId, true);
       await Promise.all([reload(), refreshArchived()]);
     } catch (e) { notify(e.message); }
+  };
+
+  // Thrown errors (duplicate name, permission) are left to propagate so the
+  // dialog itself can show them inline without closing — unlike every other
+  // write path here, this one deliberately doesn't catch-and-notify.
+  const addProject = async ({ name, startDate, pcDate }) => {
+    const newProject = await db.createProject(programId, { name, startDate, pcDate });
+    setState((s) => ({ ...s, projects: [...s.projects, newProject] }));
+    setShowAddProject(false);
+    setHighlightProjectId(newProject.id);
+    setTimeout(() => setHighlightProjectId((id) => (id === newProject.id ? null : id)), 2500);
   };
 
   const setProgram = (patch) => {
@@ -374,6 +390,14 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               <span className="rounded bg-gray-800 px-2 py-1">Rev {state.program.rev}</span>
             </div>
             <div className="flex items-center gap-2">
+              {/* Box-synced programs (program.syncType set) get their projects from the
+                  sync job, not manual entry — hide the button entirely rather than show
+                  it disabled, since a lead there has no path to make it do anything. */}
+              {isLead && !state.program.syncType && (
+                <button onClick={() => setShowAddProject(true)} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+                  <Plus size={13} /> Add project
+                </button>
+              )}
               <button onClick={rollWeek} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
                 <RotateCw size={13} /> Roll to next week
               </button>
@@ -471,7 +495,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
           <main className="flex-1 min-w-0 p-6">
             {view === "overview"
               ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify}
-                  archivedProjects={archivedProjects} restoreProject={restoreProject} />
+                  archivedProjects={archivedProjects} restoreProject={restoreProject} highlightProjectId={highlightProjectId} />
               : view === "team"
               ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
               : view === "contacts"
@@ -489,6 +513,10 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
       </div>
 
       <PrintReport state={state} openCount={openCount} reportRef={reportRef} />
+
+      {showAddProject && (
+        <AddProjectDialog onCancel={() => setShowAddProject(false)} onAdd={addProject} />
+      )}
     </div>
   );
 }
@@ -612,13 +640,20 @@ function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputC
 }
 
 /* ---------- overview ---------- */
-function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify, archivedProjects, restoreProject }) {
+function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify, archivedProjects, restoreProject, highlightProjectId }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const tbcCount = projects.filter((p) => p.budgetTbc).length;
   const atRisk = projects.filter((p) => p.health === "amber").length;
   const issues = projects.filter((p) => p.health === "red").length;
   const [showArchived, setShowArchived] = useState(false);
+  const rowRefs = useRef(new Map()).current;
+  // Scrolls to and briefly highlights a just-added project's row — highlightProjectId
+  // is cleared by the parent a couple seconds later, which fades the row back out.
+  useEffect(() => {
+    if (!highlightProjectId) return;
+    rowRefs.get(highlightProjectId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [highlightProjectId]);
 
   return (
     <div className="max-w-5xl">
@@ -680,7 +715,8 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
           <div className="col-span-1 text-center">Open Actions</div>
         </div>
         {projects.map((p) => (
-          <div key={p.id} className="grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50">
+          <div key={p.id} ref={(el) => { if (el) rowRefs.set(p.id, el); else rowRefs.delete(p.id); }}
+            className={`grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50 transition-colors duration-700 ${p.id === highlightProjectId ? "bg-[#EAF6DA]" : ""}`}>
             <button className="col-span-3 text-left" onClick={() => setView(p.id)}>
               <div className="xb-head text-black">{p.name || "Untitled"}</div>
               <div className="text-xs text-gray-400">{p.phase || "—"}</div>
@@ -1221,6 +1257,59 @@ function ArchiveConfirmDialog({ projectName, onCancel, onConfirm }) {
           </button>
           <button onClick={onConfirm} className="xb-head rounded px-3 py-1.5 text-sm text-black" style={{ background: ACCENT }}>
             Archive
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Reuses LabeledInput/LabeledDate (defined further down, used by the sample item
+// drawer) for its fields rather than inventing another input style, and the same
+// white/black/#92D050 fixed-dialog shell as ArchiveConfirmDialog above.
+function AddProjectDialog({ onCancel, onAdd }) {
+  const [name, setName] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [pcDate, setPcDate] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleAdd = async () => {
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await onAdd({ name, startDate: startDate || null, pcDate: pcDate || null });
+      // onAdd closes the dialog on success — nothing left to do here.
+    } catch (e) {
+      setError(e.message);
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-3">Add project</div>
+        <div className="space-y-3">
+          <LabeledInput label="Project name" value={name} onChange={setName} />
+          <div className="grid grid-cols-2 gap-2">
+            <LabeledDate label="Start date (optional)" value={startDate} onChange={(v) => setStartDate(v ?? "")} />
+            <LabeledDate label="PC date (optional)" value={pcDate} onChange={(v) => setPcDate(v ?? "")} />
+          </div>
+          <p className="text-[11px] text-gray-400">
+            The program's standard phases will be added with blank dates. Everything else can be edited on the project once created.
+          </p>
+          {error && <p className="text-xs text-red-500">{error}</p>}
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} disabled={saving}
+            className="rounded border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+            Cancel
+          </button>
+          <button onClick={handleAdd} disabled={saving}
+            className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+            {saving ? "Adding…" : "Add project"}
           </button>
         </div>
       </div>
