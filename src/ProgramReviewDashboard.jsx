@@ -10,6 +10,10 @@ import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
 import { navigate } from "./router.js";
+// Auth operations (session/password), unlike Postgres reads/writes, go straight
+// through the Supabase client rather than db.js — same split App.jsx already uses
+// for signIn/signOut/getSession.
+import { supabase } from "./supabaseClient";
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -112,7 +116,7 @@ const CSS = `
 }
 `;
 
-export default function ProgramReviewDashboard({ session, onSignOut, programId, isAdmin: isAppAdmin }) {
+export default function ProgramReviewDashboard({ session, onSignOut, programId, isAdmin: isAppAdmin, authProvider }) {
   const [programs, setPrograms] = useState(null);
   const [state, setState] = useState(null);
   const [view, setView] = useState("overview");
@@ -152,6 +156,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   // row, then cleared a couple seconds later — purely a transient UI cue, not
   // part of the persisted project shape.
   const [highlightProjectId, setHighlightProjectId] = useState(null);
+  const [showChangePassword, setShowChangePassword] = useState(false);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
@@ -436,6 +441,11 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
                   </div>
                 )}
               </div>
+              {authProvider === "email" && (
+                <button onClick={() => setShowChangePassword(true)} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+                  Change password
+                </button>
+              )}
               <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
                 <LogOut size={13} /> Sign out
               </button>
@@ -517,6 +527,9 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
 
       {showAddProject && (
         <AddProjectDialog onCancel={() => setShowAddProject(false)} onAdd={addProject} />
+      )}
+      {showChangePassword && (
+        <ChangePasswordDialog onCancel={() => setShowChangePassword(false)} onDone={() => setShowChangePassword(false)} />
       )}
     </div>
   );
@@ -1314,6 +1327,69 @@ function AddProjectDialog({ onCancel, onAdd }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+const MIN_PASSWORD_LEN = 12;
+
+// Voluntary password change for an already-signed-in email/password user — same
+// fields/validation/submit as App.jsx's blocking SetPasswordScreen (first-time
+// temporary-password flow), but as a non-blocking dialog here since the user
+// already has full access and isn't being forced into anything.
+function ChangePasswordDialog({ onCancel, onDone }) {
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+    if (password.length < MIN_PASSWORD_LEN) { setError(`Password must be at least ${MIN_PASSWORD_LEN} characters.`); return; }
+    if (password !== confirm) { setError("Passwords don't match."); return; }
+    setBusy(true);
+    try {
+      const { error: updErr } = await supabase.auth.updateUser({ password });
+      if (updErr) {
+        setError(/reauthenticat/i.test(updErr.message)
+          ? "Please sign out and sign in again, then try changing your password."
+          : updErr.message);
+        return;
+      }
+      await db.clearMyPasswordFlag();
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <form onSubmit={submit} className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-3">Change password</div>
+        <label className="block">
+          <div className="text-[10px] text-gray-400 mb-0.5">New password</div>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </label>
+        <label className="block mt-2">
+          <div className="text-[10px] text-gray-400 mb-0.5">Confirm password</div>
+          <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </label>
+        <p className="mt-1 text-[11px] text-gray-400">At least {MIN_PASSWORD_LEN} characters.</p>
+        {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onCancel} disabled={busy}
+            className="rounded border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+            {busy ? "Saving…" : "Change password"}
+          </button>
+        </div>
+      </form>
     </div>
   );
 }
@@ -3994,6 +4070,31 @@ function RejectDialog({ request, onCancel, onRejected }) {
   );
 }
 
+// Admin-created external accounts (admin-password-account) are approved immediately
+// by the Edge Function itself and never show up here pending — a provider === "email"
+// row reaching this list got here through Supabase's own sign-up endpoint directly
+// (there is no sign-up form in this app), so it's flagged distinctly: still
+// approvable, but the admin should know it wasn't something they created themselves.
+function RequestEmailCell({ request: r }) {
+  const isPassword = r.provider === "email";
+  return (
+    <div>
+      <span className="truncate">{r.email}</span>
+      {isPassword && (
+        <span className="xb-head ml-1.5 rounded px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-gray-500" style={{ background: "#F3F4F6" }}>
+          Password
+        </span>
+      )}
+      {isPassword && !r.email_confirmed && (
+        <span className="ml-1.5 text-[10px] text-amber-600">Self-registered (unverified)</span>
+      )}
+      {isPassword && (
+        <div className="text-[10px] text-amber-600">Not created by an admin. Only approve if you know who this is.</div>
+      )}
+    </div>
+  );
+}
+
 function RequestsTab() {
   const [requests, setRequests] = useState(null);
   const [loadErr, setLoadErr] = useState("");
@@ -4019,7 +4120,9 @@ function RequestsTab() {
         </div>
         {pending.map((r) => (
           <div key={r.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
-            <div className="col-span-6 truncate">{r.email}</div>
+            <div className="col-span-6 truncate">
+              <RequestEmailCell request={r} />
+            </div>
             <div className="col-span-3 text-gray-400 text-xs">{timeAgo(r.requested_at)}</div>
             <div className="col-span-3 flex justify-end gap-2">
               <button onClick={() => setApproving(r)} className="xb-head rounded px-2.5 py-1 text-xs text-black" style={{ background: ACCENT }}>Approve</button>
@@ -4037,7 +4140,7 @@ function RequestsTab() {
             {rejected.map((r) => (
               <div key={r.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
                 <div className="col-span-6 truncate text-gray-500">
-                  {r.email}
+                  <RequestEmailCell request={r} />
                   {r.decision_note && <div className="text-[10px] text-gray-400 truncate">{r.decision_note}</div>}
                 </div>
                 <div className="col-span-3 text-gray-400 text-xs">{timeAgo(r.decided_at)}</div>
@@ -4220,6 +4323,162 @@ function DomainsTab() {
   );
 }
 
+function CopyButton({ value }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard API unavailable/blocked — nothing to fall back to here; the
+      // value is still visible and selectable in the field next to this button.
+    }
+  };
+  return (
+    <button type="button" onClick={copy} className="shrink-0 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+// Shown once, right after create/reset — the temporary password is never stored or
+// logged anywhere else, and this is the only place it's ever displayed. Closes only
+// via Done (no backdrop click, no X) so an admin can't dismiss it by accident before
+// copying it somewhere.
+function TempPasswordModal({ email, tempPassword, onDone }) {
+  const appUrl = window.location.origin;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-1">Account ready</div>
+        <p className="text-xs text-gray-500 mb-3">{email}</p>
+
+        <div className="text-[10px] text-gray-400 mb-0.5">Temporary password</div>
+        <div className="flex items-center gap-2 mb-3">
+          <code className="flex-1 min-w-0 truncate rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm">{tempPassword}</code>
+          <CopyButton value={tempPassword} />
+        </div>
+
+        <div className="text-[10px] text-gray-400 mb-0.5">App URL</div>
+        <div className="flex items-center gap-2 mb-3">
+          <code className="flex-1 min-w-0 truncate rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm">{appUrl}</code>
+          <CopyButton value={appUrl} />
+        </div>
+
+        <p className="text-[11px] text-gray-400">
+          This password won't be shown again. Send the link by email and the password separately (phone or text).
+          They'll be asked to set their own password on first sign-in.
+        </p>
+
+        <div className="mt-4 flex justify-end">
+          <button onClick={onDone} className="xb-head rounded px-3 py-1.5 text-sm text-black" style={{ background: ACCENT }}>
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ExternalAccountsTab() {
+  const [accounts, setAccounts] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [email, setEmail] = useState("");
+  const [assignments, setAssignments] = useState({ programs: [], projects: [] });
+  const [pickerKey, setPickerKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [formErr, setFormErr] = useState("");
+  const [resettingUserId, setResettingUserId] = useState(null);
+  const [tempModal, setTempModal] = useState(null); // { email, tempPassword }
+
+  const refresh = async () => {
+    try { setAccounts(await db.listPasswordAccounts()); } catch (e) { setLoadErr(e.message); }
+  };
+  useEffect(() => { refresh(); }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setFormErr("");
+    try {
+      const result = await db.createPasswordAccount(email.trim(), assignments);
+      setEmail("");
+      setAssignments({ programs: [], projects: [] });
+      setPickerKey((k) => k + 1);
+      await refresh();
+      setTempModal({ email: result.email, tempPassword: result.tempPassword });
+    } catch (e) {
+      setFormErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reset = async (acc) => {
+    if (!window.confirm(`Reset the password for ${acc.email}? Their current password will stop working immediately.`)) return;
+    setResettingUserId(acc.user_id);
+    try {
+      const result = await db.resetPasswordAccount(acc.user_id);
+      await refresh();
+      setTempModal({ email: result.email, tempPassword: result.tempPassword });
+    } catch (e) {
+      setLoadErr(e.message);
+    } finally {
+      setResettingUserId(null);
+    }
+  };
+
+  return (
+    <div>
+      <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4">
+        <div className="max-w-xs">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="name@partner.com"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <div className="mt-3">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
+          <AssignmentPicker key={pickerKey} onChange={setAssignments} />
+        </div>
+        <button type="submit" disabled={busy || !email.trim()} className="xb-head mt-3 rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          {busy ? "Creating…" : "Create account"}
+        </button>
+        {formErr && <p className="mt-2 text-xs text-red-500">{formErr}</p>}
+      </form>
+
+      <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+          <div className="col-span-4">Email</div><div className="col-span-2">Status</div><div className="col-span-3">Last sign-in</div><div className="col-span-3 text-right">Actions</div>
+        </div>
+        {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
+        {!accounts ? (
+          <div className="px-3 py-2 text-xs text-gray-400">Loading…</div>
+        ) : accounts.length === 0 ? (
+          <div className="px-3 py-2 text-xs text-gray-300">No external accounts yet.</div>
+        ) : accounts.map((acc) => (
+          <div key={acc.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
+            <div className="col-span-4 truncate">
+              {acc.email}
+              {acc.must_change_password && <div className="text-[10px] text-amber-600">Temporary password pending</div>}
+            </div>
+            <div className="col-span-2 text-xs text-gray-500 capitalize">{acc.status}</div>
+            <div className="col-span-3 text-xs text-gray-500">{acc.last_sign_in_at ? formatDateLabel(acc.last_sign_in_at) : "Never"}</div>
+            <div className="col-span-3 text-right">
+              <button onClick={() => reset(acc)} disabled={resettingUserId === acc.user_id}
+                className="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                {resettingUserId === acc.user_id ? "Resetting…" : "Reset password"}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {tempModal && <TempPasswordModal email={tempModal.email} tempPassword={tempModal.tempPassword} onDone={() => setTempModal(null)} />}
+    </div>
+  );
+}
+
 function AccessPage({ onBack }) {
   const [tab, setTab] = useState("requests");
   return (
@@ -4235,7 +4494,7 @@ function AccessPage({ onBack }) {
       </header>
       <main className="max-w-4xl mx-auto p-6">
         <div className="flex gap-1 border-b border-gray-200">
-          {[["requests", "Requests"], ["invites", "Invites"], ["domains", "Domains"]].map(([key, label]) => (
+          {[["requests", "Requests"], ["invites", "Invites"], ["domains", "Domains"], ["external", "External accounts"]].map(([key, label]) => (
             <button key={key} onClick={() => setTab(key)}
               className={`xb-head px-3 py-2 text-sm border-b-2 transition-colors ${tab === key ? "border-black text-black" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
               {label}
@@ -4246,19 +4505,21 @@ function AccessPage({ onBack }) {
           {tab === "requests" && <RequestsTab />}
           {tab === "invites" && <InvitesTab />}
           {tab === "domains" && <DomainsTab />}
+          {tab === "external" && <ExternalAccountsTab />}
         </div>
       </main>
     </div>
   );
 }
 
-export function ProgramHub({ onSignOut, isAdmin }) {
+export function ProgramHub({ onSignOut, isAdmin, authProvider }) {
   const [programs, setPrograms] = useState(undefined); // undefined = loading
   const [error, setError] = useState("");
   // Local view toggle rather than a new router path — the Access page has no
   // shareable-URL requirement, and router.js is deliberately minimal (CLAUDE.md).
   const [view, setView] = useState("hub");
   const [pendingCount, setPendingCount] = useState(0);
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -4304,11 +4565,20 @@ export function ProgramHub({ onSignOut, isAdmin }) {
               )}
             </button>
           )}
-          <button onClick={onSignOut} className={`${isAdmin ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
+          {authProvider === "email" && (
+            <button onClick={() => setShowChangePassword(true)}
+              className={`${isAdmin ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
+              Change password
+            </button>
+          )}
+          <button onClick={onSignOut} className={`${isAdmin || authProvider === "email" ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
             <LogOut size={13} /> Sign out
           </button>
         </div>
       </header>
+      {showChangePassword && (
+        <ChangePasswordDialog onCancel={() => setShowChangePassword(false)} onDone={() => setShowChangePassword(false)} />
+      )}
 
       <main className="max-w-5xl mx-auto p-6">
         {error ? (

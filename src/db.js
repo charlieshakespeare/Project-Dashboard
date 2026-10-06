@@ -777,13 +777,62 @@ export async function getMyAccessStatus() {
   const { data, error } = await supabase.rpc("my_access_status");
   if (error) throw new PermissionError(error.message);
   const row = data?.[0];
-  return row ? { status: row.status, isAdmin: row.is_admin ?? false } : { status: "pending", isAdmin: false };
+  return row
+    ? { status: row.status, isAdmin: row.is_admin ?? false, mustChangePassword: row.must_change_password ?? false, provider: row.provider ?? null }
+    : { status: "pending", isAdmin: false, mustChangePassword: false, provider: null };
 }
 
+// Row shape is unchanged by the new provider/email_confirmed columns — this still
+// just passes rows through as-is (see the convention note above), so RequestsTab
+// reads row.provider/row.email_confirmed directly with no change needed here.
 export async function listAccessRequests() {
   const { data, error } = await supabase.rpc("list_access_requests");
   if (error) throw new PermissionError(error.message);
   return data ?? [];
+}
+
+export async function listPasswordAccounts() {
+  const { data, error } = await supabase.rpc("list_password_accounts");
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+// Self-service — called by the signed-in user themselves right after they set a
+// new password (both the forced first-time flow and the voluntary "Change
+// password" one), never by an admin on someone else's behalf.
+export async function clearMyPasswordFlag() {
+  const { error } = await supabase.rpc("clear_my_password_flag");
+  if (error) throw new PermissionError(error.message);
+}
+
+async function functionsErrorMessage(error, fallback) {
+  try {
+    const body = await error.context?.json?.();
+    return body?.error || fallback;
+  } catch {
+    // No context (e.g. a network-level failure before the function ran), or its
+    // body wasn't JSON — either way, fall back to the generic message.
+    return fallback;
+  }
+}
+
+// Both call the admin-password-account Edge Function — the RPC-style PermissionError
+// wrapping here just mirrors every other admin write in this module; the function
+// itself (not this wrapper) is what actually enforces admin-only via is_app_admin().
+export async function createPasswordAccount(email, assignments) {
+  const { data, error } = await supabase.functions.invoke("admin-password-account", {
+    body: { action: "create", email, assignments },
+  });
+  if (error) throw new PermissionError(await functionsErrorMessage(error, "Couldn't create the account."));
+  return data; // { ok, email, tempPassword }
+}
+
+export async function resetPasswordAccount(userId) {
+  const { data, error } = await supabase.functions.invoke("admin-password-account", {
+    body: { action: "reset", userId },
+  });
+  if (error) throw new PermissionError(await functionsErrorMessage(error, "Couldn't reset the password."));
+  return data; // { ok, email, tempPassword }
 }
 
 export async function approveUser(userId, assignments) {
