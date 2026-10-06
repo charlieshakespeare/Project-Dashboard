@@ -473,7 +473,10 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
                 <button onClick={() => { setView(p.id); setProjectTab("overview"); }}
                   className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-sm text-left border-l-2 ${view === p.id ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
                   <Circle size={9} fill={RAG[p.health].dot} stroke="none" />
-                  <span className="truncate flex-1">{p.name || "Untitled"}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block truncate">{p.name || "Untitled"}</span>
+                    {p.projectNumber && <span className="block truncate text-[10px] text-gray-500">{p.projectNumber}</span>}
+                  </span>
                   {openCount(p) > 0 && <span className="rounded-full bg-gray-100 text-gray-500 text-[10px] px-1.5 py-0.5">{openCount(p)}</span>}
                 </button>
                 {/* Sub-tabs only render for whichever project is currently active —
@@ -1464,6 +1467,7 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
           </button>
         )}
       </div>
+      <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="mt-1 block w-48 text-sm text-gray-500" />
 
       {showArchiveConfirm && (
         <ArchiveConfirmDialog projectName={p.name} onCancel={() => setShowArchiveConfirm(false)}

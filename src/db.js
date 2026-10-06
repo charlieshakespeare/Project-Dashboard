@@ -26,6 +26,7 @@ const PROJECT_FIELDS = {
   budgetAmount: "budget_amount",
   budgetHealth: "budget_health",
   riskHealth: "risk_health",
+  projectNumber: "project_number",
 };
 
 // Approvals used to be a fixed { da, ba, plumbing } object; it's now a free-form
@@ -96,6 +97,7 @@ function projectFromRow(row) {
     id: row.id,
     pmId: row.pm_id ?? null,
     name: row.name ?? "",
+    projectNumber: row.project_number ?? "",
     phase: row.phase ?? "",
     health: row.health ?? "green",
     trend: row.trend ?? "flat",
