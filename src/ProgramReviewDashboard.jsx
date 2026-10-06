@@ -4060,11 +4060,19 @@ function RequestsTab() {
   );
 }
 
+// domain: part after the last "@", lowercased — "" for a malformed address rather
+// than throwing, since this only feeds an advisory warning, never a hard block.
+function emailDomain(email) {
+  const at = email.lastIndexOf("@");
+  return at === -1 ? "" : email.slice(at + 1).trim().toLowerCase();
+}
+
 function InvitesTab() {
   const [invites, setInvites] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [email, setEmail] = useState("");
   const [assignments, setAssignments] = useState({ programs: [], projects: [] });
+  const [sendOnInvite, setSendOnInvite] = useState(true);
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState("");
   const [result, setResult] = useState("");
@@ -4072,20 +4080,42 @@ function InvitesTab() {
   // selection state) — otherwise the previous invite's checked programs/projects
   // would silently carry over into the next one.
   const [pickerKey, setPickerKey] = useState(0);
+  const [autoApproveDomains, setAutoApproveDomains] = useState(null);
+  const [resendingEmail, setResendingEmail] = useState(null);
 
   const refresh = async () => {
     try { setInvites(await db.listInvites()); } catch (e) { setLoadErr(e.message); }
   };
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    db.listAutoApproveDomains()
+      .then((rows) => setAutoApproveDomains(rows.map((r) => r.domain.toLowerCase())))
+      .catch(() => { /* non-fatal — the warning just stays hidden if this fails */ });
+  }, []);
+
+  const domain = emailDomain(email);
+  const showDomainWarning = domain && autoApproveDomains && !autoApproveDomains.includes(domain);
 
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true);
     setFormErr("");
     setResult("");
+    const trimmedEmail = email.trim();
     try {
-      const outcome = await db.upsertInvite(email.trim(), assignments);
-      setResult(outcome === "applied" ? "Account already existed — access granted" : "Invite saved — access will apply on first sign-in");
+      const outcome = await db.upsertInvite(trimmedEmail, assignments);
+      if (sendOnInvite) {
+        try {
+          await db.sendInviteEmail(trimmedEmail);
+          setResult(outcome === "applied"
+            ? `Account already existed — access granted and ${trimmedEmail} notified`
+            : `Invite saved and emailed to ${trimmedEmail} — access applies on first sign-in`);
+        } catch (sendErr) {
+          setResult(`Invite saved, but the email failed: ${sendErr.message}. Use Resend to try again.`);
+        }
+      } else {
+        setResult(outcome === "applied" ? "Account already existed — access granted" : "Invite saved — access will apply on first sign-in");
+      }
       setEmail("");
       setAssignments({ programs: [], projects: [] });
       setPickerKey((k) => k + 1);
@@ -4105,6 +4135,18 @@ function InvitesTab() {
     } catch (e) { setLoadErr(e.message); }
   };
 
+  const resend = async (inviteEmail) => {
+    setResendingEmail(inviteEmail);
+    try {
+      await db.sendInviteEmail(inviteEmail);
+      await refresh();
+    } catch (e) {
+      setLoadErr(e.message);
+    } finally {
+      setResendingEmail(null);
+    }
+  };
+
   return (
     <div>
       <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4">
@@ -4112,11 +4154,21 @@ function InvitesTab() {
           <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="name@company.com"
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+          {showDomainWarning && (
+            <p className="mt-1 text-[11px] text-amber-600">
+              This address is outside your auto-approve domains. They can only sign in if IT has added them as a
+              guest in XBURO's Microsoft tenant.
+            </p>
+          )}
         </div>
         <div className="mt-3">
           <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
           <AssignmentPicker key={pickerKey} onChange={setAssignments} />
         </div>
+        <label className="mt-3 flex items-center gap-2 text-xs text-gray-600">
+          <input type="checkbox" checked={sendOnInvite} onChange={(e) => setSendOnInvite(e.target.checked)} />
+          Send invitation email
+        </label>
         <button type="submit" disabled={busy || !email.trim()} className="xb-head mt-3 rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
           {busy ? "Saving…" : "Save invite"}
         </button>
@@ -4126,7 +4178,7 @@ function InvitesTab() {
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
         <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
-          <div className="col-span-5">Email</div><div className="col-span-5">Access</div><div className="col-span-2 text-right">Revoke</div>
+          <div className="col-span-4">Email</div><div className="col-span-3">Access</div><div className="col-span-3">Sent</div><div className="col-span-2 text-right">Actions</div>
         </div>
         {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
         {!invites ? (
@@ -4136,11 +4188,19 @@ function InvitesTab() {
         ) : invites.map((inv) => {
           const progCount = inv.assignments?.programs?.length ?? 0;
           const projCount = inv.assignments?.projects?.length ?? 0;
+          const sentCount = inv.sent_count ?? 0;
           return (
             <div key={inv.email} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
-              <div className="col-span-5 truncate">{inv.email}</div>
-              <div className="col-span-5 text-xs text-gray-500">{progCount} program{progCount === 1 ? "" : "s"}, {projCount} project{projCount === 1 ? "" : "s"}</div>
-              <div className="col-span-2 text-right">
+              <div className="col-span-4 truncate">{inv.email}</div>
+              <div className="col-span-3 text-xs text-gray-500">{progCount} program{progCount === 1 ? "" : "s"}, {projCount} project{projCount === 1 ? "" : "s"}</div>
+              <div className="col-span-3 text-xs text-gray-500">
+                {sentCount === 0 ? "Not sent" : `Sent ${sentCount}× · ${formatDateLabel(inv.last_sent_at)}`}
+              </div>
+              <div className="col-span-2 flex items-center justify-end gap-1">
+                <button onClick={() => resend(inv.email)} disabled={resendingEmail === inv.email}
+                  className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+                  {resendingEmail === inv.email ? "Sending…" : "Resend"}
+                </button>
                 <button onClick={() => revoke(inv.email)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
               </div>
             </div>

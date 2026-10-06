@@ -816,6 +816,27 @@ export async function deleteInvite(email) {
   if (error) throw new PermissionError(error.message);
 }
 
+// Calls the send-invite Edge Function (invite_email_payload()'s own is_app_admin()
+// check is the real gate, not anything here). On a non-2xx response, supabase-js
+// surfaces a FunctionsHttpError whose `context` is the raw Response — read its JSON
+// body for the function's own { error } message, falling back to a generic one if
+// that body isn't there or isn't JSON (e.g. a network failure before the function
+// ran at all).
+export async function sendInviteEmail(email) {
+  const { data, error } = await supabase.functions.invoke("send-invite", { body: { email } });
+  if (error) {
+    let message = "Couldn't send the invitation email.";
+    try {
+      const body = await error.context?.json?.();
+      if (body?.error) message = body.error;
+    } catch {
+      // context wasn't readable/JSON — stick with the generic message above.
+    }
+    throw new PermissionError(message);
+  }
+  return data;
+}
+
 export async function listAutoApproveDomains() {
   const { data, error } = await supabase.rpc("list_auto_approve_domains");
   if (error) throw new PermissionError(error.message);
