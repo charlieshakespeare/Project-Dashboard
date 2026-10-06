@@ -763,6 +763,86 @@ export async function rotateProgramShareToken(programId) {
   return data;
 }
 
+/* ---------- access approval ----------
+ * Sign-up gate (access_approval_migration.sql): app_users.status is pending/approved/
+ * rejected, checked by App.jsx before the main app renders. These RPCs are the only
+ * surface for the admin-only Access page below. List RPCs return their rows as-is
+ * (snake_case), same convention as listProgramMembers/listProjectEditors above —
+ * components read e.g. row.requested_at directly rather than this module remapping it.
+ */
+
+// Empty array (no app_users row yet, e.g. between sign-up and the trigger running)
+// is treated the same as an explicit pending row — never assume approved.
+export async function getMyAccessStatus() {
+  const { data, error } = await supabase.rpc("my_access_status");
+  if (error) throw new PermissionError(error.message);
+  const row = data?.[0];
+  return row ? { status: row.status, isAdmin: row.is_admin ?? false } : { status: "pending", isAdmin: false };
+}
+
+export async function listAccessRequests() {
+  const { data, error } = await supabase.rpc("list_access_requests");
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function approveUser(userId, assignments) {
+  const { error } = await supabase.rpc("approve_user", { p_user: userId, p_assignments: assignments });
+  if (error) throw new PermissionError(error.message);
+}
+
+export async function rejectUser(userId, note) {
+  const { error } = await supabase.rpc("reject_user", { p_user: userId, p_note: note || null });
+  if (error) throw new PermissionError(error.message);
+}
+
+// Returns 'invited' (no account yet — applied on first sign-in) or 'applied' (account
+// already existed, access granted immediately) — the Access page's Invites tab shows
+// a different confirmation message for each.
+export async function upsertInvite(email, assignments) {
+  const { data, error } = await supabase.rpc("upsert_invite", { p_email: email, p_assignments: assignments });
+  if (error) throw new PermissionError(error.message);
+  return data;
+}
+
+export async function listInvites() {
+  const { data, error } = await supabase.rpc("list_invites");
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function deleteInvite(email) {
+  const { error } = await supabase.rpc("delete_invite", { p_email: email });
+  if (error) throw new PermissionError(error.message);
+}
+
+export async function listAutoApproveDomains() {
+  const { data, error } = await supabase.rpc("list_auto_approve_domains");
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function addAutoApproveDomain(domain) {
+  const { error } = await supabase.rpc("add_auto_approve_domain", { p_domain: domain });
+  if (error) throw new PermissionError(error.message);
+}
+
+export async function removeAutoApproveDomain(domain) {
+  const { error } = await supabase.rpc("remove_auto_approve_domain", { p_domain: domain });
+  if (error) throw new PermissionError(error.message);
+}
+
+export async function adminListProgramsProjects() {
+  const { data, error } = await supabase.rpc("admin_list_programs_projects");
+  if (error) throw new PermissionError(error.message);
+  return data ?? [];
+}
+
+export async function setAppAdmin(userId, isAdmin) {
+  const { error } = await supabase.rpc("set_app_admin", { p_user: userId, p_is_admin: isAdmin });
+  if (error) throw new PermissionError(error.message);
+}
+
 /** Public, no-auth read of a shared program by token — used by the /share/:token
     route. Returns null (not an error) when the token is wrong or sharing is off. */
 export async function getSharedProgram(token) {

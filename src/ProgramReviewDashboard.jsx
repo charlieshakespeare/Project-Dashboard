@@ -3,6 +3,7 @@ import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
+  ShieldCheck,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -111,7 +112,7 @@ const CSS = `
 }
 `;
 
-export default function ProgramReviewDashboard({ session, onSignOut, programId }) {
+export default function ProgramReviewDashboard({ session, onSignOut, programId, isAdmin: isAppAdmin }) {
   const [programs, setPrograms] = useState(null);
   const [state, setState] = useState(null);
   const [view, setView] = useState("overview");
@@ -497,7 +498,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId }
               ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify}
                   archivedProjects={archivedProjects} restoreProject={restoreProject} highlightProjectId={highlightProjectId} />
               : view === "team"
-              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} />
+              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
               : view === "contacts"
               ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
               : active && (
@@ -1660,7 +1661,7 @@ function DueField({ due, dueDate, onDueChange, onDueDateChange }) {
 }
 
 /* ---------- team admin ---------- */
-function TeamView({ state, programId, currentUserId, notify }) {
+function TeamView({ state, programId, currentUserId, notify, isAppAdmin }) {
   const [members, setMembers] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [newEmail, setNewEmail] = useState("");
@@ -1765,7 +1766,7 @@ function TeamView({ state, programId, currentUserId, notify }) {
         </p>
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
           {state.projects.map((p) => (
-            <ProjectEditorsBlock key={p.id} project={p} isLead={isLead} members={members} currentUserId={currentUserId} notify={notify} />
+            <ProjectEditorsBlock key={p.id} project={p} isLead={isLead} members={members} currentUserId={currentUserId} notify={notify} isAppAdmin={isAppAdmin} />
           ))}
           {state.projects.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No projects.</div>}
         </div>
@@ -1781,7 +1782,7 @@ function TeamView({ state, programId, currentUserId, notify }) {
 // a UX nicety: the real gate is the RPCs' own can_edit_project() check, so a rejected
 // write (e.g. a stale isLead/editor read) is handled the same way a load error is,
 // not assumed to succeed.
-function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify }) {
+function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify, isAppAdmin }) {
   const [editors, setEditors] = useState(null);
   const [loadErr, setLoadErr] = useState("");
   const [selectedUserId, setSelectedUserId] = useState("");
@@ -1904,7 +1905,12 @@ function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify }
                 {busy ? "Adding…" : "Add"}
               </button>
               {grantable.length === 0 && <p className="w-full text-[10px] text-gray-400">Everyone in this program is already an editor of this project.</p>}
-              {addErr && <p className="w-full text-xs text-red-500">{addErr}</p>}
+              {addErr && (
+                <p className="w-full text-xs text-red-500">
+                  {addErr}
+                  {isAppAdmin && addErr.includes("sign in once first") && " Or invite them from the Access page."}
+                </p>
+              )}
             </form>
           ) : (
             <p className="mt-1.5 text-[10px] text-gray-400">Only this project's editors (or a program lead) can change who can edit it.</p>
@@ -3790,9 +3796,469 @@ function HubRagSummary({ health }) {
   );
 }
 
-export function ProgramHub({ onSignOut }) {
+/* ---------- access approval (admin) ---------- */
+function timeAgo(iso) {
+  if (!iso) return "—";
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}
+
+// Shared by the approve-request and invite flows. Self-contained — loads its own
+// program/project list and reports the current payload up via onChange on every
+// change, rather than being a controlled input, since neither caller needs to seed
+// it with an existing value.
+function AssignmentPicker({ onChange }) {
+  const [programs, setPrograms] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [programRoles, setProgramRoles] = useState({}); // programId -> role, present only if checked
+  const [projectSel, setProjectSel] = useState({}); // projectId -> { discipline, allocationPct }, present only if checked
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const rows = await db.adminListProgramsProjects();
+        const byProgram = new Map();
+        for (const r of rows) {
+          if (!byProgram.has(r.program_id)) {
+            byProgram.set(r.program_id, { programId: r.program_id, programName: r.program_name, projects: [] });
+          }
+          if (r.project_id) byProgram.get(r.program_id).projects.push({ projectId: r.project_id, projectName: r.project_name });
+        }
+        setPrograms([...byProgram.values()]);
+      } catch (e) {
+        setLoadErr(e.message);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    onChange({
+      programs: Object.entries(programRoles).map(([program_id, role]) => ({ program_id, role })),
+      projects: Object.entries(projectSel).map(([project_id, v]) => ({
+        project_id,
+        discipline: v.discipline.trim() || null,
+        allocation_pct: v.allocationPct === "" ? null : Number(v.allocationPct),
+      })),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [programRoles, projectSel]);
+
+  const toggleProgram = (programId, checked) => {
+    setProgramRoles((prev) => {
+      const next = { ...prev };
+      if (checked) next[programId] = next[programId] ?? "pm";
+      else delete next[programId];
+      return next;
+    });
+  };
+  const toggleProject = (projectId, checked) => {
+    setProjectSel((prev) => {
+      const next = { ...prev };
+      if (checked) next[projectId] = next[projectId] ?? { discipline: "", allocationPct: "" };
+      else delete next[projectId];
+      return next;
+    });
+  };
+  const setProjectField = (projectId, patch) => {
+    setProjectSel((prev) => ({ ...prev, [projectId]: { ...prev[projectId], ...patch } }));
+  };
+
+  if (loadErr) return <p className="text-xs text-red-500">{loadErr}</p>;
+  if (!programs) return <p className="text-xs text-gray-400">Loading programs…</p>;
+
+  return (
+    <div className="max-h-72 overflow-y-auto rounded border border-gray-200 divide-y divide-gray-100">
+      {programs.map((pr) => (
+        <div key={pr.programId} className="p-2.5">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={pr.programId in programRoles} onChange={(e) => toggleProgram(pr.programId, e.target.checked)} />
+            <span className="xb-head flex-1 truncate">{pr.programName || "Untitled program"}</span>
+            {pr.programId in programRoles && (
+              <select value={programRoles[pr.programId]} onChange={(e) => setProgramRoles((prev) => ({ ...prev, [pr.programId]: e.target.value }))}
+                className="rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs outline-none">
+                <option value="pm">PM</option>
+                <option value="lead">Lead</option>
+              </select>
+            )}
+          </label>
+          {pr.projects.length > 0 && (
+            <div className="mt-1.5 ml-6 space-y-1">
+              {pr.projects.map((proj) => (
+                <div key={proj.projectId}>
+                  <label className="flex items-center gap-2 text-xs text-gray-600">
+                    <input type="checkbox" checked={proj.projectId in projectSel} onChange={(e) => toggleProject(proj.projectId, e.target.checked)} />
+                    <span className="flex-1 truncate">{proj.projectName || "Untitled project"}</span>
+                  </label>
+                  {proj.projectId in projectSel && (
+                    <div className="ml-6 mt-1 flex items-center gap-2">
+                      <input value={projectSel[proj.projectId].discipline} onChange={(e) => setProjectField(proj.projectId, { discipline: e.target.value })}
+                        placeholder="discipline (optional)" className="w-32 rounded border border-gray-200 px-1.5 py-0.5 text-[11px] outline-none" />
+                      <input value={projectSel[proj.projectId].allocationPct} onChange={(e) => setProjectField(proj.projectId, { allocationPct: e.target.value })}
+                        type="number" min="0" max="100" placeholder="alloc %" className="w-20 rounded border border-gray-200 px-1.5 py-0.5 text-[11px] outline-none" />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ))}
+      {programs.length === 0 && <p className="p-2.5 text-xs text-gray-300">No programs yet.</p>}
+    </div>
+  );
+}
+
+function ApproveDialog({ request, onCancel, onApproved }) {
+  const [assignments, setAssignments] = useState({ programs: [], projects: [] });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const isEmpty = assignments.programs.length === 0 && assignments.projects.length === 0;
+
+  const handleApprove = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await db.approveUser(request.user_id, assignments);
+      await onApproved();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-md rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-1">Approve {request.email}</div>
+        <p className="text-xs text-gray-400 mb-3">Choose which programs and projects they can access.</p>
+        <AssignmentPicker onChange={setAssignments} />
+        {isEmpty && (
+          <p className="mt-2 text-[11px] text-gray-400">
+            Approving with no assignments is allowed — they'll only see open-to-org programs until assigned.
+          </p>
+        )}
+        {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} disabled={busy} className="rounded border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+            Cancel
+          </button>
+          <button onClick={handleApprove} disabled={busy} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+            {busy ? "Approving…" : "Approve"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RejectDialog({ request, onCancel, onRejected }) {
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleReject = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await db.rejectUser(request.user_id, note.trim());
+      await onRejected();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-3">Reject {request.email}</div>
+        <label className="block">
+          <div className="text-[10px] text-gray-400 mb-0.5">Note (optional)</div>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </label>
+        {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} disabled={busy} className="rounded border border-gray-200 px-3 py-1.5 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+            Cancel
+          </button>
+          <button onClick={handleReject} disabled={busy} className="rounded border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50 disabled:opacity-50">
+            {busy ? "Rejecting…" : "Reject"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RequestsTab() {
+  const [requests, setRequests] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [approving, setApproving] = useState(null);
+  const [rejecting, setRejecting] = useState(null);
+
+  const refresh = async () => {
+    try { setRequests(await db.listAccessRequests()); } catch (e) { setLoadErr(e.message); }
+  };
+  useEffect(() => { refresh(); }, []);
+
+  if (loadErr) return <p className="text-sm text-red-500">{loadErr}</p>;
+  if (!requests) return <p className="text-sm text-gray-400">Loading…</p>;
+
+  const pending = requests.filter((r) => r.status === "pending").sort((a, b) => new Date(a.requested_at) - new Date(b.requested_at));
+  const rejected = requests.filter((r) => r.status === "rejected");
+
+  return (
+    <div>
+      <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+          <div className="col-span-6">Email</div><div className="col-span-3">Requested</div><div className="col-span-3 text-right">Actions</div>
+        </div>
+        {pending.map((r) => (
+          <div key={r.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
+            <div className="col-span-6 truncate">{r.email}</div>
+            <div className="col-span-3 text-gray-400 text-xs">{timeAgo(r.requested_at)}</div>
+            <div className="col-span-3 flex justify-end gap-2">
+              <button onClick={() => setApproving(r)} className="xb-head rounded px-2.5 py-1 text-xs text-black" style={{ background: ACCENT }}>Approve</button>
+              <button onClick={() => setRejecting(r)} className="rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-600 hover:bg-gray-50">Reject</button>
+            </div>
+          </div>
+        ))}
+        {pending.length === 0 && <div className="px-3 py-3 text-xs text-gray-300">No pending requests.</div>}
+      </div>
+
+      {rejected.length > 0 && (
+        <div className="mt-5">
+          <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Rejected</div>
+          <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
+            {rejected.map((r) => (
+              <div key={r.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
+                <div className="col-span-6 truncate text-gray-500">
+                  {r.email}
+                  {r.decision_note && <div className="text-[10px] text-gray-400 truncate">{r.decision_note}</div>}
+                </div>
+                <div className="col-span-3 text-gray-400 text-xs">{timeAgo(r.decided_at)}</div>
+                <div className="col-span-3 flex justify-end">
+                  <button onClick={() => setApproving(r)} className="xb-head rounded px-2.5 py-1 text-xs text-black" style={{ background: ACCENT }}>Approve</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {approving && (
+        <ApproveDialog request={approving} onCancel={() => setApproving(null)} onApproved={async () => { setApproving(null); await refresh(); }} />
+      )}
+      {rejecting && (
+        <RejectDialog request={rejecting} onCancel={() => setRejecting(null)} onRejected={async () => { setRejecting(null); await refresh(); }} />
+      )}
+    </div>
+  );
+}
+
+function InvitesTab() {
+  const [invites, setInvites] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [email, setEmail] = useState("");
+  const [assignments, setAssignments] = useState({ programs: [], projects: [] });
+  const [busy, setBusy] = useState(false);
+  const [formErr, setFormErr] = useState("");
+  const [result, setResult] = useState("");
+  // Bumped on a successful save to remount AssignmentPicker (which owns its own
+  // selection state) — otherwise the previous invite's checked programs/projects
+  // would silently carry over into the next one.
+  const [pickerKey, setPickerKey] = useState(0);
+
+  const refresh = async () => {
+    try { setInvites(await db.listInvites()); } catch (e) { setLoadErr(e.message); }
+  };
+  useEffect(() => { refresh(); }, []);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setFormErr("");
+    setResult("");
+    try {
+      const outcome = await db.upsertInvite(email.trim(), assignments);
+      setResult(outcome === "applied" ? "Account already existed — access granted" : "Invite saved — access will apply on first sign-in");
+      setEmail("");
+      setAssignments({ programs: [], projects: [] });
+      setPickerKey((k) => k + 1);
+      await refresh();
+    } catch (e) {
+      setFormErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const revoke = async (inviteEmail) => {
+    if (!window.confirm(`Revoke the invite for ${inviteEmail}?`)) return;
+    try {
+      await db.deleteInvite(inviteEmail);
+      await refresh();
+    } catch (e) { setLoadErr(e.message); }
+  };
+
+  return (
+    <div>
+      <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4">
+        <div className="max-w-xs">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
+          <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="name@company.com"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <div className="mt-3">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
+          <AssignmentPicker key={pickerKey} onChange={setAssignments} />
+        </div>
+        <button type="submit" disabled={busy || !email.trim()} className="xb-head mt-3 rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          {busy ? "Saving…" : "Save invite"}
+        </button>
+        {result && <p className="mt-2 text-xs" style={{ color: "#4F7A1F" }}>{result}</p>}
+        {formErr && <p className="mt-2 text-xs text-red-500">{formErr}</p>}
+      </form>
+
+      <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+          <div className="col-span-5">Email</div><div className="col-span-5">Access</div><div className="col-span-2 text-right">Revoke</div>
+        </div>
+        {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
+        {!invites ? (
+          <div className="px-3 py-2 text-xs text-gray-400">Loading…</div>
+        ) : invites.length === 0 ? (
+          <div className="px-3 py-2 text-xs text-gray-300">No outstanding invites.</div>
+        ) : invites.map((inv) => {
+          const progCount = inv.assignments?.programs?.length ?? 0;
+          const projCount = inv.assignments?.projects?.length ?? 0;
+          return (
+            <div key={inv.email} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
+              <div className="col-span-5 truncate">{inv.email}</div>
+              <div className="col-span-5 text-xs text-gray-500">{progCount} program{progCount === 1 ? "" : "s"}, {projCount} project{projCount === 1 ? "" : "s"}</div>
+              <div className="col-span-2 text-right">
+                <button onClick={() => revoke(inv.email)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function DomainsTab() {
+  const [domains, setDomains] = useState(null);
+  const [loadErr, setLoadErr] = useState("");
+  const [newDomain, setNewDomain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+
+  const refresh = async () => {
+    try { setDomains(await db.listAutoApproveDomains()); } catch (e) { setLoadErr(e.message); }
+  };
+  useEffect(() => { refresh(); }, []);
+
+  const addDomain = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setAddErr("");
+    try {
+      await db.addAutoApproveDomain(newDomain.trim());
+      setNewDomain("");
+      await refresh();
+    } catch (e) {
+      setAddErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeDomain = async (domain) => {
+    if (!window.confirm(`Stop auto-approving ${domain}?`)) return;
+    try {
+      await db.removeAutoApproveDomain(domain);
+      await refresh();
+    } catch (e) { setLoadErr(e.message); }
+  };
+
+  return (
+    <div>
+      <p className="text-xs text-gray-400 mb-3">
+        Anyone signing in with these domains is approved automatically, but sees only open-to-org programs until
+        assigned to projects.
+      </p>
+      <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
+        {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
+        {!domains ? (
+          <div className="px-3 py-2 text-xs text-gray-400">Loading…</div>
+        ) : domains.length === 0 ? (
+          <div className="px-3 py-2 text-xs text-gray-300">No auto-approve domains.</div>
+        ) : domains.map((d) => (
+          <div key={d.domain} className="flex items-center justify-between px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
+            <span>{d.domain}</span>
+            <button onClick={() => removeDomain(d.domain)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+          </div>
+        ))}
+      </div>
+      <form onSubmit={addDomain} className="mt-4 flex items-end gap-3">
+        <div className="flex-1 max-w-xs">
+          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Add domain</div>
+          <input value={newDomain} onChange={(e) => setNewDomain(e.target.value)} required placeholder="company.com"
+            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        </div>
+        <button type="submit" disabled={busy || !newDomain.trim()} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
+          {busy ? "Adding…" : "Add"}
+        </button>
+      </form>
+      {addErr && <p className="mt-1 text-xs text-red-500">{addErr}</p>}
+    </div>
+  );
+}
+
+function AccessPage({ onBack }) {
+  const [tab, setTab] = useState("requests");
+  return (
+    <div className="xb-root min-h-screen bg-gray-100 text-black">
+      <style>{CSS}</style>
+      <header className="bg-black text-white">
+        <div className="flex items-center gap-2.5 px-5 py-3">
+          <button onClick={onBack} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+            ← Back
+          </button>
+          <span className="xb-head text-[15px]">Access</span>
+        </div>
+      </header>
+      <main className="max-w-4xl mx-auto p-6">
+        <div className="flex gap-1 border-b border-gray-200">
+          {[["requests", "Requests"], ["invites", "Invites"], ["domains", "Domains"]].map(([key, label]) => (
+            <button key={key} onClick={() => setTab(key)}
+              className={`xb-head px-3 py-2 text-sm border-b-2 transition-colors ${tab === key ? "border-black text-black" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4">
+          {tab === "requests" && <RequestsTab />}
+          {tab === "invites" && <InvitesTab />}
+          {tab === "domains" && <DomainsTab />}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export function ProgramHub({ onSignOut, isAdmin }) {
   const [programs, setPrograms] = useState(undefined); // undefined = loading
   const [error, setError] = useState("");
+  // Local view toggle rather than a new router path — the Access page has no
+  // shareable-URL requirement, and router.js is deliberately minimal (CLAUDE.md).
+  const [view, setView] = useState("hub");
+  const [pendingCount, setPendingCount] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -3807,6 +4273,21 @@ export function ProgramHub({ onSignOut }) {
     return () => { cancelled = true; };
   }, []);
 
+  // Refetched whenever we return from the Access page too, so approving/rejecting
+  // a request updates the badge without a full reload.
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    db.listAccessRequests()
+      .then((rows) => { if (!cancelled) setPendingCount(rows.filter((r) => r.status === "pending").length); })
+      .catch(() => { /* non-fatal — the badge just stays at its last known count */ });
+    return () => { cancelled = true; };
+  }, [isAdmin, view]);
+
+  if (view === "access") {
+    return <AccessPage onBack={() => setView("hub")} />;
+  }
+
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
@@ -3814,7 +4295,16 @@ export function ProgramHub({ onSignOut }) {
         <div className="flex items-center gap-2.5 px-5 py-3">
           <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
           <span className="xb-head text-[15px]">Your programs</span>
-          <button onClick={onSignOut} className="ml-auto xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+          {isAdmin && (
+            <button onClick={() => setView("access")}
+              className="ml-auto xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
+              <ShieldCheck size={13} /> Access
+              {pendingCount > 0 && (
+                <span className="xb-head rounded-full px-1.5 text-[10px] text-black" style={{ background: ACCENT }}>{pendingCount}</span>
+              )}
+            </button>
+          )}
+          <button onClick={onSignOut} className={`${isAdmin ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
             <LogOut size={13} /> Sign out
           </button>
         </div>
