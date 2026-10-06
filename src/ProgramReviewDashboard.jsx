@@ -302,6 +302,18 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     try { await db.deleteContact(id); } catch (e) { notify(e.message); reload(); }
   };
 
+  // Client PM is a discrete pick/unassign action (not continuous typing like most
+  // project fields), so these write immediately rather than going through
+  // schedule()'s debounce — same immediacy as archiveProject/restoreProject.
+  const setClientPm = async (projectId, contact) => {
+    setState((s) => ({ ...s, projects: s.projects.map((p) => (p.id === projectId ? { ...p, clientPm: contact } : p)) }));
+    try { await db.setProjectContact(projectId, contact.id); } catch (e) { notify(e.message); reload(); }
+  };
+  const removeClientPm = async (projectId) => {
+    setState((s) => ({ ...s, projects: s.projects.map((p) => (p.id === projectId ? { ...p, clientPm: null } : p)) }));
+    try { await db.removeProjectContact(projectId); } catch (e) { notify(e.message); reload(); }
+  };
+
   const pickLogo = async (which, file) => {
     try {
       const url = await db.uploadLogo(programId, which, file);
@@ -516,7 +528,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
                   {projectTab === "samples"
                     ? <SamplesView p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
                     : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload}
-                        isLead={isLead} archiveProject={archiveProject} />}
+                        isLead={isLead} archiveProject={archiveProject} setClientPm={setClientPm} removeClientPm={removeClientPm} />}
                 </ProjectErrorBoundary>
               )}
           </main>
@@ -1394,7 +1406,7 @@ function ChangePasswordDialog({ onCancel, onDone }) {
   );
 }
 
-function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload, isLead, archiveProject }) {
+function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload, isLead, archiveProject, setClientPm, removeClientPm }) {
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
 
@@ -1490,7 +1502,7 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
         </Card>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
+      <div className="mt-3 grid grid-cols-1 lg:grid-cols-4 gap-3">
         <Card label="Design status">
           <select value={p.contractType ?? ""} onChange={(e) => {
               const contractType = e.target.value || null;
@@ -1518,6 +1530,15 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
         </Card>
         <Card label="Location">
           <LocationField lat={p.lat} lng={p.lng} address={p.address} onChange={(loc) => setProject(p.id, loc)} />
+        </Card>
+        <Card label="Client PM">
+          <ClientPmField
+            contact={p.clientPm} contacts={contacts}
+            onAssign={(c) => setClientPm(p.id, c)}
+            onUnassign={() => removeClientPm(p.id)}
+            onCreateContact={addContact}
+          />
+          {p.clientPm?.organisation && <div className="mt-0.5 text-xs text-gray-400 truncate">{p.clientPm.organisation}</div>}
         </Card>
       </div>
 
@@ -1675,9 +1696,10 @@ function OwnerField({ value, assigneeId, contacts, onOwnerChange, onAssign, onUn
   );
 }
 
-function AddContactMiniForm({ onCancel, onCreate }) {
+function AddContactMiniForm({ onCancel, onCreate, showOrganisation = false }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [organisation, setOrganisation] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -1686,7 +1708,11 @@ function AddContactMiniForm({ onCancel, onCreate }) {
     setBusy(true);
     setErr("");
     try {
-      await onCreate({ name: name.trim(), email: email.trim() || null, organisation: null, isExternal: true, receivesReminders: false });
+      await onCreate({
+        name: name.trim(), email: email.trim() || null,
+        organisation: showOrganisation ? (organisation.trim() || null) : null,
+        isExternal: true, receivesReminders: false,
+      });
       // success: the caller assigns + closes this form, which unmounts us — nothing left to do.
     } catch (e) {
       setErr(e.message);
@@ -1700,6 +1726,10 @@ function AddContactMiniForm({ onCancel, onCreate }) {
         className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
       <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email (optional)"
         className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
+      {showOrganisation && (
+        <input value={organisation} onChange={(e) => setOrganisation(e.target.value)} placeholder="Organisation (optional)"
+          className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
+      )}
       {err && <p className="text-red-500">{err}</p>}
       <div className="flex items-center gap-2 pt-0.5">
         <button type="submit" disabled={busy || !name.trim()} className="xb-head rounded px-2 py-1 text-black disabled:opacity-50" style={{ background: ACCENT }}>
@@ -1708,6 +1738,62 @@ function AddContactMiniForm({ onCancel, onCreate }) {
         <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">Cancel</button>
       </div>
     </form>
+  );
+}
+
+// Client PM picker — copies OwnerField's combobox pattern (same dropdown markup,
+// same onBlur/relatedTarget close trick, same "Add new contact"/"— Unassigned —"
+// rows) rather than calling OwnerField itself: OwnerField's value/onOwnerChange
+// exist to keep a parallel free-text column in sync with the picked contact, which
+// a pure FK assignment like this has no equivalent of. query is local/throwaway —
+// nothing is persisted until a contact is actually picked.
+function ClientPmField({ contact, contacts, onAssign, onUnassign, onCreateContact }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const q = query.trim().toLowerCase();
+  const matches = q
+    ? contacts.filter((c) => c.name.toLowerCase().includes(q) || (c.organisation ?? "").toLowerCase().includes(q))
+    : contacts;
+
+  const close = () => { setOpen(false); setAdding(false); setQuery(""); };
+
+  return (
+    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
+      <input value={open ? query : (contact?.name ?? "")} onChange={(e) => setQuery(e.target.value)}
+        onFocus={() => setOpen(true)} placeholder="Unassigned"
+        className="w-full bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100" />
+      {open && (
+        <div className="absolute z-10 mt-1 w-56 rounded border border-gray-200 bg-white shadow-lg text-xs max-h-56 overflow-auto">
+          {adding ? (
+            <AddContactMiniForm showOrganisation onCancel={() => setAdding(false)}
+              onCreate={async (fields) => { const c = await onCreateContact(fields); onAssign(c); close(); }} />
+          ) : (
+            <>
+              {matches.map((c) => (
+                <button key={c.id} type="button" onClick={() => { onAssign(c); close(); }}
+                  className="flex w-full items-center justify-between px-2 py-1.5 text-left hover:bg-gray-50">
+                  <span className="truncate">{c.name}</span>
+                  {c.organisation && <span className="text-gray-400 truncate ml-2 shrink-0">{c.organisation}</span>}
+                </button>
+              ))}
+              {matches.length === 0 && <div className="px-2 py-1.5 text-gray-400">No matching contacts.</div>}
+              <button type="button" onClick={() => setAdding(true)}
+                className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-gray-600 hover:bg-gray-50 border-t border-gray-100">
+                <Plus size={12} /> Add new contact
+              </button>
+              {contact && (
+                <button type="button" onClick={() => { onUnassign(); close(); }}
+                  className="w-full px-2 py-1.5 text-left text-gray-400 hover:bg-gray-50 border-t border-gray-100">
+                  — Unassigned —
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

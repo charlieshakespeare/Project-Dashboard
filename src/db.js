@@ -125,6 +125,7 @@ function projectFromRow(row) {
     actions: [],
     milestones: [],
     decisions: [],
+    clientPm: null,
   };
 }
 
@@ -222,15 +223,22 @@ export async function loadProgramData(programId) {
   const projectIds = (projectRows ?? []).map((p) => p.id);
   let actionRows = [];
   let itemRows = [];
+  let contactRoleRows = [];
   if (projectIds.length) {
-    const [{ data: a, error: aErr }, { data: it, error: itErr }] = await Promise.all([
+    const [{ data: a, error: aErr }, { data: it, error: itErr }, { data: pc, error: pcErr }] = await Promise.all([
       supabase.from("actions").select("*").in("project_id", projectIds).order("created_at"),
       supabase.from("register_items").select("*").in("project_id", projectIds).order("sort"),
+      // Client PM lives in project_contacts, a join table against the same shared
+      // contacts table — not a column on projects, so it's batched here rather
+      // than threaded through projectFromRow's row mapping.
+      supabase.from("project_contacts").select("project_id, role, contacts(id, name, email, organisation, is_external, receives_reminders, user_id)").in("project_id", projectIds),
     ]);
     if (aErr) throw aErr;
     if (itErr) throw itErr;
+    if (pcErr) throw pcErr;
     actionRows = a ?? [];
     itemRows = it ?? [];
+    contactRoleRows = pc ?? [];
   }
 
   const projects = (projectRows ?? []).map(projectFromRow);
@@ -239,6 +247,12 @@ export async function loadProgramData(programId) {
   for (const row of itemRows) {
     const list = row.kind === "milestone" ? "milestones" : "decisions";
     byId.get(row.project_id)?.[list].push(registerItemFromRow(row));
+  }
+  for (const row of contactRoleRows) {
+    if (row.role === "client_pm" && row.contacts) {
+      const proj = byId.get(row.project_id);
+      if (proj) proj.clientPm = contactFromRow(row.contacts);
+    }
   }
 
   const priorities = ["", "", "", "", ""];
@@ -464,6 +478,23 @@ export async function updateContact(id, patch) {
 export async function deleteContact(id) {
   const { error } = await supabase.from("contacts").delete().eq("id", id);
   if (error) throw new PermissionError("Couldn't remove that contact.");
+}
+
+// Client PM — a project_contacts row with role='client_pm', distinct from the
+// internal projects.pm_id. One row per (project, role), so this is an upsert on
+// that conflict target rather than an insert-or-update dance.
+export async function setProjectContact(projectId, contactId) {
+  await assertWritten(
+    supabase.from("project_contacts")
+      .upsert({ project_id: projectId, contact_id: contactId, role: "client_pm" }, { onConflict: "project_id,role" })
+      .select("id"),
+    "the client PM"
+  );
+}
+
+export async function removeProjectContact(projectId) {
+  const { error } = await supabase.from("project_contacts").delete().eq("project_id", projectId).eq("role", "client_pm");
+  if (error) throw new PermissionError("Couldn't remove the client PM.");
 }
 
 /* ---------- samples register ----------
