@@ -825,9 +825,9 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
         <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
         <ol className="space-y-1.5">
           {state.priorities.map((pr, i) => (
-            <li key={i} className="flex items-center gap-3 text-sm">
+            <li key={i} className="flex items-start gap-3 text-sm">
               <span className="xb-head" style={{ color: "#4F7A1F" }}>{i + 1}.</span>
-              <Inp value={pr} onChange={(v) => setPriority(i, v)} placeholder="project · action · owner · by when" className="flex-1" />
+              <AutoText value={pr} onChange={(v) => setPriority(i, v)} placeholder="project · action · owner · by when" className="flex-1 min-w-0" submitOnEnter={false} />
             </li>
           ))}
         </ol>
