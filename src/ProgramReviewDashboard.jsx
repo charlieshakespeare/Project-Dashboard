@@ -1511,8 +1511,8 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
 
   return (
     <div className="max-w-5xl">
-      <div className="flex flex-wrap items-center gap-3">
-        <Inp value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight" />
+      <div className="flex flex-wrap items-start gap-3">
+        <AutoText value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight min-w-0" submitOnEnter={true} />
         <span className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600"><Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32" /></span>
         {isLead && (
           <button onClick={() => setShowArchiveConfirm(true)}
