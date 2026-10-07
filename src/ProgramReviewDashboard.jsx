@@ -787,7 +787,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
         </div>
         {projects.map((p) => (
           <div key={p.id} ref={(el) => { if (el) rowRefs.set(p.id, el); else rowRefs.delete(p.id); }}
-            className={`grid grid-cols-12 gap-2 items-center border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50 transition-colors duration-700 ${p.id === highlightProjectId ? "bg-[#EAF6DA]" : ""}`}>
+            className={`grid grid-cols-12 gap-2 items-start border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50 transition-colors duration-700 ${p.id === highlightProjectId ? "bg-[#EAF6DA]" : ""}`}>
             <button className="col-span-3 text-left" onClick={() => setView(p.id)}>
               <div className="xb-head text-black">{p.name || "Untitled"}</div>
               <div className="text-xs text-gray-400">{p.phase || "—"}</div>
@@ -804,8 +804,8 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
             <div className="col-span-1"><LightDot value={p.health} title="Program" onClick={() => setProject(p.id, { health: cycleHealth(p.health) })} /></div>
             <div className="col-span-1"><LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} /></div>
             <div className="col-span-1"><LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} /></div>
-            <div className="col-span-2 text-xs text-gray-600">
-              <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" className="w-full" />
+            <div className="col-span-2 min-w-0 text-xs text-gray-600">
+              <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" submitOnEnter={false} />
               <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full text-gray-400" />
             </div>
             <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
