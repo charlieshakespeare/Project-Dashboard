@@ -26,6 +26,7 @@ const PROJECT_FIELDS = {
   budgetAmount: "budget_amount",
   budgetHealth: "budget_health",
   riskHealth: "risk_health",
+  projectNumber: "project_number",
 };
 
 // Approvals used to be a fixed { da, ba, plumbing } object; it's now a free-form
@@ -96,6 +97,7 @@ function projectFromRow(row) {
     id: row.id,
     pmId: row.pm_id ?? null,
     name: row.name ?? "",
+    projectNumber: row.project_number ?? "",
     phase: row.phase ?? "",
     health: row.health ?? "green",
     trend: row.trend ?? "flat",
@@ -346,7 +348,7 @@ export async function upsertProject(id, patch) {
 export async function fetchArchivedProjects(programId) {
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, sort, updated_at")
+    .select("id, name, sort, updated_at, project_number")
     .eq("program_id", programId)
     .eq("active", false)
     .order("name");
@@ -386,7 +388,7 @@ export async function createProject(programId, { name, startDate, pcDate }) {
   // lookups need every project in the program regardless of active state.
   const { data: siblings, error: sibErr } = await supabase
     .from("projects")
-    .select("name, sort, active, extra")
+    .select("name, sort, active, extra, project_number")
     .eq("program_id", programId)
     .order("sort");
   if (sibErr) throw sibErr;
