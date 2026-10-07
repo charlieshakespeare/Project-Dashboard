@@ -1637,9 +1637,9 @@ function ActionRow({ a, contacts, addContact, setAction, removeAction }) {
 
   return (
     <div className="border-t border-gray-50 group">
-      <div className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm">
-        <div className={`col-span-6 ${a.closed ? "line-through text-gray-400" : ""}`}>
-          <Inp value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" className="w-full" />
+      <div className="grid grid-cols-12 gap-2 items-start px-3 py-2 text-sm">
+        <div className={`col-span-6 min-w-0 ${a.closed ? "line-through text-gray-400" : ""}`}>
+          <AutoText value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" submitOnEnter={false} />
         </div>
         <div className="col-span-2 text-gray-600">
           <OwnerField
