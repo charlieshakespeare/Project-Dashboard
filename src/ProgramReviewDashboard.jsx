@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo, Component } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Component } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
@@ -593,6 +593,48 @@ function LogoSlot({ src, label, onPick, onClear }) {
 function Inp({ value, onChange, placeholder, className = "", center }) {
   return <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
     className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${center ? "text-center" : ""} ${className}`} />;
+}
+// Auto-growing replacement for Inp where a value is prose rather than a short label —
+// same visual classes as Inp (so a single-line value renders at exactly the same
+// height: both inherit font-size/line-height via Tailwind's font:inherit preflight,
+// and neither has any padding/border beyond Inp's own px-1), plus resize-none/
+// overflow-hidden/w-full/break-words so it grows instead of clipping or scrolling.
+// Height is recalculated on mount, on every value change (via a layout effect, so
+// the resize lands before paint — no visible jump), and on the textarea's own width
+// changing (ResizeObserver, not a window resize listener, since these sit in a CSS
+// grid whose column tracks can change width when a sibling wraps, not just on
+// viewport resize).
+function AutoText({ value, onChange, placeholder, className = "", submitOnEnter = false }) {
+  const ref = useRef(null);
+
+  const resize = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  useLayoutEffect(resize, [value]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Escape") e.target.blur();
+    else if (e.key === "Enter" && submitOnEnter && !e.shiftKey) { e.preventDefault(); e.target.blur(); }
+    // Shift+Enter always falls through to the textarea's own default newline insertion.
+  };
+
+  return (
+    <textarea ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={handleKeyDown}
+      placeholder={placeholder}
+      className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 resize-none overflow-hidden w-full break-words ${className}`} />
+  );
 }
 // Free-text budget entry — accepts shorthand ("3.95m", "840k") via parseMoneyInput,
 // but always stores/redisplays the parsed raw number, never a formatted string.
@@ -3016,11 +3058,11 @@ function KeyRisksBlock({ p, setProject }) {
             <div className="col-span-4">Item</div><div className="col-span-2">Owner</div><div className="col-span-3">Treatment</div><div className="col-span-2">Decision needed</div><div className="col-span-1" />
           </div>
           {p.keyRisks.map((r, i) => (
-            <div key={r.id} className="grid grid-cols-12 gap-2 items-center px-3 py-1.5 text-sm border-t border-red-100/60 group">
-              <div className="col-span-4"><Inp value={r.item} onChange={(v) => setRisk(r.id, { item: v })} placeholder="exposure" className="w-full" /></div>
-              <div className="col-span-2"><Inp value={r.owner} onChange={(v) => setRisk(r.id, { owner: v })} placeholder="owner" className="w-full" /></div>
-              <div className="col-span-3"><Inp value={r.treatment} onChange={(v) => setRisk(r.id, { treatment: v })} placeholder="treatment" className="w-full" /></div>
-              <div className="col-span-2"><Inp value={r.decision_needed} onChange={(v) => setRisk(r.id, { decision_needed: v })} placeholder="decision needed" className="w-full" /></div>
+            <div key={r.id} className="grid grid-cols-12 gap-2 items-start px-3 py-1.5 text-sm border-t border-red-100/60 group">
+              <div className="col-span-4 min-w-0"><AutoText value={r.item} onChange={(v) => setRisk(r.id, { item: v })} placeholder="exposure" submitOnEnter={false} /></div>
+              <div className="col-span-2 min-w-0"><Inp value={r.owner} onChange={(v) => setRisk(r.id, { owner: v })} placeholder="owner" className="w-full" /></div>
+              <div className="col-span-3 min-w-0"><AutoText value={r.treatment} onChange={(v) => setRisk(r.id, { treatment: v })} placeholder="treatment" submitOnEnter={false} /></div>
+              <div className="col-span-2 min-w-0"><AutoText value={r.decision_needed} onChange={(v) => setRisk(r.id, { decision_needed: v })} placeholder="decision needed" submitOnEnter={false} /></div>
               <div className="col-span-1 flex items-center justify-end gap-1">
                 <ReorderButtons onUp={() => moveRisk(r.id, -1)} onDown={() => moveRisk(r.id, 1)} canUp={i > 0} canDown={i < p.keyRisks.length - 1} />
                 <button onClick={() => removeRisk(r.id)} className="rounded p-0.5 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size={13} /></button>
