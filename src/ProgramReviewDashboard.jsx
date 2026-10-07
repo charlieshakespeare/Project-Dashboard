@@ -768,9 +768,9 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-          <label className="flex items-center gap-2"><Check size={14} style={{ color: ACCENT }} /><Inp value={state.sinceLastWeek.met} onChange={(v) => setSLW({ met: v })} placeholder="milestones met this week" className="flex-1" /></label>
-          <label className="flex items-center gap-2"><ArrowRight size={14} className="text-amber-500" /><Inp value={state.sinceLastWeek.slipped} onChange={(v) => setSLW({ slipped: v })} placeholder="slipped" className="flex-1" /></label>
-          <label className="flex items-center gap-2"><AlertTriangle size={14} className="text-red-500" /><Inp value={state.sinceLastWeek.risks} onChange={(v) => setSLW({ risks: v })} placeholder="new red risks" className="flex-1" /></label>
+          <label className="flex items-start gap-2"><Check size={14} style={{ color: ACCENT }} className="mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.met} onChange={(v) => setSLW({ met: v })} placeholder="milestones met this week" className="flex-1 min-w-0" submitOnEnter={false} /></label>
+          <label className="flex items-start gap-2"><ArrowRight size={14} className="text-amber-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.slipped} onChange={(v) => setSLW({ slipped: v })} placeholder="slipped" className="flex-1 min-w-0" submitOnEnter={false} /></label>
+          <label className="flex items-start gap-2"><AlertTriangle size={14} className="text-red-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.risks} onChange={(v) => setSLW({ risks: v })} placeholder="new red risks" className="flex-1 min-w-0" submitOnEnter={false} /></label>
         </div>
       </div>
 
