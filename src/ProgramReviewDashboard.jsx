@@ -1539,10 +1539,10 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
             <Tr size={18} /> {p.trend === "up" ? "Improving" : p.trend === "flat" ? "Holding" : "Slipping"}
           </button>
         </Card>
-        <Card label="Program Status"><Inp value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On program / N wks" className="xb-head text-sm" /></Card>
+        <Card label="Program Status"><AutoText value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On program / N wks" className="xb-head text-sm" submitOnEnter={false} /></Card>
         <Card label="Next milestone">
           <div className="text-sm">
-            <Inp value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head w-full" />
+            <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head" submitOnEnter={false} />
             <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="text-xs text-gray-500 w-full" />
           </div>
         </Card>
