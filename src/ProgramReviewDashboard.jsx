@@ -3103,8 +3103,8 @@ function ApprovalsBlock({ p, setProject }) {
         const idx = Math.max(0, APPROVAL_STATUSES.findIndex((s) => s.value === a.status));
         const st = APPROVAL_STATUSES[idx];
         return (
-          <div key={a.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
-            <Inp value={a.name} onChange={(v) => setApproval(a.id, { name: v })} placeholder="approval name" className="flex-1 min-w-0" />
+          <div key={a.id} className="flex items-start gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
+            <AutoText value={a.name} onChange={(v) => setApproval(a.id, { name: v })} placeholder="approval name" className="flex-1 min-w-0" submitOnEnter={false} />
             <button onClick={() => setApproval(a.id, { status: APPROVAL_STATUSES[(idx + 1) % APPROVAL_STATUSES.length].value })}
               className="xb-head rounded px-2.5 py-1 text-xs shrink-0" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
             <input type="date" value={a.date || ""} onChange={(e) => setApproval(a.id, { date: e.target.value })}
