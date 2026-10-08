@@ -3167,8 +3167,8 @@ function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputTyp
         <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
       </div>
       {rows.map((r, i) => (
-        <div key={r.id} className="flex items-center gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
-          <Inp value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" />
+        <div key={r.id} className="flex items-start gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
+          <AutoText value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" submitOnEnter={false} />
           {dateInputType === "date" ? (
             <input type="date" value={r.date || ""} onChange={(e) => onChange(r.id, { date: e.target.value })}
               className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
