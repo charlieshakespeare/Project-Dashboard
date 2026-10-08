@@ -1513,7 +1513,7 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
     <div className="max-w-5xl">
       <div className="flex flex-wrap items-start gap-3">
         <AutoText value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight min-w-0" submitOnEnter={true} />
-        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs text-gray-600"><Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32" /></span>
+        <Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32 text-sm" />
         {isLead && (
           <button onClick={() => setShowArchiveConfirm(true)}
             className="ml-auto rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:border-red-200 hover:text-red-600 hover:bg-red-50">
