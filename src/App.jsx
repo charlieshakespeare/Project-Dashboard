@@ -3,6 +3,7 @@ import { supabase } from "./supabaseClient";
 import ProgramReviewDashboard, { ShareView, ProgramHub } from "./ProgramReviewDashboard.jsx";
 import { useRoute } from "./router.js";
 import * as db from "./db.js";
+import IroncladView from "./experimental/IroncladView.jsx";
 
 const ACCENT = "#92D050";
 
@@ -14,11 +15,16 @@ const ACCENT = "#92D050";
 // authenticated app could ever client-route its way past this gate into a share URL.
 const SHARE_PATH = /^\/share\/([^/]+)\/?$/;
 const PROGRAM_PATH = /^\/program\/([^/]+)\/?$/;
+// Experimental Superdesign mockup — static sample data only, nothing real/sensitive,
+// so (like /share) it's resolved before the auth gate. Not linked from anywhere in
+// the real UI; reach it by typing the path directly.
+const IRONCLAD_PATH = /^\/experimental\/ironclad\/?$/;
 
 export default function App() {
   const path = useRoute();
   const shareMatch = path.match(SHARE_PATH);
   if (shareMatch) return <ShareView token={decodeURIComponent(shareMatch[1])} />;
+  if (IRONCLAD_PATH.test(path)) return <IroncladView />;
   return <AuthenticatedApp />;
 }
 
