@@ -4,6 +4,7 @@ import ProgramReviewDashboard, { ShareView, ProgramHub } from "./ProgramReviewDa
 import { useRoute } from "./router.js";
 import * as db from "./db.js";
 import IroncladView from "./experimental/IroncladView.jsx";
+import IroncladOverview from "./experimental/IroncladOverview.jsx";
 
 const ACCENT = "#92D050";
 
@@ -19,6 +20,10 @@ const PROGRAM_PATH = /^\/program\/([^/]+)\/?$/;
 // so (like /share) it's resolved before the auth gate. Not linked from anywhere in
 // the real UI; reach it by typing the path directly.
 const IRONCLAD_PATH = /^\/experimental\/ironclad\/?$/;
+// Real-data version of the same experiment — reads actual program data, so (unlike
+// the static mockup above) this one stays inside the auth gate, matched in
+// AuthenticatedApp alongside the real /program/:id route, not here.
+const IRONCLAD_PROGRAM_PATH = /^\/program\/([^/]+)\/ironclad\/?$/;
 
 export default function App() {
   const path = useRoute();
@@ -70,6 +75,11 @@ function AuthenticatedApp() {
   // clears this, so the gate is re-asked from the server, same as every other check here.
   if (access.mustChangePassword) {
     return <SetPasswordScreen onDone={checkAccess} onSignOut={onSignOut} />;
+  }
+
+  const ironcladProgramMatch = path.match(IRONCLAD_PROGRAM_PATH);
+  if (ironcladProgramMatch) {
+    return <IroncladOverview session={session} programId={decodeURIComponent(ironcladProgramMatch[1])} />;
   }
 
   const programMatch = path.match(PROGRAM_PATH);
