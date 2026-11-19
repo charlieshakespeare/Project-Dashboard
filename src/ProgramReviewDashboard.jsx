@@ -1,15 +1,15 @@
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Component } from "react";
 import {
-  LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight,
+  LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
-  ShieldCheck,
+  ShieldCheck, Settings,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
-import { navigate } from "./router.js";
+import { useRoute, navigate, programPath, programTeamPath, programContactsPath, projectPath, PROJECT_PAGES } from "./router.js";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -116,15 +116,35 @@ const CSS = `
 }
 `;
 
+// App.jsx only matches the /program/:id prefix — ProgramReviewDashboard is the
+// single mounted parent for the whole /program/:id/* tree, so parsing which
+// sub-route (team/contacts/project) is showing is this component's own job.
+const PROJECT_PATH_RE = /^\/program\/[^/]+\/project\/([^/]+)(?:\/([^/]+))?\/?$/;
+const TEAM_ROUTE_RE = /^\/program\/[^/]+\/team\/?$/;
+const CONTACTS_ROUTE_RE = /^\/program\/[^/]+\/contacts\/?$/;
+
+// Single source of truth for sidebar nav — one array per context, each item
+// resolved (href/current) against the live route when rendered.
+const PROJECT_NAV = [
+  { key: "overview", label: "Overview", icon: LayoutGrid },
+  { key: "actions", label: "Actions", icon: ListChecks },
+  { key: "program", label: "Program", icon: CalendarDays },
+  { key: "risks", label: "Risks", icon: AlertTriangle },
+  { key: "decisions", label: "Decisions", icon: Check },
+  { key: "reports", label: "Reports", icon: Printer },
+  { key: "team", label: "Team", icon: Users },
+  { key: "samples", label: "Samples", icon: FlaskConical },
+];
+const PROGRAM_NAV = [
+  { key: "overview", label: "Overview", icon: LayoutGrid, path: (id) => programPath(id) },
+  { key: "team", label: "Team", icon: Users, path: (id) => programTeamPath(id) },
+  { key: "contacts", label: "Contacts", icon: BookUser, path: (id) => programContactsPath(id) },
+  { key: "all", label: "All programs", icon: ArrowLeft, path: () => "/" },
+];
+
 export default function ProgramReviewDashboard({ session, onSignOut, programId, isAdmin: isAppAdmin, authProvider }) {
   const [programs, setPrograms] = useState(null);
   const [state, setState] = useState(null);
-  const [view, setView] = useState("overview");
-  // Which sub-screen is showing for whichever project `view` currently points at.
-  // Only meaningful when view is a project id — Overview/Team/Contacts don't have
-  // sub-tabs, so this is additive to the existing view model rather than a
-  // replacement for it.
-  const [projectTab, setProjectTab] = useState("overview");
   // Project ids confirmed (this session) to already have a sample_settings row —
   // lifted up here rather than living in SamplesView because SamplesView fully
   // remounts on every Overview<->Samples tab switch, and this must survive that so
@@ -157,6 +177,8 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   // part of the persisted project shape.
   const [highlightProjectId, setHighlightProjectId] = useState(null);
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [showProgramSettings, setShowProgramSettings] = useState(false);
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const schedule = useRef(db.createPatchDebouncer(400)).current;
@@ -166,6 +188,36 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     () => localStorage.getItem("xb-export-preset") ?? "compact"
   );
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+
+  const path = useRoute();
+  const projectRouteMatch = path.match(PROJECT_PATH_RE);
+  const requestedProjectId = projectRouteMatch ? decodeURIComponent(projectRouteMatch[1]) : null;
+  const requestedPage = projectRouteMatch?.[2] ?? "overview";
+  const isTeamRoute = TEAM_ROUTE_RE.test(path);
+  const isContactsRoute = CONTACTS_ROUTE_RE.test(path);
+  // Guarded on `state` (rather than skipping the hook call) so this and the
+  // effect below stay unconditional every render — state briefly goes back to
+  // null on a program switch, and conditionally calling a hook based on that
+  // would violate the rules of hooks.
+  const active = state?.projects.find((p) => p.id === requestedProjectId) ?? null;
+  const page = PROJECT_PAGES.includes(requestedPage) ? requestedPage : "overview";
+  const view = isTeamRoute ? "team" : isContactsRoute ? "contacts" : active ? active.id : "overview";
+
+  // An unknown/removed project id (including an archived one — already excluded
+  // from state.projects) has nowhere sane to render — bounce back to the program
+  // landing page. An unknown `page` segment needs no navigation: it's already
+  // normalized to "overview" above.
+  useEffect(() => {
+    if (state && requestedProjectId && !active) navigate(programPath(programId));
+  }, [state, requestedProjectId, active, programId]);
+
+  // A route change must not let an in-flight debounced write get lost just
+  // because its 400ms window hadn't elapsed yet when the user navigated away —
+  // every save() closure passed to schedule() closes over notify/reload, both
+  // owned by this still-mounted component, so flushing after the fact is safe.
+  useEffect(() => {
+    return () => schedule.flush();
+  }, [path]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -327,7 +379,6 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     } catch (e) { notify(e.message); }
   };
 
-  const active = state.projects.find((p) => p.id === view);
   const openCount = (p) => p.actions.filter((a) => !a.closed).length;
   const isLead = programs?.find((pr) => pr.id === programId)?.role === "lead";
 
@@ -373,170 +424,117 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     }
   };
 
+  const isProjectContext = !!active;
+  const userInitials = (session.user.email || "?").slice(0, 2).toUpperCase();
+  const profileUser = { initials: userInitials, label: session.user.email };
+
+  const navItems = isProjectContext
+    ? PROJECT_NAV.map((item) => ({
+        key: item.key, label: item.label, icon: item.icon,
+        href: projectPath(programId, active.id, item.key),
+        current: page === item.key,
+      }))
+    : PROGRAM_NAV.map((item) => ({
+        key: item.key, label: item.label, icon: item.icon,
+        href: item.path(programId),
+        current: item.key === "overview" ? (!isTeamRoute && !isContactsRoute)
+          : item.key === "team" ? isTeamRoute
+          : item.key === "contacts" ? isContactsRoute
+          : false,
+      }));
+
+  const profileMenuSections = [
+    {
+      items: [
+        { label: "Program settings…", icon: Settings, onClick: () => setShowProgramSettings(true) },
+        // Box-synced programs (program.syncType set) get their projects from the
+        // sync job, not manual entry — hide the button entirely rather than show
+        // it disabled, since a lead there has no path to make it do anything.
+        { label: "Add project", icon: Plus, onClick: () => setShowAddProject(true), visible: isLead && !state.program.syncType },
+        { label: "Roll to next week", icon: RotateCw, onClick: rollWeek, visible: isLead },
+        { label: "Snapshot", icon: Printer, onClick: handleSnapshot },
+        {
+          render: (closeMenu) => (
+            <div className="px-3 py-2">
+              <button onClick={() => { closeMenu(); handleExport(); }} disabled={exporting}
+                className="flex w-full items-center gap-2 text-left text-gray-600 hover:text-black disabled:opacity-50">
+                <Download size={14} className="shrink-0" />
+                <span className="flex-1 truncate">
+                  {exporting ? "Exporting…" : `Export · ${(EXPORT_PRESETS_UI.find((p) => p.key === exportPreset) ?? EXPORT_PRESETS_UI[0]).short}`}
+                </span>
+              </button>
+              <div className="mt-1.5 flex gap-1 pl-6">
+                {EXPORT_PRESETS_UI.map(({ key, short }) => (
+                  <button key={key} onClick={() => selectExportPreset(key)}
+                    className="rounded px-1.5 py-0.5 text-[10px]"
+                    style={key === exportPreset ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#6B7280" }}>
+                    {short}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ),
+        },
+        { label: "Archive project", icon: X, onClick: () => setShowArchiveConfirm(true), visible: isLead && isProjectContext },
+      ],
+    },
+    {
+      items: [
+        { label: "Access", icon: ShieldCheck, onClick: () => navigate("/access"), visible: isAppAdmin },
+        { label: "Change password", onClick: () => setShowChangePassword(true), visible: authProvider === "email" },
+        { label: "Sign out", icon: LogOut, onClick: onSignOut },
+      ],
+    },
+  ];
+
+  const topBarContent = isProjectContext ? (
+    <div className="flex items-center gap-2 min-w-0">
+      <button onClick={() => navigate(programPath(programId))} className="xb-head text-[15px] text-gray-300 hover:text-white truncate shrink-0">
+        {state.program.name}
+      </button>
+      <span className="text-gray-500 shrink-0">›</span>
+      <AutoText value={active.name} onChange={(v) => setProject(active.id, { name: v })} placeholder="Project name"
+        className="xb-head text-[15px] text-white min-w-0" submitOnEnter={true} />
+      <Inp value={active.phase} onChange={(v) => setProject(active.id, { phase: v })} placeholder="phase"
+        className="shrink-0 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 w-28" />
+    </div>
+  ) : (
+    <span className="xb-head text-[15px]">{state.program.name}</span>
+  );
+
+  // TODO: Stage 2 — find-and-highlight search within the current page's content.
+  const topBarRight = isProjectContext ? (
+    <div className="flex items-center gap-1.5 rounded bg-gray-800 px-2 py-1 text-xs text-gray-500">
+      <Search size={13} /> Search this page
+    </div>
+  ) : null;
+
+  const banner = notice ? (
+    <div className="flex items-center justify-between gap-3 bg-red-50 text-red-700 text-xs px-4 py-2 border-b border-red-100">
+      <span>{notice}</span>
+      <button onClick={() => setNotice("")} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+    </div>
+  ) : null;
+
+  const mainContent = isTeamRoute
+    ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
+    : isContactsRoute
+    ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
+    : active
+    ? <ProjectPageSwitch active={active} page={page} program={state.program} contacts={state.contacts} addContact={addContact}
+        setProject={setProject} schedule={schedule} notify={notify} reload={reload}
+        setClientPm={setClientPm} removeClientPm={removeClientPm}
+        seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
+    : <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject}
+        openCount={openCount} isLead={isLead} notify={notify} archivedProjects={archivedProjects} restoreProject={restoreProject}
+        highlightProjectId={highlightProjectId} onOpenProject={(id) => navigate(projectPath(programId, id, "overview"))} />;
+
   return (
-    <div className="xb-root min-h-screen bg-gray-100 text-black">
-      <style>{CSS}</style>
-
-      <div className="print:hidden">
-        {/* Top bar */}
-        <header className="sticky top-0 z-10 bg-black text-white">
-          <div className="flex items-center gap-4 px-5 py-3">
-            <div className="flex items-center gap-2.5">
-              <button onClick={() => navigate("/")} title="Back to your programs"
-                className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</button>
-              <input value={state.program.name} onChange={(e) => setProgram({ name: e.target.value })}
-                className="xb-head bg-transparent text-[15px] text-white outline-none focus:bg-gray-800 rounded px-1.5 py-0.5 w-52" />
-              {programs && programs.length > 1 && (
-                <select value={programId} onChange={(e) => { setView("overview"); navigate(`/program/${e.target.value}`); }}
-                  className="bg-gray-800 text-white text-xs rounded px-1.5 py-1 outline-none">
-                  {programs.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
-                </select>
-              )}
-            </div>
-
-            {/* Logos */}
-            <div className="hidden md:flex items-center gap-2 rounded bg-white px-2 py-1">
-              <LogoSlot src={state.program.logos.consultant} label="XBURO" onPick={(f) => pickLogo("consultant", f)} onClear={() => clearLogoSlot("consultant")} />
-              <span className="h-5 w-px bg-gray-200" />
-              <LogoSlot src={state.program.logos.client} label="WDRC" onPick={(f) => pickLogo("client", f)} onClear={() => clearLogoSlot("client")} />
-            </div>
-
-            <div className="ml-auto flex items-center gap-2 text-xs text-gray-300">
-              <span className="hidden sm:inline">Week ending</span>
-              <input type="date" value={state.program.weekEnding || ""} onChange={(e) => setProgram({ weekEnding: e.target.value })}
-                className="bg-gray-800 rounded px-2 py-1 w-32 outline-none focus:ring-1 text-white" style={{ outlineColor: ACCENT, colorScheme: "dark" }} />
-              <span className="rounded bg-gray-800 px-2 py-1">Rev {state.program.rev}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              {/* Box-synced programs (program.syncType set) get their projects from the
-                  sync job, not manual entry — hide the button entirely rather than show
-                  it disabled, since a lead there has no path to make it do anything. */}
-              {isLead && !state.program.syncType && (
-                <button onClick={() => setShowAddProject(true)} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
-                  <Plus size={13} /> Add project
-                </button>
-              )}
-              <button onClick={rollWeek} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
-                <RotateCw size={13} /> Roll to next week
-              </button>
-              <button onClick={handleSnapshot} className="xb-head xb-accent flex items-center gap-1.5 rounded px-3 py-1.5 text-xs transition-colors">
-                <Printer size={13} /> Snapshot
-              </button>
-              {/* Export split-button */}
-              <div className="relative flex items-center">
-                <button onClick={handleExport} disabled={exporting}
-                  className="xb-head flex items-center gap-1.5 rounded-l border-y border-l border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors disabled:opacity-50">
-                  {exporting
-                    ? <span className="h-3 w-3 rounded-full border border-white border-t-transparent animate-spin" />
-                    : <Download size={13} />}
-                  {exporting
-                    ? "Exporting…"
-                    : `Export · ${(EXPORT_PRESETS_UI.find((p) => p.key === exportPreset) ?? EXPORT_PRESETS_UI[0]).short}`}
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); setExportMenuOpen((o) => !o); }}
-                  disabled={exporting}
-                  className="xb-head flex items-center rounded-r border border-white/30 hover:bg-white/10 px-1.5 py-1.5 text-xs transition-colors disabled:opacity-50">
-                  <ChevronDown size={11} />
-                </button>
-                {exportMenuOpen && (
-                  <div className="absolute right-0 top-full mt-1 z-20 rounded shadow-lg text-xs overflow-hidden"
-                    style={{ background: "#111827", border: "1px solid rgba(255,255,255,0.15)", minWidth: 168 }}>
-                    {EXPORT_PRESETS_UI.map(({ key, label }) => (
-                      <button key={key} onClick={() => selectExportPreset(key)}
-                        className="xb-head flex items-center justify-between w-full text-left px-3 py-2 hover:bg-white/10 gap-3"
-                        style={{ color: key === exportPreset ? "#fff" : "#9CA3AF" }}>
-                        {label}
-                        {key === exportPreset && <Check size={11} />}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              {authProvider === "email" && (
-                <button onClick={() => setShowChangePassword(true)} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
-                  Change password
-                </button>
-              )}
-              <button onClick={onSignOut} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
-                <LogOut size={13} /> Sign out
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {notice && (
-          <div className="flex items-center justify-between gap-3 bg-red-50 text-red-700 text-xs px-4 py-2 border-b border-red-100">
-            <span>{notice}</span>
-            <button onClick={() => setNotice("")} className="text-red-400 hover:text-red-600"><X size={12} /></button>
-          </div>
-        )}
-
-        <div className="flex">
-          {/* Left rail */}
-          <nav className="shrink-0 border-r border-gray-200 bg-white" style={{ width: 232 }}>
-            <button onClick={() => setView("overview")}
-              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "overview" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-              <LayoutGrid size={16} /> Overview
-            </button>
-            <div className="xb-head px-4 pt-4 pb-1 text-[11px] uppercase tracking-wide text-gray-400">Projects</div>
-            {state.projects.map((p) => (
-              <div key={p.id}>
-                <button onClick={() => { setView(p.id); setProjectTab("overview"); }}
-                  className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-sm text-left border-l-2 ${view === p.id ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-                  <Circle size={9} fill={RAG[p.health].dot} stroke="none" />
-                  <span className="flex-1 min-w-0">
-                    <span className="block truncate">{p.name || "Untitled"}</span>
-                    {p.projectNumber && <span className="block truncate text-[10px] text-gray-500">{p.projectNumber}</span>}
-                  </span>
-                  {openCount(p) > 0 && <span className="rounded-full bg-gray-100 text-gray-500 text-[10px] px-1.5 py-0.5">{openCount(p)}</span>}
-                </button>
-                {/* Sub-tabs only render for whichever project is currently active —
-                    every other project stays a single collapsed nav button. */}
-                {view === p.id && (
-                  <div className="pb-1">
-                    <button onClick={() => setProjectTab("overview")}
-                      className={`flex w-full items-center gap-2 pl-9 pr-4 py-1.5 text-xs text-left border-l-2 ${projectTab === "overview" ? "xb-navactive xb-head" : "border-transparent text-gray-500 hover:bg-gray-50"}`}>
-                      Overview
-                    </button>
-                    <button onClick={() => setProjectTab("samples")}
-                      className={`flex w-full items-center gap-2 pl-9 pr-4 py-1.5 text-xs text-left border-l-2 ${projectTab === "samples" ? "xb-navactive xb-head" : "border-transparent text-gray-500 hover:bg-gray-50"}`}>
-                      <FlaskConical size={13} /> Samples
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-            <div className="border-t border-gray-100 mt-2" />
-            <button onClick={() => setView("team")}
-              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "team" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-              <Users size={16} /> Team
-            </button>
-            <button onClick={() => setView("contacts")}
-              className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${view === "contacts" ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-              <BookUser size={16} /> Contacts
-            </button>
-          </nav>
-
-          <main className="flex-1 min-w-0 p-6">
-            {view === "overview"
-              ? <Overview state={state} setProgram={setProgram} setSLW={setSLW} setPriority={setPriority} setProject={setProject} setView={setView} openCount={openCount} isLead={isLead} notify={notify}
-                  archivedProjects={archivedProjects} restoreProject={restoreProject} highlightProjectId={highlightProjectId} />
-              : view === "team"
-              ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
-              : view === "contacts"
-              ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
-              : active && (
-                <ProjectErrorBoundary key={`${active.id}:${projectTab}`}>
-                  {projectTab === "samples"
-                    ? <SamplesView p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
-                    : <ProjectView p={active} program={state.program} contacts={state.contacts} addContact={addContact} setProject={setProject} schedule={schedule} notify={notify} reload={reload}
-                        isLead={isLead} archiveProject={archiveProject} setClientPm={setClientPm} removeClientPm={removeClientPm} />}
-                </ProjectErrorBoundary>
-              )}
-          </main>
-        </div>
-      </div>
+    <>
+      <AppShell navItems={navItems} topBarContent={topBarContent} topBarRight={topBarRight} banner={banner}
+        profileMenuSections={profileMenuSections} user={profileUser}>
+        {mainContent}
+      </AppShell>
 
       <PrintReport state={state} openCount={openCount} reportRef={reportRef} />
 
@@ -546,6 +544,137 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
       {showChangePassword && (
         <ChangePasswordDialog onCancel={() => setShowChangePassword(false)} onDone={() => setShowChangePassword(false)} />
       )}
+      {showProgramSettings && (
+        <ProgramSettingsDialog program={state.program} onCancel={() => setShowProgramSettings(false)}
+          setProgram={setProgram} pickLogo={pickLogo} clearLogoSlot={clearLogoSlot} />
+      )}
+      {showArchiveConfirm && active && (
+        <ArchiveConfirmDialog projectName={active.name} onCancel={() => setShowArchiveConfirm(false)}
+          onConfirm={async () => { setShowArchiveConfirm(false); await archiveProject(active.id); }} />
+      )}
+    </>
+  );
+}
+
+/* ---------- app shell: shared top bar + sidebar + content slot ---------- */
+// Used by ProgramReviewDashboard's main render and by ProgramHub — NOT by
+// ShareView, which keeps its own separate <style>{CSS}</style> copy untouched.
+function AppShell({ navItems, topBarContent, topBarRight, banner, profileMenuSections, user, children }) {
+  return (
+    <div className="xb-root min-h-screen bg-gray-100 text-black">
+      <style>{CSS}</style>
+      <div className="print:hidden">
+        <header className="sticky top-0 z-10 bg-black text-white">
+          <div className="flex items-center gap-4 px-5 py-3">
+            {topBarContent}
+            <div className="ml-auto flex items-center gap-2">{topBarRight}</div>
+          </div>
+        </header>
+
+        {banner}
+
+        <div className="flex min-h-[calc(100vh-57px)]">
+          <nav className="shrink-0 border-r border-gray-200 bg-white flex flex-col" style={{ width: 232 }}>
+            <button onClick={() => navigate("/")} title="Back to your programs" className="flex items-center gap-2 px-4 py-3">
+              <span className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</span>
+            </button>
+            <div className="flex-1 overflow-y-auto">
+              {navItems.map((item) => (
+                <button key={item.key} onClick={() => navigate(item.href)}
+                  className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+                  <item.icon size={16} /> {item.label}
+                </button>
+              ))}
+            </div>
+            <ProfileMenu sections={profileMenuSections} user={user} />
+          </nav>
+
+          <main className="flex-1 min-w-0 p-6">{children}</main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Bottom-left avatar + dropdown — holds everything that used to live as
+// always-visible top-bar buttons. Standard rows are {label, icon, onClick,
+// visible?, badge?}; a row can instead supply `render(closeMenu)` for a fully
+// custom body (used by the Export row's inline preset picker below).
+function ProfileMenu({ sections, user }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [open]);
+
+  return (
+    <div className="relative border-t border-gray-100">
+      <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
+        className="flex w-full items-center gap-2.5 px-4 py-3 text-left hover:bg-gray-50">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gray-200 text-xs xb-head text-gray-600">{user.initials}</span>
+        <span className="flex-1 min-w-0 text-sm text-gray-700 truncate">{user.label}</span>
+        <ChevronDown size={14} className="text-gray-400 shrink-0" />
+      </button>
+      {open && (
+        <div className="absolute bottom-full left-2 right-2 mb-1 z-20 rounded-lg border border-gray-200 bg-white shadow-lg text-sm overflow-hidden">
+          {sections.map((section, i) => {
+            const items = section.items.filter((it) => it.visible !== false);
+            if (items.length === 0) return null;
+            return (
+              <div key={i} className={i > 0 ? "border-t border-gray-100" : ""}>
+                {items.map((it, j) => it.render ? (
+                  <div key={j}>{it.render(() => setOpen(false))}</div>
+                ) : (
+                  <button key={it.label} onClick={() => { setOpen(false); it.onClick(); }}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-600 hover:bg-gray-50">
+                    {it.icon && <it.icon size={14} className="shrink-0" />}
+                    <span className="flex-1 truncate">{it.label}</span>
+                    {!!it.badge && (
+                      <span className="xb-head rounded-full px-1.5 text-[10px] text-black" style={{ background: ACCENT }}>{it.badge}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProgramSettingsDialog({ program, onCancel, setProgram, pickLogo, clearLogoSlot }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 px-4">
+      <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
+        <div className="xb-head text-sm text-black mb-3">Program settings</div>
+        <div className="space-y-3">
+          <label className="block">
+            <div className="text-[10px] text-gray-400 mb-0.5">Program name</div>
+            <input value={program.name} onChange={(e) => setProgram({ name: e.target.value })}
+              className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+          </label>
+          <label className="block">
+            <div className="text-[10px] text-gray-400 mb-0.5">Week ending</div>
+            <input type="date" value={program.weekEnding || ""} onChange={(e) => setProgram({ weekEnding: e.target.value })}
+              className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+          </label>
+          <div>
+            <div className="text-[10px] text-gray-400 mb-1">Logos</div>
+            <div className="flex items-center gap-2 rounded border border-gray-200 px-2 py-1.5">
+              <LogoSlot src={program.logos.consultant} label="XBURO" onPick={(f) => pickLogo("consultant", f)} onClear={() => clearLogoSlot("consultant")} />
+              <span className="h-5 w-px bg-gray-200" />
+              <LogoSlot src={program.logos.client} label="WDRC" onPick={(f) => pickLogo("client", f)} onClear={() => clearLogoSlot("client")} />
+            </div>
+          </div>
+          <p className="text-xs text-gray-400">Revision {program.rev} — increments automatically on "Roll to next week".</p>
+        </div>
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onCancel} className="xb-head rounded px-3 py-1.5 text-sm text-black" style={{ background: ACCENT }}>Done</button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -711,7 +840,7 @@ function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputC
 }
 
 /* ---------- overview ---------- */
-function Overview({ state, setProgram, setSLW, setPriority, setProject, setView, openCount, isLead, notify, archivedProjects, restoreProject, highlightProjectId }) {
+function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenProject, openCount, isLead, notify, archivedProjects, restoreProject, highlightProjectId }) {
   const { projects } = state;
   const totalBudget = projects.reduce((sum, p) => sum + (Number(p.budgetAmount) || 0), 0);
   const tbcCount = projects.filter((p) => p.budgetTbc).length;
@@ -729,7 +858,10 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
   return (
     <div className="max-w-5xl">
       <div className="flex items-center justify-between">
-        <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
+        <div>
+          <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
+          <p className="text-xs text-gray-400 mt-0.5">Week ending {state.program.weekEnding || "—"} · Rev {state.program.rev}</p>
+        </div>
         {archivedProjects.length > 0 && (
           <button onClick={() => setShowArchived((v) => !v)} className="text-xs text-gray-400 hover:text-gray-600 underline">
             Archived ({archivedProjects.length})
@@ -788,7 +920,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
         {projects.map((p) => (
           <div key={p.id} ref={(el) => { if (el) rowRefs.set(p.id, el); else rowRefs.delete(p.id); }}
             className={`grid grid-cols-12 gap-2 items-start border-t border-gray-100 px-4 py-3 text-sm hover:bg-gray-50 transition-colors duration-700 ${p.id === highlightProjectId ? "bg-[#EAF6DA]" : ""}`}>
-            <button className="col-span-3 text-left" onClick={() => setView(p.id)}>
+            <button className="col-span-3 text-left" onClick={() => onOpenProject(p.id)}>
               <div className="xb-head text-black">{p.name || "Untitled"}</div>
               <div className="text-xs text-gray-400">{p.phase || "—"}</div>
             </button>
@@ -819,7 +951,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, setView,
       </div>
 
       <ProgramTimeline projects={projects} />
-      <ProjectMap projects={projects} setView={setView} />
+      <ProjectMap projects={projects} onOpenProject={onOpenProject} />
 
       <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
         <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
@@ -1049,7 +1181,7 @@ function FragmentRow({ name, children }) {
 }
 
 /* ---------- project map (home page) ---------- */
-function buildMapPopup(p, setView) {
+function buildMapPopup(p, onOpenProject) {
   const node = document.createElement("div");
   node.style.fontFamily = "'Segoe UI Light','Segoe UI',system-ui,sans-serif";
   node.style.minWidth = "150px";
@@ -1097,7 +1229,7 @@ function buildMapPopup(p, setView) {
   btn.style.borderRadius = "4px";
   btn.style.border = "none";
   btn.style.cursor = "pointer";
-  btn.onclick = () => setView(p.id);
+  btn.onclick = () => onOpenProject(p.id);
   node.appendChild(btn);
 
   return node;
@@ -1105,7 +1237,7 @@ function buildMapPopup(p, setView) {
 
 const AU_CENTER = [133.7751, -25.2744]; // shared with LocationField's geocoding proximity bias
 
-function ProjectMap({ projects, setView }) {
+function ProjectMap({ projects, onOpenProject }) {
   const mapRef = useRef(null);
   const markersRef = useRef([]);
   const located = projects.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
@@ -1159,7 +1291,7 @@ function ProjectMap({ projects, setView }) {
       el.style.boxShadow = "0 1px 3px rgba(0,0,0,0.35)";
       el.style.background = RAG[p.health].dot;
       el.style.cursor = "pointer";
-      const popup = new mapboxgl.Popup({ offset: 14, maxWidth: "220px" }).setDOMContent(buildMapPopup(p, setView));
+      const popup = new mapboxgl.Popup({ offset: 14, maxWidth: "220px" }).setDOMContent(buildMapPopup(p, onOpenProject));
       return new mapboxgl.Marker({ element: el, offset }).setLngLat([p.lng, p.lat]).setPopup(popup).addTo(map);
     });
 
@@ -1451,10 +1583,10 @@ function ChangePasswordDialog({ onCancel, onDone }) {
   );
 }
 
-function ProjectView({ p, program, contacts, addContact, setProject, schedule, notify, reload, isLead, archiveProject, setClientPm, removeClientPm }) {
-  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false);
-  const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
-
+// Mutation handlers shared by whichever single project page is currently
+// mounted — called once from ProjectPageSwitch (never duplicated per page)
+// since only one of the 8 page wrappers below is ever rendered at a time.
+function useProjectMutations(p, { setProject, schedule, notify, reload }) {
   const setAction = (id, patch) => {
     setProject(p.id, { actions: p.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
     schedule(`action:${id}`, patch, (merged) => {
@@ -1503,32 +1635,47 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
     try { await db.deleteRegisterItem(id); } catch (e) { notify(e.message); reload(); }
   };
 
-  const groups = [
-    { key: "new", label: "New this week", color: "#4F7A1F", rows: p.actions.filter((a) => !a.closed && a.status === "new") },
-    { key: "carried", label: "Carried over", color: "#B45309", rows: p.actions.filter((a) => !a.closed && a.status === "carried") },
-    { key: "closed", label: "Closed this week", color: "#9CA3AF", rows: p.actions.filter((a) => a.closed) },
-  ];
+  return { setAction, addAction, removeAction, setRow, addRow, moveRow, removeRow };
+}
 
+// Owns the ProjectErrorBoundary and picks which of the 8 project pages to
+// render for the current route — the single place that mounts exactly one
+// page at a time, so useProjectMutations is called here, once.
+function ProjectPageSwitch({ active, page, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
+  const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
+  return (
+    <ProjectErrorBoundary key={`${active.id}:${page}`}>
+      {page === "overview" ? (
+        <ProjectOverviewPage p={active} program={program} setProject={setProject} />
+      ) : page === "actions" ? (
+        <ActionsPage p={active} contacts={contacts} addContact={addContact}
+          setAction={mutations.setAction} addAction={mutations.addAction} removeAction={mutations.removeAction} />
+      ) : page === "program" ? (
+        <ProjectProgramPage p={active} setProject={setProject}
+          setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
+      ) : page === "risks" ? (
+        <RisksPage p={active} setProject={setProject} />
+      ) : page === "decisions" ? (
+        <DecisionsPage p={active}
+          setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
+      ) : page === "team" ? (
+        <ProjectTeamPage p={active} contacts={contacts} addContact={addContact} setClientPm={setClientPm} removeClientPm={removeClientPm} />
+      ) : page === "reports" ? (
+        <ReportsPage />
+      ) : (
+        <SamplesPage p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={markSeeded} ensureSampleSeed={ensureSampleSeed} />
+      )}
+    </ProjectErrorBoundary>
+  );
+}
+
+function ProjectOverviewPage({ p, program, setProject }) {
+  const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
   return (
     <div className="max-w-5xl">
-      <div className="flex flex-wrap items-start gap-3">
-        <AutoText value={p.name} onChange={(v) => setProject(p.id, { name: v })} placeholder="Project name" className="xb-head text-2xl tracking-tight min-w-0" submitOnEnter={true} />
-        <Inp value={p.phase} onChange={(v) => setProject(p.id, { phase: v })} placeholder="current phase" className="w-32 text-sm" />
-        {isLead && (
-          <button onClick={() => setShowArchiveConfirm(true)}
-            className="ml-auto rounded border border-gray-200 px-2.5 py-1 text-xs text-gray-500 hover:border-red-200 hover:text-red-600 hover:bg-red-50">
-            Archive project
-          </button>
-        )}
-      </div>
-      <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="mt-1 block w-48 text-sm" />
+      <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
 
-      {showArchiveConfirm && (
-        <ArchiveConfirmDialog projectName={p.name} onCancel={() => setShowArchiveConfirm(false)}
-          onConfirm={async () => { setShowArchiveConfirm(false); await archiveProject(p.id); }} />
-      )}
-
-      <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card label="Overall Health">
           <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
             className="xb-head rounded px-2.5 py-1 text-sm" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
@@ -1548,7 +1695,7 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
         </Card>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 lg:grid-cols-4 gap-3">
+      <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
         <Card label="Design status">
           <select value={p.contractType ?? ""} onChange={(e) => {
               const contractType = e.target.value || null;
@@ -1577,27 +1724,22 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
         <Card label="Location">
           <LocationField lat={p.lat} lng={p.lng} address={p.address} onChange={(loc) => setProject(p.id, loc)} />
         </Card>
-        <Card label="Client PM">
-          <ClientPmField
-            contact={p.clientPm} contacts={contacts}
-            onAssign={(c) => setClientPm(p.id, c)}
-            onUnassign={() => removeClientPm(p.id)}
-            onCreateContact={addContact}
-          />
-          {p.clientPm?.organisation && <div className="mt-0.5 text-xs text-gray-400 truncate">{p.clientPm.organisation}</div>}
-        </Card>
       </div>
+    </div>
+  );
+}
 
-      <ConstructionTimeline p={p} setProject={setProject} />
-      <PhaseEditor p={p} setProject={setProject} />
-
-      <KeyRisksBlock p={p} setProject={setProject} />
-
-      <ApprovalsBlock p={p} setProject={setProject} />
-
-      <section className="mt-6">
+function ActionsPage({ p, contacts, addContact, setAction, addAction, removeAction }) {
+  const groups = [
+    { key: "new", label: "New this week", color: "#4F7A1F", rows: p.actions.filter((a) => !a.closed && a.status === "new") },
+    { key: "carried", label: "Carried over", color: "#B45309", rows: p.actions.filter((a) => !a.closed && a.status === "carried") },
+    { key: "closed", label: "Closed this week", color: "#9CA3AF", rows: p.actions.filter((a) => a.closed) },
+  ];
+  return (
+    <div className="max-w-5xl">
+      <section>
         <div className="flex items-center justify-between mb-2">
-          <h2 className="xb-head text-sm text-gray-700 flex items-center gap-2"><ListChecks size={15} /> Actions &amp; decisions</h2>
+          <h2 className="xb-head text-sm text-gray-700 flex items-center gap-2"><ListChecks size={15} /> Actions</h2>
           <button onClick={addAction} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Plus size={13} /> Add action</button>
         </div>
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
@@ -1616,13 +1758,70 @@ function ProjectView({ p, program, contacts, addContact, setProject, schedule, n
         </div>
         <p className="mt-1.5 text-xs text-gray-400">Open actions carry forward on "Roll to next week"; closed ones drop off.</p>
       </section>
+    </div>
+  );
+}
 
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-2 gap-4">
+function ProjectProgramPage({ p, setProject, setRow, addRow, moveRow, removeRow }) {
+  return (
+    <div className="max-w-5xl">
+      <ConstructionTimeline p={p} setProject={setProject} />
+      <PhaseEditor p={p} setProject={setProject} />
+      <ApprovalsBlock p={p} setProject={setProject} />
+      <div className="mt-6">
         <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
-        <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} onMove={(id, dir) => moveRow("decisions", id, dir)} />
       </div>
     </div>
   );
+}
+
+function RisksPage({ p, setProject }) {
+  return (
+    <div className="max-w-5xl">
+      <KeyRisksBlock p={p} setProject={setProject} />
+    </div>
+  );
+}
+
+function DecisionsPage({ p, setRow, addRow, moveRow, removeRow }) {
+  return (
+    <div className="max-w-5xl">
+      <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} onMove={(id, dir) => moveRow("decisions", id, dir)} />
+    </div>
+  );
+}
+
+function ProjectTeamPage({ p, contacts, addContact, setClientPm, removeClientPm }) {
+  return (
+    <div className="max-w-5xl">
+      <Card label="Client PM">
+        <ClientPmField
+          contact={p.clientPm} contacts={contacts}
+          onAssign={(c) => setClientPm(p.id, c)}
+          onUnassign={() => removeClientPm(p.id)}
+          onCreateContact={addContact}
+        />
+        {p.clientPm?.organisation && <div className="mt-0.5 text-xs text-gray-400 truncate">{p.clientPm.organisation}</div>}
+      </Card>
+    </div>
+  );
+}
+
+function ReportsPage() {
+  return (
+    <div className="max-w-5xl">
+      <div className="rounded-lg border border-dashed border-gray-200 bg-white p-8 text-center">
+        <p className="text-sm text-gray-500">Reports</p>
+        <p className="mt-1 text-xs text-gray-400">Coming soon.</p>
+      </div>
+    </div>
+  );
+}
+
+// Thin pass-through so ProjectPageSwitch's 8-way branch stays uniform —
+// SamplesView itself is unchanged.
+function SamplesPage(props) {
+  return <SamplesView {...props} />;
 }
 
 /* ---------- action register row: owner assignment, due date, external note ---------- */
@@ -4611,7 +4810,7 @@ function ExternalAccountsTab() {
   );
 }
 
-function AccessPage({ onBack }) {
+export function AccessPage({ onBack }) {
   const [tab, setTab] = useState("requests");
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
@@ -4644,11 +4843,12 @@ function AccessPage({ onBack }) {
   );
 }
 
-export function ProgramHub({ onSignOut, isAdmin, authProvider }) {
+export function ProgramHub({ session, onSignOut, isAdmin, authProvider }) {
   const [programs, setPrograms] = useState(undefined); // undefined = loading
   const [error, setError] = useState("");
-  // Local view toggle rather than a new router path — the Access page has no
-  // shareable-URL requirement, and router.js is deliberately minimal (CLAUDE.md).
+  // Local view toggle rather than a new router path — this mirrors how AccessPage
+  // is reached from here; it's also reachable at the standalone /access route
+  // (App.jsx) from inside a program/project, so it's no longer hub-only.
   const [view, setView] = useState("hub");
   const [pendingCount, setPendingCount] = useState(0);
   const [showChangePassword, setShowChangePassword] = useState(false);
@@ -4681,65 +4881,53 @@ export function ProgramHub({ onSignOut, isAdmin, authProvider }) {
     return <AccessPage onBack={() => setView("hub")} />;
   }
 
+  const profileMenuSections = [
+    {
+      items: [
+        { label: "Access", icon: ShieldCheck, onClick: () => setView("access"), visible: isAdmin, badge: pendingCount },
+        { label: "Change password", onClick: () => setShowChangePassword(true), visible: authProvider === "email" },
+        { label: "Sign out", icon: LogOut, onClick: onSignOut },
+      ],
+    },
+  ];
+  const userInitials = (session.user.email || "?").slice(0, 2).toUpperCase();
+
   return (
-    <div className="xb-root min-h-screen bg-gray-100 text-black">
-      <style>{CSS}</style>
-      <header className="bg-black text-white">
-        <div className="flex items-center gap-2.5 px-5 py-3">
-          <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
-          <span className="xb-head text-[15px]">Your programs</span>
-          {isAdmin && (
-            <button onClick={() => setView("access")}
-              className="ml-auto xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
-              <ShieldCheck size={13} /> Access
-              {pendingCount > 0 && (
-                <span className="xb-head rounded-full px-1.5 text-[10px] text-black" style={{ background: ACCENT }}>{pendingCount}</span>
-              )}
-            </button>
+    <>
+      <AppShell navItems={[]} topBarContent={<span className="xb-head text-[15px]">Your programs</span>}
+        profileMenuSections={profileMenuSections} user={{ initials: userInitials, label: session.user.email }}>
+        <div className="max-w-5xl mx-auto">
+          {error ? (
+            <p className="text-sm text-red-500">{error}</p>
+          ) : programs === undefined ? (
+            <p className="text-gray-400 text-sm">Loading your programs…</p>
+          ) : programs.length === 0 ? (
+            <div className="text-center mt-16">
+              <p className="text-sm text-gray-600">You're not part of any program yet.</p>
+              <p className="text-xs text-gray-400 mt-1">Ask a program lead to add you, then reload this page.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {programs.map((p) => (
+                <button key={p.id} onClick={() => navigate(`/program/${p.id}`)}
+                  className="text-left rounded-lg border border-gray-200 bg-white p-4 hover:border-gray-300 hover:shadow-sm transition-shadow">
+                  <div className="flex items-center justify-between gap-2">
+                    {p.logos.client
+                      ? <img src={p.logos.client} alt="" className="h-7 max-w-[40%] object-contain" />
+                      : <span className="xb-head text-xs text-gray-300">No logo</span>}
+                    <HubRagSummary health={p.health} />
+                  </div>
+                  <div className="xb-head text-base mt-3 truncate">{p.name || "Untitled program"}</div>
+                  <div className="text-xs text-gray-400 mt-1">Week ending {p.weekEnding || "—"} · Rev {p.rev}</div>
+                </button>
+              ))}
+            </div>
           )}
-          {authProvider === "email" && (
-            <button onClick={() => setShowChangePassword(true)}
-              className={`${isAdmin ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
-              Change password
-            </button>
-          )}
-          <button onClick={onSignOut} className={`${isAdmin || authProvider === "email" ? "" : "ml-auto"} xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors`}>
-            <LogOut size={13} /> Sign out
-          </button>
         </div>
-      </header>
+      </AppShell>
       {showChangePassword && (
         <ChangePasswordDialog onCancel={() => setShowChangePassword(false)} onDone={() => setShowChangePassword(false)} />
       )}
-
-      <main className="max-w-5xl mx-auto p-6">
-        {error ? (
-          <p className="text-sm text-red-500">{error}</p>
-        ) : programs === undefined ? (
-          <p className="text-gray-400 text-sm">Loading your programs…</p>
-        ) : programs.length === 0 ? (
-          <div className="text-center mt-16">
-            <p className="text-sm text-gray-600">You're not part of any program yet.</p>
-            <p className="text-xs text-gray-400 mt-1">Ask a program lead to add you, then reload this page.</p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {programs.map((p) => (
-              <button key={p.id} onClick={() => navigate(`/program/${p.id}`)}
-                className="text-left rounded-lg border border-gray-200 bg-white p-4 hover:border-gray-300 hover:shadow-sm transition-shadow">
-                <div className="flex items-center justify-between gap-2">
-                  {p.logos.client
-                    ? <img src={p.logos.client} alt="" className="h-7 max-w-[40%] object-contain" />
-                    : <span className="xb-head text-xs text-gray-300">No logo</span>}
-                  <HubRagSummary health={p.health} />
-                </div>
-                <div className="xb-head text-base mt-3 truncate">{p.name || "Untitled program"}</div>
-                <div className="text-xs text-gray-400 mt-1">Week ending {p.weekEnding || "—"} · Rev {p.rev}</div>
-              </button>
-            ))}
-          </div>
-        )}
-      </main>
-    </div>
+    </>
   );
 }

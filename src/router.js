@@ -16,3 +16,20 @@ export function navigate(path) {
   window.history.pushState({}, "", path);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
+
+// Path builders — single source of truth for every /program/:id/... URL shape,
+// so call sites never hand-assemble template strings.
+export function programPath(programId) {
+  return `/program/${encodeURIComponent(programId)}`;
+}
+export function programTeamPath(programId) {
+  return `${programPath(programId)}/team`;
+}
+export function programContactsPath(programId) {
+  return `${programPath(programId)}/contacts`;
+}
+export const PROJECT_PAGES = ["overview", "actions", "program", "risks", "decisions", "reports", "team", "samples"];
+export function projectPath(programId, projectId, page = "overview") {
+  const suffix = page && page !== "overview" ? `/${page}` : "";
+  return `${programPath(programId)}/project/${encodeURIComponent(projectId)}${suffix}`;
+}

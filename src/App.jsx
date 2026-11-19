@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
-import ProgramReviewDashboard, { ShareView, ProgramHub } from "./ProgramReviewDashboard.jsx";
-import { useRoute } from "./router.js";
+import ProgramReviewDashboard, { ShareView, ProgramHub, AccessPage } from "./ProgramReviewDashboard.jsx";
+import { useRoute, navigate } from "./router.js";
 import * as db from "./db.js";
 
 const ACCENT = "#92D050";
@@ -13,7 +13,13 @@ const ACCENT = "#92D050";
 // means it's re-evaluated on every client-side navigation too, so nothing inside the
 // authenticated app could ever client-route its way past this gate into a share URL.
 const SHARE_PATH = /^\/share\/([^/]+)\/?$/;
-const PROGRAM_PATH = /^\/program\/([^/]+)\/?$/;
+// Matches /program/:id and every sub-route under it (/team, /contacts,
+// /project/:projectId/:page) — ProgramReviewDashboard is the single mounted
+// parent for all of them and parses the remainder of the path itself.
+const PROGRAM_PATH = /^\/program\/([^/]+)(?:\/.*)?$/;
+// Reachable from anywhere (profile menu, both hub and per-program) rather than
+// only via the hub's own local view toggle, which AccessPage also still uses.
+const ACCESS_PATH = /^\/access\/?$/;
 
 export default function App() {
   const path = useRoute();
@@ -66,12 +72,19 @@ function AuthenticatedApp() {
     return <SetPasswordScreen onDone={checkAccess} onSignOut={onSignOut} />;
   }
 
+  // Non-admins visiting /access directly fall through to the hub below rather
+  // than being shown anything — same "no sane destination" fallback used for
+  // an unknown project/page inside ProgramReviewDashboard.
+  if (ACCESS_PATH.test(path) && access.isAdmin) {
+    return <AccessPage onBack={() => navigate("/")} />;
+  }
+
   const programMatch = path.match(PROGRAM_PATH);
   if (programMatch) {
     return <ProgramReviewDashboard session={session} onSignOut={onSignOut} isAdmin={access.isAdmin} authProvider={access.provider} programId={decodeURIComponent(programMatch[1])} />;
   }
   // Land here after sign-in (and on any other path) — pick a program, then go to /program/:id.
-  return <ProgramHub onSignOut={onSignOut} isAdmin={access.isAdmin} authProvider={access.provider} />;
+  return <ProgramHub session={session} onSignOut={onSignOut} isAdmin={access.isAdmin} authProvider={access.provider} />;
 }
 
 const MIN_PASSWORD_LEN = 12;

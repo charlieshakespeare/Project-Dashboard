@@ -960,17 +960,23 @@ export async function getSharedProgram(token) {
     the same row don't drop the earlier one). */
 export function createPatchDebouncer(delay = 400) {
   const pending = new Map();
+  const savers = new Map();
   const timers = new Map();
+  function run(key) {
+    clearTimeout(timers.get(key));
+    timers.delete(key);
+    const merged = pending.get(key);
+    const save = savers.get(key);
+    pending.delete(key);
+    savers.delete(key);
+    if (merged && save) save(merged);
+  }
   function schedule(key, patch, save) {
     const merged = { ...(pending.get(key) || {}), ...patch };
     pending.set(key, merged);
+    savers.set(key, save); // always the most recent closure for this key
     clearTimeout(timers.get(key));
-    const t = setTimeout(() => {
-      pending.delete(key);
-      timers.delete(key);
-      save(merged);
-    }, delay);
-    timers.set(key, t);
+    timers.set(key, setTimeout(() => run(key), delay));
   }
   // Drop any pending write for `key` — call before deleting a row so a stale
   // debounced update can't fire against a row that no longer exists.
@@ -978,6 +984,14 @@ export function createPatchDebouncer(delay = 400) {
     clearTimeout(timers.get(key));
     timers.delete(key);
     pending.delete(key);
+    savers.delete(key);
+  };
+  // Force a pending write through immediately instead of waiting out the delay —
+  // call with no key on route change, since navigating away must not drop an
+  // in-flight edit just because its debounce window hasn't elapsed yet.
+  schedule.flush = (key) => {
+    if (key !== undefined) { if (timers.has(key)) run(key); return; }
+    for (const k of Array.from(timers.keys())) run(k);
   };
   return schedule;
 }
