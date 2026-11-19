@@ -23,7 +23,9 @@ This is a Vite + React + Tailwind v4 app (`@tailwindcss/vite` plugin, no `tailwi
 - [src/supabaseClient.js](src/supabaseClient.js) — single `supabase` client built from the two `VITE_*` env vars.
 - [src/format.js](src/format.js) — `formatMoney` / `parseMoneyInput` — the only place money display and shorthand parsing (`3.95m`, `840k`) live.
 - [src/db.js](src/db.js) — **all** Supabase reads/writes live here. Components only ever call functions from this module; it owns the camelCase (component) ↔ snake_case (Postgres column) mapping and never lets that leak out. Also owns `createPatchDebouncer`, used to coalesce rapid field edits into one write per row per 400ms.
-- [src/ProgramReviewDashboard.jsx](src/ProgramReviewDashboard.jsx) — the actual app: `ProgramHub` (landing), `ShareView` (public read-only), top bar, left nav, `Overview`, `ProjectView`, `TeamView`, and the print-only `PrintReport`, all in one file.
+- [src/ProgramReviewDashboard.jsx](src/ProgramReviewDashboard.jsx) — the actual app: `ProgramHub` (landing), `ShareView` (public read-only), top bar, left nav, `Overview`, `ProjectView`, `TeamView`, `ProjectMap`/`LocationField` (Mapbox), and the print-only `PrintReport`, all in one file.
+- [src/exportPdf.js](src/exportPdf.js) — lazy-imported by `handleExport` in `ProgramReviewDashboard.jsx` only when the Export button is clicked. `paginateReport()` first re-paginates the live DOM against real measured heights (see below), then rasterizes each resulting `.pdf-page` via `html2canvas` and assembles them into an A4 PDF with `jsPDF`. `EXPORT_PRESETS` (`compact`/`standard`/`hires`) control render scale and JPEG quality; `compact` additionally steps quality down until the blob fits under `emailTarget` bytes. `preResolveColors()` walks the DOM and inlines any `oklch()`/`color()` values as resolved `rgb()` first, since html2canvas can't parse the color functions Tailwind v4 emits.
+  - **Pagination**: native CSS `break-before`/`break-inside` (used for the browser's own print dialog) is invisible to html2canvas, which just rasterizes whatever DOM height a `.pdf-page` section happens to have — so `paginateReport()` re-lays-out each section against `CONTENT_H_PX` before rasterizing. Direct children need a `data-pdf-block` attribute to participate: `"atomic"` moves as a whole onto a fresh page if it doesn't fit; `"group"` (a labelled table, marked with `data-pdf-group-label` on the label and `data-pdf-row` on each `<tbody>` row) may split row-by-row across pages instead, repeating `<thead>` (and, on the last page, `<tfoot>`) on each continuation via `splitGroup()`. A page created mid-section clones the `[data-pdf-header-template]` node (declared once near the top of `PrintReport`) onto itself first. `sliceCanvas()` is the last-resort fallback for a single block still taller than one page after pagination (e.g. an oversized image). Any new content added to `PrintReport` needs one of the two `data-pdf-block` values or it won't paginate — it'll just get cut off at the page edge.
 - [schema.sql](schema.sql) — base Postgres schema (tables, enums, RLS, `roll_program_week()`). Run first in a new Supabase project.
 - [supabase/migrations/](supabase/migrations/) — sequential follow-on SQL pasted into the Supabase SQL editor in order after `schema.sql`. There is no migration tool.
   - `0002_since_last_week.sql` — `since_*` overview columns
@@ -33,6 +35,8 @@ This is a Vite + React + Tailwind v4 app (`@tailwindcss/vite` plugin, no `tailwi
   - `0006_project_editors.sql` — project-level editor permissions
   - `0007_program_share.sql` — public share-link feature (`share_token`, `share_enabled`, `get_shared_program()`)
   - `0008_contract_type_and_design_status_text.sql` — contract type + design status text fields
+  - `0009_seed_mnh_phases.sql` — one-off data seed (not schema): backfills default `phases` onto existing projects for a specific program that predates the phases feature. Idempotent (only touches projects with zero phases); not something a new project needs to run.
+  - **Gap:** `db.js` reads/writes `programs.allow_tbc_value` (the TBC budget toggle, see below) but no migration in this folder — and no definition in `schema.sql` — creates that column. It must have been added by hand in the live Supabase project. A fresh project needs `alter table programs add column allow_tbc_value boolean not null default false;` before that feature will work.
 - [supabase/members_admin.sql](supabase/members_admin.sql) — RPCs (`add_program_member`, `list_program_members`, `remove_program_member`, `set_project_pm`) backing the Team view.
 - [supabase/bootstrap.sql](supabase/bootstrap.sql) — one-time script to seed a program + 4 starter projects and make a given email its lead.
 
@@ -45,11 +49,11 @@ In-memory shape (what `db.loadProgramData()` returns and what `ProgramReviewDash
 ```
 state = {
   program: { id, name, weekEnding, rev, logos: { consultant, client },
-             shareEnabled, shareToken },
+             shareEnabled, shareToken, allowTbcValue },
   sinceLastWeek: { met, slipped, risks },
   priorities: [string x5],
   projects: [ { id, pmId, name, phase, health, trend, variance, nextMilestone, nextDate,
-                contractStatus, contractType, budgetStage1/2, budgetAmount, budgetHealth,
+                contractStatus, contractType, budgetStage1/2, budgetAmount, budgetHealth, budgetTbc,
                 commitments, payments, designStatus, riskHealth,
                 startDate, pcDate, topRisk, keyRisks: [{ id, item, owner, treatment, decision_needed }],
                 approvals: [{ id, name, status, date }],
@@ -61,7 +65,7 @@ state = {
 }
 ```
 
-Fields without their own column (`keyRisks`, `approvals`, `phases`, `lat`, `lng`, `address`) are stored in the `extra` JSONB column on `projects`. Any new field that doesn't justify a column goes there; anything that needs to be queried/indexed gets its own column.
+Fields without their own column (`keyRisks`, `approvals`, `phases`, `lat`, `lng`, `address`, `budgetTbc`) are stored in the `extra` JSONB column on `projects`. Any new field that doesn't justify a column goes there; anything that needs to be queried/indexed gets its own column.
 
 `keyRisks`, `approvals`, and `phases` have each gone through shape changes — old rows are lazily migrated on read by `migrateKeyRisks`, `migrateApprovals`, and `migratePhases` in `db.js` rather than rewritten in place. The migrators are the source of truth for backward compat.
 
@@ -77,11 +81,14 @@ There's no reducer — every mutation in `ProgramReviewDashboard.jsx` follows th
 - `ProgramHub` — landing screen after sign-in. Lists all programs the user belongs to (with RAG health breakdown). Navigates to `/program/:id` on selection.
 - `ShareView` — public, no-login, read-only view rendered at `/share/:token`. Resolved in `App.jsx` before the auth check so it's never behind the login gate. The Postgres `get_shared_program()` security-definer function is the only surface anon can call; it deliberately excludes budget amounts, actions, key risks, approvals, owner names, and commitments/payments.
 - `Overview` — program-level roll-up: "since last week" notes, the inline-editable project table, and the 5 agreed priorities.
-- `ProjectView` — per-project detail: status cards (program/budget/risk health lights), the `ConstructionTimeline` (plots overlapping `phases` between `startDate`/`pcDate`), key risks register, approvals list, the grouped actions/decisions table (New / Carried over / Closed), and two `CodeList` tables for milestones/decisions using `CODES` (`P`/`C`/`IP`/`A`/`R`/`V`/`PA`). Risks, approvals, and phases are all reorderable via up/down buttons (`moveItem` helper, `ReorderButtons` component).
+- `ProjectView` — per-project detail: status cards (program/budget/risk health lights), the `ConstructionTimeline` (plots overlapping `phases` between `startDate`/`pcDate`), key risks register, approvals list, the grouped actions/decisions table (New / Carried over / Closed), and two `CodeList` tables for milestones/decisions using `CODES` (`P`/`C`/`IP`/`A`/`R`/`V`/`PA`). Risks, approvals, and phases are all reorderable via up/down buttons (`moveItem` helper, `ReorderButtons` component). Wrapped in `ProjectErrorBoundary` (class component) in `App`'s render so a crash on one project's data doesn't blank the whole dashboard — it catches and shows an inline error instead.
 - `TeamView` — program membership (add/remove by email, lead-only) and per-project PM assignment.
+- `ProjectMap` (Overview) and `LocationField` (per-project address search) both depend on `VITE_MAPBOX_TOKEN` and degrade to a text hint when it's unset. `ProjectMap` plots all located projects (`lat`/`lng`) as RAG-coloured markers, fanning out markers that share a spot; `LocationField` debounce-queries the Mapbox Geocoding API biased to Australia (`AU_CENTER`) and writes `{ lat, lng, address }` back through `onChange`. The print report uses `buildStaticMapUrl()` (Mapbox Static Images API) instead of a live map, since it renders to an `<img>`.
+- Export (top bar) renders `PrintReport` to a PDF client-side via the lazy-loaded [src/exportPdf.js](src/exportPdf.js) — see Module layout above. The chosen preset is persisted to `localStorage` (`xb-export-preset`).
 - Contract type (`construct_only` | `design_construct`) drives which design stages appear in the stepper via `CONTRACT_STAGES` / `stagesFor()` — add a new contract type there and both the dropdown and stepper update automatically.
 - RAG health (`RAG`/`RAG_ORDER`: green/amber/red) and trend (`TREND`/`TREND_ORDER`: up/flat/down) are click-to-cycle chips everywhere they appear. Budget health and risk health reuse the same RAG cycling (`LightDot` component).
 - `variance` ("schedule vs plan") is deliberately free text, not a % — projects sit at different phases so % comparable across them.
+- Budget amount can be marked "TBC" instead of a number (`BudgetInput` component) when `program.allowTbcValue` is on; the toggle only shows when the field is empty, since a number and TBC are mutually exclusive — setting one clears the other (`budgetTbc` and `budgetAmount` in the same patch).
 - Action `status` (`"new" | "carried"`) is independent of the `closed` boolean.
 - "Roll to next week" (`rollWeek` → `db.rollProgramWeek` → the `roll_program_week` RPC, lead-only) is destructive and confirmed client-side: closed actions are deleted, open actions flip to `carried`, and `rev`/`week_ending` bump — all done atomically in Postgres, not by separate client writes.
 - Brand colour is `ACCENT = "#92D050"`; RAG intentionally keeps amber/red as the only non-brand colours since the colour itself is the signal.
