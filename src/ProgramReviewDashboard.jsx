@@ -109,10 +109,16 @@ const CSS = `
 .xb-accent:hover{background:#83BC46}
 .xb-navactive{background:#F1F8E6 !important;border-color:${ACCENT} !important;color:#3F6B16 !important}
 .xb-root input::placeholder,.xb-root textarea::placeholder{color:#cbd5e1}
+::highlight(xb-search){background:rgba(146,208,80,0.35)}
+::highlight(xb-search-current){background:${ACCENT};color:#000}
+[data-xb-search-hit]{outline:2px solid rgba(146,208,80,0.6);outline-offset:1px}
+[data-xb-search-current]{outline:2px solid ${ACCENT};outline-offset:2px}
 @media print {
   @page { size: A4 portrait; margin: 14mm; }
   body { margin: 0 !important; }
   body, .xb-root { background: #fff !important; min-height: 0 !important; }
+  ::highlight(xb-search), ::highlight(xb-search-current) { background: transparent; }
+  [data-xb-search-hit], [data-xb-search-current] { outline: none; }
 }
 `;
 
@@ -502,13 +508,6 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     <span className="xb-head text-[15px]">{state.program.name}</span>
   );
 
-  // TODO: Stage 2 — find-and-highlight search within the current page's content.
-  const topBarRight = isProjectContext ? (
-    <div className="flex items-center gap-1.5 rounded bg-gray-800 px-2 py-1 text-xs text-gray-500">
-      <Search size={13} /> Search this page
-    </div>
-  ) : null;
-
   const banner = notice ? (
     <div className="flex items-center justify-between gap-3 bg-red-50 text-red-700 text-xs px-4 py-2 border-b border-red-100">
       <span>{notice}</span>
@@ -531,7 +530,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
 
   return (
     <>
-      <AppShell navItems={navItems} topBarContent={topBarContent} topBarRight={topBarRight} banner={banner}
+      <AppShell navItems={navItems} topBarContent={topBarContent} banner={banner}
         profileMenuSections={profileMenuSections} user={profileUser}>
         {mainContent}
       </AppShell>
@@ -556,10 +555,277 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   );
 }
 
+/* ---------- find-and-highlight search (Stage 2) ---------- */
+function isElementRendered(el) {
+  if (!el || el.hidden) return false;
+  if (el.getAttribute("aria-hidden") === "true") return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden") return false;
+  return el.getClientRects().length > 0;
+}
+// <input> types whose .value is meaningful prose/short-text to search — excludes
+// checkbox/radio/file/color/range/hidden/button/submit/reset/image.
+const TEXT_LIKE_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "number", "password", "date", "datetime-local", "month", "week", "time", ""]);
+
+// Walks `rootRef.current` for `term` across both rendered text and the live
+// values of input/textarea/select fields (most of this dashboard's content is
+// in the latter). Never mutates a field's value — matches are surfaced via
+// data-xb-search-hit/-current attributes we add and remove ourselves, and via
+// the CSS Custom Highlight API for text (falling back to the window selection
+// for the current match where that API isn't supported).
+function useFindInPage(rootRef, term) {
+  const [count, setCount] = useState(0);
+  const [index, setIndex] = useState(0);
+  const [capped, setCapped] = useState(false);
+  const matchesRef = useRef([]);
+  const indexRef = useRef(0);
+  const highlightSupported = typeof CSS !== "undefined" && typeof CSS.highlights !== "undefined" && typeof Highlight !== "undefined";
+
+  const clearMarks = useCallback(() => {
+    const root = rootRef.current;
+    if (highlightSupported) {
+      CSS.highlights.delete("xb-search");
+      CSS.highlights.delete("xb-search-current");
+    }
+    root?.querySelectorAll("[data-xb-search-hit]").forEach((el) => {
+      el.removeAttribute("data-xb-search-hit");
+      el.removeAttribute("data-xb-search-current");
+    });
+  }, [rootRef, highlightSupported]);
+
+  const showCurrent = useCallback((i) => {
+    const matches = matchesRef.current;
+    matches.forEach((m) => { if (m.type === "field") m.el.removeAttribute("data-xb-search-current"); });
+    const current = matches[i];
+    if (!current) { if (highlightSupported) CSS.highlights.delete("xb-search-current"); return; }
+    if (current.type === "field") {
+      current.el.setAttribute("data-xb-search-current", "");
+      current.el.scrollIntoView({ block: "center" });
+      if (highlightSupported) CSS.highlights.delete("xb-search-current");
+    } else {
+      current.range.startContainer.parentElement?.scrollIntoView({ block: "center" });
+      if (highlightSupported) {
+        CSS.highlights.set("xb-search-current", new Highlight(current.range));
+      } else {
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        try { sel?.addRange(current.range.cloneRange()); } catch { /* selection API can reject a stale range — not fatal */ }
+      }
+    }
+  }, [highlightSupported]);
+
+  const runSearch = useCallback(() => {
+    const root = rootRef.current;
+    const needle = term.trim().toLowerCase();
+    clearMarks();
+
+    if (!root || needle.length < 2) {
+      matchesRef.current = [];
+      indexRef.current = 0;
+      setCount(0);
+      setCapped(false);
+      setIndex(0);
+      return;
+    }
+
+    const matches = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return NodeFilter.FILTER_REJECT;
+        if (parent.tagName === "SCRIPT" || parent.tagName === "STYLE" || parent.tagName === "TEXTAREA") return NodeFilter.FILTER_REJECT;
+        if (parent.closest("[data-search-exclude]")) return NodeFilter.FILTER_REJECT;
+        if (!isElementRendered(parent)) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    let node;
+    while (matches.length < 500 && (node = walker.nextNode())) {
+      const lower = node.textContent.toLowerCase();
+      let from = 0, idx;
+      while (matches.length < 500 && (idx = lower.indexOf(needle, from)) !== -1) {
+        const range = document.createRange();
+        range.setStart(node, idx);
+        range.setEnd(node, idx + needle.length);
+        matches.push({ type: "text", range });
+        from = idx + needle.length;
+      }
+    }
+
+    if (matches.length < 500) {
+      for (const el of root.querySelectorAll("input, textarea, select")) {
+        if (matches.length >= 500) break;
+        if (el.closest("[data-search-exclude]")) continue;
+        if (!isElementRendered(el)) continue;
+        let value;
+        if (el.tagName === "SELECT") value = el.options[el.selectedIndex]?.text ?? "";
+        else if (el.tagName === "TEXTAREA") value = el.value ?? "";
+        else if (TEXT_LIKE_INPUT_TYPES.has(el.type)) value = el.value ?? "";
+        else continue;
+        if (value.toLowerCase().includes(needle)) matches.push({ type: "field", el });
+      }
+    }
+
+    // Document order, so next/prev walks the page top to bottom regardless of
+    // whether a given match came from the text pass or the field pass above.
+    matches.sort((a, b) => {
+      const na = a.type === "text" ? a.range.startContainer : a.el;
+      const nb = b.type === "text" ? b.range.startContainer : b.el;
+      if (na === nb) return 0;
+      return na.compareDocumentPosition(nb) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+    });
+
+    // Keep the same match selected across a re-run (e.g. typing more of the
+    // term) if it still exists, rather than always snapping back to the first.
+    const prevMatch = matchesRef.current[indexRef.current];
+    let nextIndex = 0;
+    if (prevMatch) {
+      const samePos = matches.findIndex((m) => m.type === prevMatch.type && (
+        m.type === "field"
+          ? m.el === prevMatch.el
+          : m.range.startContainer === prevMatch.range.startContainer && m.range.startOffset === prevMatch.range.startOffset
+      ));
+      if (samePos !== -1) nextIndex = samePos;
+    }
+    nextIndex = matches.length ? Math.min(nextIndex, matches.length - 1) : 0;
+
+    matchesRef.current = matches;
+    indexRef.current = nextIndex;
+    setCount(matches.length);
+    setCapped(matches.length >= 500);
+    setIndex(nextIndex);
+
+    if (highlightSupported) {
+      const textRanges = matches.filter((m) => m.type === "text").map((m) => m.range);
+      if (textRanges.length) CSS.highlights.set("xb-search", new Highlight(...textRanges));
+    }
+    matches.forEach((m) => { if (m.type === "field") m.el.setAttribute("data-xb-search-hit", ""); });
+    showCurrent(nextIndex);
+  }, [term, rootRef, highlightSupported, clearMarks, showCurrent]);
+
+  useEffect(() => { runSearch(); }, [runSearch]);
+
+  // Value edits don't trigger DOM mutations on their own, so both an "input"
+  // listener and a MutationObserver are needed to catch every way the page's
+  // content can change out from under an active search. Observing only
+  // childList/characterData (never attributes) keeps our own data-attribute
+  // writes above from re-triggering this.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    let t;
+    const scheduleRerun = () => { clearTimeout(t); t = setTimeout(runSearch, 250); };
+    const mo = new MutationObserver(scheduleRerun);
+    mo.observe(root, { childList: true, characterData: true, subtree: true });
+    root.addEventListener("input", scheduleRerun);
+    root.addEventListener("change", scheduleRerun);
+    return () => {
+      clearTimeout(t);
+      mo.disconnect();
+      root.removeEventListener("input", scheduleRerun);
+      root.removeEventListener("change", scheduleRerun);
+    };
+  }, [rootRef, runSearch]);
+
+  useEffect(() => clearMarks, [clearMarks]);
+
+  const go = useCallback((dir) => {
+    const matches = matchesRef.current;
+    if (matches.length === 0) return;
+    const next = (indexRef.current + dir + matches.length) % matches.length;
+    indexRef.current = next;
+    setIndex(next);
+    showCurrent(next);
+  }, [showCurrent]);
+
+  const next = useCallback(() => go(1), [go]);
+  const prev = useCallback(() => go(-1), [go]);
+  const clear = useCallback(() => {
+    clearMarks();
+    matchesRef.current = [];
+    indexRef.current = 0;
+    setCount(0);
+    setIndex(0);
+    setCapped(false);
+  }, [clearMarks]);
+
+  return { count, index, next, prev, clear, capped };
+}
+
+function SearchBox({ value, onChange, count, index, capped, onNext, onPrev, onClear }) {
+  const inputRef = useRef(null);
+
+  // "/" focuses search from anywhere on the page except while already typing
+  // into some other field — Ctrl/Cmd+F is never intercepted.
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement;
+      const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+      if (typing) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleKeyDown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (e.shiftKey) onPrev(); else onNext();
+    } else if (e.key === "Escape") {
+      onClear();
+      e.currentTarget.blur();
+    }
+  };
+
+  const hasTerm = value.trim().length >= 2;
+  const label = !hasTerm ? "" : count === 0 ? "No matches" : `${index + 1} of ${capped ? `${count}+` : count}`;
+
+  return (
+    <div className="flex items-center gap-1.5 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">
+      <Search size={13} className="text-gray-500 shrink-0" />
+      <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={handleKeyDown}
+        placeholder="Search this page… (/)" className="w-40 bg-transparent outline-none placeholder:text-gray-500" />
+      {label && <span aria-live="polite" className="shrink-0 text-gray-500 whitespace-nowrap">{label}</span>}
+      {value && (
+        <>
+          <button onClick={onPrev} title="Previous (Shift+Enter)" className="text-gray-500 hover:text-white"><ChevronUp size={13} /></button>
+          <button onClick={onNext} title="Next (Enter)" className="text-gray-500 hover:text-white"><ChevronDown size={13} /></button>
+          <button onClick={onClear} title="Clear" className="text-gray-500 hover:text-white"><X size={13} /></button>
+        </>
+      )}
+    </div>
+  );
+}
+
 /* ---------- app shell: shared top bar + sidebar + content slot ---------- */
 // Used by ProgramReviewDashboard's main render and by ProgramHub — NOT by
 // ShareView, which keeps its own separate <style>{CSS}</style> copy untouched.
-function AppShell({ navItems, topBarContent, topBarRight, banner, profileMenuSections, user, children }) {
+function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, children }) {
+  const rootRef = useRef(null);
+  const path = useRoute();
+  const [rawTerm, setRawTerm] = useState("");
+  const [term, setTerm] = useState("");
+  const search = useFindInPage(rootRef, term);
+
+  useEffect(() => {
+    const t = setTimeout(() => setTerm(rawTerm), 150);
+    return () => clearTimeout(t);
+  }, [rawTerm]);
+
+  // Search state lives here (not in whatever page is showing) specifically so
+  // a route change clears it — the page content it was searching is about to
+  // unmount anyway.
+  useEffect(() => {
+    setRawTerm("");
+    setTerm("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
+
+  const clearSearch = () => { setRawTerm(""); setTerm(""); search.clear(); };
+
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
@@ -567,7 +833,10 @@ function AppShell({ navItems, topBarContent, topBarRight, banner, profileMenuSec
         <header className="sticky top-0 z-10 bg-black text-white">
           <div className="flex items-center gap-4 px-5 py-3">
             {topBarContent}
-            <div className="ml-auto flex items-center gap-2">{topBarRight}</div>
+            <div className="ml-auto flex items-center gap-2">
+              <SearchBox value={rawTerm} onChange={setRawTerm} count={search.count} index={search.index}
+                capped={search.capped} onNext={search.next} onPrev={search.prev} onClear={clearSearch} />
+            </div>
           </div>
         </header>
 
@@ -589,7 +858,7 @@ function AppShell({ navItems, topBarContent, topBarRight, banner, profileMenuSec
             <ProfileMenu sections={profileMenuSections} user={user} />
           </nav>
 
-          <main className="flex-1 min-w-0 p-6">{children}</main>
+          <main ref={rootRef} data-search-root className="flex-1 min-w-0 p-6">{children}</main>
         </div>
       </div>
     </div>
