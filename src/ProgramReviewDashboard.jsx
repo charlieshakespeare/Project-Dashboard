@@ -3,7 +3,7 @@ import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
-  ShieldCheck, Settings,
+  ShieldCheck, Settings, DollarSign,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -520,7 +520,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     : isContactsRoute
     ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
     : active
-    ? <ProjectPageSwitch active={active} page={page} program={state.program} contacts={state.contacts} addContact={addContact}
+    ? <ProjectPageSwitch active={active} page={page} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
         setProject={setProject} schedule={schedule} notify={notify} reload={reload}
         setClientPm={setClientPm} removeClientPm={removeClientPm}
         seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
@@ -1910,17 +1910,17 @@ function useProjectMutations(p, { setProject, schedule, notify, reload }) {
 // Owns the ProjectErrorBoundary and picks which of the 8 project pages to
 // render for the current route — the single place that mounts exactly one
 // page at a time, so useProjectMutations is called here, once.
-function ProjectPageSwitch({ active, page, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
+function ProjectPageSwitch({ active, page, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
   const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
   return (
     <ProjectErrorBoundary key={`${active.id}:${page}`}>
       {page === "overview" ? (
-        <ProjectOverviewPage p={active} program={program} setProject={setProject} />
+        <ProjectOverviewPage p={active} program={program} programId={programId} setProject={setProject} />
       ) : page === "actions" ? (
         <ActionsPage p={active} contacts={contacts} addContact={addContact}
           setAction={mutations.setAction} addAction={mutations.addAction} removeAction={mutations.removeAction} />
       ) : page === "program" ? (
-        <ProjectProgramPage p={active} setProject={setProject}
+        <ProjectProgramPage p={active} program={program} setProject={setProject}
           setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
       ) : page === "risks" ? (
         <RisksPage p={active} setProject={setProject} />
@@ -1938,13 +1938,218 @@ function ProjectPageSwitch({ active, page, program, contacts, addContact, setPro
   );
 }
 
-function ProjectOverviewPage({ p, program, setProject }) {
+// Column span lookup for the widget grid below — literal class strings (not a
+// template-interpolated one) so Tailwind's static scanner actually generates
+// them; keyed by WIDGET_REGISTRY's defaultLayout.w.
+const WIDGET_COL_SPAN = {
+  2: "col-span-12 sm:col-span-6 xl:col-span-2",
+  3: "col-span-12 sm:col-span-6 xl:col-span-3",
+  6: "col-span-12 sm:col-span-6 xl:col-span-6",
+};
+
+// Strict ISO-date overdue check against the structured `dueDate` field,
+// skipping when it's null — distinct from the pre-existing free-text-tolerant
+// isOverdue(due)/parseDueDate(due) below, which PrintReport's KeyActionsSummary
+// already uses and which stays untouched.
+function isOverdueByDate(dueDate) {
+  if (!dueDate) return false;
+  const t = Date.parse(dueDate);
+  if (Number.isNaN(t)) return false;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  return t < startOfToday.getTime();
+}
+
+function WidgetCard({ title, icon: Icon, to, children }) {
+  return (
+    <button onClick={() => navigate(to)}
+      className="group flex h-full w-full flex-col rounded-lg border border-gray-200 bg-white p-3 text-left transition-colors hover:border-[#92D050] focus-visible:border-[#92D050] focus-visible:outline-none">
+      <div className="flex items-center gap-1.5 text-gray-400">
+        <Icon size={14} />
+        <span className="xb-head text-[11px] uppercase tracking-wide">{title}</span>
+        <span className="ml-auto text-gray-300 group-hover:text-black transition-colors">→</span>
+      </div>
+      <div className="mt-2 flex-1 text-sm text-black">{children}</div>
+    </button>
+  );
+}
+
+function ProgramWidget({ project: p, to, title, icon }) {
+  const start = parseISODate(p.startDate), pc = parseISODate(p.pcDate);
+  const daysToPc = pc != null ? Math.ceil((pc - Date.now()) / 86400000) : null;
+  const hasPhases = (p.phases ?? []).length > 0;
+  const upcoming = (p.milestones ?? [])
+    .filter((m) => (m.name || m.date) && parseISODate(m.date) != null && parseISODate(m.date) >= Date.now())
+    .sort((a, b) => parseISODate(a.date) - parseISODate(b.date))
+    .slice(0, 2);
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="text-gray-700">{p.phase || "No phase set"}</div>
+      {hasPhases && (
+        <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-gray-100">
+          {p.phases.map((ph, i) => <span key={ph.id} className="h-full flex-1" style={{ background: PHASE_PALETTE[i % PHASE_PALETTE.length] }} />)}
+        </div>
+      )}
+      <div className="mt-2 text-xs text-gray-400">
+        {start != null || pc != null ? `${formatDateLabel(p.startDate)} → ${formatDateLabel(p.pcDate)}` : "No dates set"}
+        {daysToPc != null && <span className={daysToPc < 0 ? "ml-1.5 text-red-500" : "ml-1.5"}>({daysToPc < 0 ? `${Math.abs(daysToPc)}d overdue` : `${daysToPc}d to PC`})</span>}
+      </div>
+      {upcoming.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-xs text-gray-500">
+          {upcoming.map((m) => <li key={m.id} className="truncate">{m.name || "Untitled"} · {formatDateLabel(m.date)}</li>)}
+        </ul>
+      )}
+    </WidgetCard>
+  );
+}
+
+function ActionsWidget({ project: p, to, title, icon }) {
+  const open = p.actions.filter((a) => !a.closed);
+  const overdue = open.filter((a) => isOverdueByDate(a.dueDate));
+  const next3 = [...open].filter((a) => a.dueDate).sort((a, b) => Date.parse(a.dueDate) - Date.parse(b.dueDate)).slice(0, 3);
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="flex items-baseline gap-3">
+        <span className="xb-head text-xl">{open.length}</span><span className="text-xs text-gray-400">open</span>
+        {overdue.length > 0 && <span className="xb-head text-xs text-red-500">{overdue.length} overdue</span>}
+      </div>
+      {next3.length === 0 ? (
+        <p className="mt-2 text-xs text-gray-300">No open actions.</p>
+      ) : (
+        <ul className="mt-2 space-y-1 text-xs text-gray-500">
+          {next3.map((a) => <li key={a.id} className="truncate">{a.text || "Untitled"} · {a.owner || "Unassigned"}</li>)}
+        </ul>
+      )}
+    </WidgetCard>
+  );
+}
+
+// No per-risk rating/colour exists on this register (confirmed: keyRisks is
+// { id, item, owner, treatment, decision_needed } only) — this surfaces the
+// one risk colour that does exist (the project-level riskHealth RAG dot) plus
+// the register's own existing order, rather than inventing a rating.
+function RisksWidget({ project: p, to, title, icon }) {
+  const top3 = p.keyRisks.filter((r) => r.item).slice(0, 3);
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="flex items-center gap-2">
+        <span className="xb-head text-xl">{p.keyRisks.length}</span>
+        <LightDot value={p.riskHealth} title="Risk" />
+      </div>
+      {top3.length === 0 ? (
+        <p className="mt-2 text-xs text-gray-300">No risks logged.</p>
+      ) : (
+        <ul className="mt-2 space-y-1 text-xs text-gray-500">
+          {top3.map((r) => <li key={r.id} className="truncate">{r.item}</li>)}
+        </ul>
+      )}
+    </WidgetCard>
+  );
+}
+
+function DecisionsWidget({ project: p, to, title, icon }) {
+  const latest3 = [...p.decisions].filter((d) => d.name)
+    .sort((a, b) => (parseISODate(b.date) ?? 0) - (parseISODate(a.date) ?? 0))
+    .slice(0, 3);
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="xb-head text-xl">{p.decisions.length}</div>
+      {latest3.length === 0 ? (
+        <p className="mt-2 text-xs text-gray-300">No decisions logged.</p>
+      ) : (
+        <ul className="mt-2 space-y-1 text-xs text-gray-500">
+          {latest3.map((d) => <li key={d.id} className="truncate">{d.name}</li>)}
+        </ul>
+      )}
+    </WidgetCard>
+  );
+}
+
+// Read-only — editing the budget now lives on the Program page's "Project
+// details" section below.
+function BudgetWidget({ project: p, program, to, title, icon }) {
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="flex items-center gap-2">
+        <span className="xb-head">{program.allowTbcValue && p.budgetTbc ? "TBC" : formatMoney(p.budgetAmount)}</span>
+        <LightDot value={p.budgetHealth} title="Budget" />
+      </div>
+    </WidgetCard>
+  );
+}
+
+function TeamWidget({ project: p, to, title, icon }) {
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      {p.clientPm ? (
+        <>
+          <div className="truncate">{p.clientPm.name}</div>
+          {p.clientPm.organisation && <div className="text-xs text-gray-400 truncate">{p.clientPm.organisation}</div>}
+        </>
+      ) : (
+        <p className="text-xs text-gray-300">No client PM assigned.</p>
+      )}
+    </WidgetCard>
+  );
+}
+
+// Link-only: sample item data isn't part of the project object this page
+// already has (it's fetched separately, only inside the Samples page itself),
+// and the one view that looks purpose-built for a summary like this
+// (v_sample_weekly_brief) isn't defined in this repo's SQL and isn't consumed
+// anywhere today, so its columns can't be confirmed from the code alone.
+function SamplesWidget({ to, title, icon }) {
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <p className="text-xs text-gray-400">Open the register →</p>
+    </WidgetCard>
+  );
+}
+
+function ApprovalsWidget({ project: p, to, title, icon }) {
+  const outstanding = p.approvals.find((a) => a.status !== "approved");
+  const approvedCount = p.approvals.filter((a) => a.status === "approved").length;
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <div className="text-xs text-gray-500">{approvedCount} of {p.approvals.length} approved</div>
+      {outstanding ? (
+        <div className="mt-1.5 truncate text-xs text-gray-700">{outstanding.name || "Untitled"}</div>
+      ) : (
+        <p className="mt-1.5 text-xs text-gray-300">{p.approvals.length === 0 ? "No approvals logged." : "All approved."}</p>
+      )}
+    </WidgetCard>
+  );
+}
+
+function ReportsWidget({ to, title, icon }) {
+  return (
+    <WidgetCard to={to} title={title} icon={icon}>
+      <p className="text-xs text-gray-300">Coming soon.</p>
+    </WidgetCard>
+  );
+}
+
+// Single source of truth for the overview widget grid — order here is render
+// order, and defaultLayout is descriptive metadata for the eventual
+// drag/resize dashboard (unused by the static grid below, which just reads
+// .w to pick a column span).
+const WIDGET_REGISTRY = [
+  { key: "program", title: "Program", icon: CalendarDays, page: "program", component: ProgramWidget, defaultLayout: { x: 0, y: 0, w: 6, h: 1 }, isVisible: () => true },
+  { key: "actions", title: "Actions", icon: ListChecks, page: "actions", component: ActionsWidget, defaultLayout: { x: 6, y: 0, w: 3, h: 1 }, isVisible: () => true },
+  { key: "risks", title: "Risks", icon: AlertTriangle, page: "risks", component: RisksWidget, defaultLayout: { x: 9, y: 0, w: 3, h: 1 }, isVisible: () => true },
+  { key: "decisions", title: "Decisions", icon: Check, page: "decisions", component: DecisionsWidget, defaultLayout: { x: 0, y: 1, w: 3, h: 1 }, isVisible: () => true },
+  { key: "budget", title: "Budget", icon: DollarSign, page: "program", component: BudgetWidget, defaultLayout: { x: 3, y: 1, w: 2, h: 1 }, isVisible: () => true },
+  { key: "team", title: "Team", icon: Users, page: "team", component: TeamWidget, defaultLayout: { x: 5, y: 1, w: 2, h: 1 }, isVisible: () => true },
+  { key: "samples", title: "Samples", icon: FlaskConical, page: "samples", component: SamplesWidget, defaultLayout: { x: 7, y: 1, w: 3, h: 1 }, isVisible: () => true },
+  { key: "approvals", title: "Approvals", icon: ShieldCheck, page: "program", component: ApprovalsWidget, defaultLayout: { x: 10, y: 1, w: 2, h: 1 }, isVisible: () => true },
+  { key: "reports", title: "Reports", icon: Printer, page: "reports", component: ReportsWidget, defaultLayout: { x: 0, y: 2, w: 3, h: 1 }, isVisible: () => true },
+];
+
+function ProjectOverviewPage({ p, program, programId, setProject }) {
   const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
   return (
-    <div className="max-w-5xl">
-      <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
-
-      <div className="mt-3 grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div className="max-w-6xl">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card label="Overall Health">
           <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
             className="xb-head rounded px-2.5 py-1 text-sm" style={{ background: rag.bg, color: rag.fg }}>{rag.label}</button>
@@ -1964,35 +2169,15 @@ function ProjectOverviewPage({ p, program, setProject }) {
         </Card>
       </div>
 
-      <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <Card label="Design status">
-          <select value={p.contractType ?? ""} onChange={(e) => {
-              const contractType = e.target.value || null;
-              // Keep the current stage if it's still valid under the new contract type's
-              // sequence (several codes are shared between types); only clear it if not.
-              const designStatus = stagesFor(contractType).includes(p.designStatus) ? p.designStatus : null;
-              setProject(p.id, { contractType, designStatus });
-            }}
-            className="mb-2 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 outline-none">
-            <option value="">Select contract type…</option>
-            {Object.keys(CONTRACT_STAGES).map((key) => <option key={key} value={key}>{CONTRACT_TYPE_LABELS[key]}</option>)}
-          </select>
-          <DesignStepper value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} />
-        </Card>
-        <Card label="Budget">
-          <div className="flex items-center gap-2 text-sm">
-            <BudgetInput
-              value={p.budgetAmount} budgetTbc={p.budgetTbc} allowTbc={program.allowTbcValue}
-              onCommit={(v) => setProject(p.id, { budgetAmount: v })}
-              onToggleTbc={(on) => setProject(p.id, on ? { budgetTbc: true, budgetAmount: null } : { budgetTbc: false })}
-              inputClassName="xb-head w-32"
-            />
-            <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
-          </div>
-        </Card>
-        <Card label="Location">
-          <LocationField lat={p.lat} lng={p.lng} address={p.address} onChange={(loc) => setProject(p.id, loc)} />
-        </Card>
+      <div className="mt-3 grid grid-cols-12 gap-3">
+        {WIDGET_REGISTRY.filter((w) => w.isVisible({ program, project: p })).map((w) => {
+          const Widget = w.component;
+          return (
+            <div key={w.key} className={WIDGET_COL_SPAN[w.defaultLayout.w]}>
+              <Widget project={p} program={program} title={w.title} icon={w.icon} to={projectPath(programId, p.id, w.page)} />
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -2031,14 +2216,49 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
   );
 }
 
-function ProjectProgramPage({ p, setProject, setRow, addRow, moveRow, removeRow }) {
+function ProjectProgramPage({ p, program, setProject, setRow, addRow, moveRow, removeRow }) {
   return (
     <div className="max-w-5xl">
-      <ConstructionTimeline p={p} setProject={setProject} />
-      <PhaseEditor p={p} setProject={setProject} />
-      <ApprovalsBlock p={p} setProject={setProject} />
+      <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
+
+      <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <Card label="Design status">
+          <select value={p.contractType ?? ""} onChange={(e) => {
+              const contractType = e.target.value || null;
+              // Keep the current stage if it's still valid under the new contract type's
+              // sequence (several codes are shared between types); only clear it if not.
+              const designStatus = stagesFor(contractType).includes(p.designStatus) ? p.designStatus : null;
+              setProject(p.id, { contractType, designStatus });
+            }}
+            className="mb-2 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 outline-none">
+            <option value="">Select contract type…</option>
+            {Object.keys(CONTRACT_STAGES).map((key) => <option key={key} value={key}>{CONTRACT_TYPE_LABELS[key]}</option>)}
+          </select>
+          <DesignStepper value={p.designStatus} stages={stagesFor(p.contractType)} onChange={(v) => setProject(p.id, { designStatus: v })} />
+        </Card>
+        <Card label="Budget">
+          <div className="flex items-center gap-2 text-sm">
+            <BudgetInput
+              value={p.budgetAmount} budgetTbc={p.budgetTbc} allowTbc={program.allowTbcValue}
+              onCommit={(v) => setProject(p.id, { budgetAmount: v })}
+              onToggleTbc={(on) => setProject(p.id, on ? { budgetTbc: true, budgetAmount: null } : { budgetTbc: false })}
+              inputClassName="xb-head w-32"
+            />
+            <LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} />
+          </div>
+        </Card>
+        <Card label="Location">
+          <LocationField lat={p.lat} lng={p.lng} address={p.address} onChange={(loc) => setProject(p.id, loc)} />
+        </Card>
+      </div>
+
       <div className="mt-6">
-        <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
+        <ConstructionTimeline p={p} setProject={setProject} />
+        <PhaseEditor p={p} setProject={setProject} />
+        <ApprovalsBlock p={p} setProject={setProject} />
+        <div className="mt-6">
+          <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
+        </div>
       </div>
     </div>
   );
