@@ -1,10 +1,11 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { toMinutes, fromMinutes } from "../time.js";
-import { isWorking, defaultCalendar } from "../calendar.js";
+import { defaultCalendar } from "../calendar.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
 import { visibleOrderOf } from "./hierarchy.js";
 import { makeDragMoveCommand, makeDragResizeCommand, makeDragCreateLinkCommand } from "./commands.js";
 import { toEngineCalendar } from "./calendarCommands.js";
+import { isWorkingDay } from "./variance.js";
 
 const ROW_HEIGHT = 28;
 const PIXELS_PER_DAY = { days: 32, weeks: 10, months: 4, quarters: 1.4 };
@@ -220,7 +221,7 @@ function NonWorkingShading({ calendar, namedExceptions, originMin, endMin, xForM
 
   const rects = [];
   for (let min = dayStart(originMin); min < endMin; min += DAY_MIN) {
-    if (!isWorking(calendar, min + 60)) { // sample mid-morning to decide if the day is working
+    if (!isWorkingDay(calendar, min)) { // PB-5 fix: was sampling 1am, which falls outside every realistic calendar's hours — see variance.js
       const named = namedExceptionAt(min);
       const x = xForMin(min);
       const width = xForMin(min + DAY_MIN) - x;

@@ -1,5 +1,5 @@
 import { toMinutes } from "../time.js";
-import { isWorking } from "../calendar.js";
+import { isWorkingDay } from "./variance.js";
 
 const ACCENT = "#92D050";
 const WEEKDAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -14,7 +14,7 @@ export function MonthPreview({ calendar, year, month }) {
   for (let i = 0; i < leadingBlanks; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) {
     const iso = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    const working = isWorking(calendar, toMinutes(iso) + 9 * 60); // sample mid-morning, same convention ScheduleGantt uses
+    const working = isWorkingDay(calendar, toMinutes(iso)); // 9am-or-2pm sample — see variance.js
     cells.push({ day: d, working });
   }
 
