@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, ChevronDown, AlertTriangle, Pencil, Hand, Flag } from "lucide-react";
+import { ChevronRight, ChevronDown, AlertTriangle, Pencil, Hand, Flag, Calendar as CalendarIcon } from "lucide-react";
 import { fromMinutes } from "../time.js";
 import { parseDuration, formatDuration, parsePredecessors, formatPredecessors } from "../syntax.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
@@ -246,6 +246,7 @@ function GridRow({
       style={rowStyle} onClick={onClickRow} onDoubleClick={onDoubleClick} tabIndex={-1}>
       <div className={cellClass} style={{ width: widths.indicators }}>
         {task.constraint_type && <Pencil size={11} className="text-gray-400" title={`Constraint: ${task.constraint_type}`} />}
+        {task.calendar_id && <CalendarIcon size={11} className="text-gray-400" title="Has its own calendar" />}
         {task.mode === "manual" && <Hand size={11} className="text-amber-500" title="Manually scheduled" />}
         {task.is_key_milestone && <Flag size={11} className="text-black" title="Key milestone" />}
         {task.deadline && finish && finish > task.deadline && <AlertTriangle size={11} className="text-red-500" title="Deadline missed" />}

@@ -13,7 +13,7 @@ function fromDateInput(value, time = "08:00:00") {
 }
 
 /** predecessors/successors are pre-resolved by the caller: [{ linkId, type, lagMin, lagFormat, otherTaskName, otherDisplayId }]. */
-export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, onSave, onClose }) {
+export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, onSave, onClose, onManageCalendars }) {
   const [name, setName] = useState(task.name ?? "");
   const [durationText, setDurationText] = useState(formatDuration(task.duration_min));
   const [mode, setMode] = useState(task.mode);
@@ -93,10 +93,13 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
           <div className="grid grid-cols-2 gap-2">
             <Field label="Deadline"><input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
             <Field label="Calendar">
-              <select value={calendarId} onChange={(e) => setCalendarId(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none">
-                <option value="">Schedule default</option>
-                {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <div className="flex items-center gap-2">
+                <select value={calendarId} onChange={(e) => setCalendarId(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none">
+                  <option value="">Schedule default</option>
+                  {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                {onManageCalendars && <button type="button" onClick={onManageCalendars} className="shrink-0 whitespace-nowrap text-[11px] text-gray-400 hover:text-gray-700 hover:underline">Manage…</button>}
+              </div>
             </Field>
           </div>
 

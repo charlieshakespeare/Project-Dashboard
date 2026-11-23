@@ -4,6 +4,7 @@ import { isWorking, defaultCalendar } from "../calendar.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
 import { visibleOrderOf } from "./hierarchy.js";
 import { makeDragMoveCommand, makeDragResizeCommand, makeDragCreateLinkCommand } from "./commands.js";
+import { toEngineCalendar } from "./calendarCommands.js";
 
 const ROW_HEIGHT = 28;
 const PIXELS_PER_DAY = { days: 32, weeks: 10, months: 4, quarters: 1.4 };
@@ -33,7 +34,15 @@ export function ScheduleGantt({
     rowCount: visibleOrder.length, rowHeight: ROW_HEIGHT, scrollTop, viewportHeight: containerHeight,
   });
 
-  const calendar = defaultCalendar();
+  // Real schedule calendar once one exists (PB-4) — defaultCalendar() was always a
+  // placeholder since PB-3 shipped before the calendar editor existed.
+  const calendar = useMemo(() => {
+    const calendarId = state.scheduleMeta.calendar_id;
+    const calendarRow = calendarId ? state.calendars[calendarId] : null;
+    if (!calendarRow) return defaultCalendar();
+    const exceptionRows = Object.values(state.exceptions).filter((e) => e.calendar_id === calendarId);
+    return toEngineCalendar(calendarRow, exceptionRows);
+  }, [state.scheduleMeta.calendar_id, state.calendars, state.exceptions]);
   const pxPerDay = PIXELS_PER_DAY[zoom] ?? PIXELS_PER_DAY.days;
   const pxPerMin = pxPerDay / DAY_MIN;
 

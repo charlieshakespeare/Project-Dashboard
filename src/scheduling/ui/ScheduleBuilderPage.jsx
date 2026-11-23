@@ -6,6 +6,7 @@ import { useScheduleEngine } from "./useScheduleEngine.js";
 import { useAutosave } from "./useAutosave.js";
 import { useScheduleSearchProvider } from "./useScheduleSearchProvider.js";
 import { makeUpdateTaskFieldCommand, makeInsertTaskCommand } from "./commands.js";
+import { makeRecordWetDayCommand } from "./calendarCommands.js";
 import { ScheduleGrid } from "./ScheduleGrid.jsx";
 import { ScheduleGantt } from "./ScheduleGantt.jsx";
 import { ScheduleToolbar } from "./ScheduleToolbar.jsx";
@@ -13,6 +14,7 @@ import { WarningsPanel } from "./WarningsPanel.jsx";
 import { NewScheduleDialog } from "./NewScheduleDialog.jsx";
 import { ImportDialog } from "./ImportDialog.jsx";
 import { TaskInfoDialog } from "./TaskInfoDialog.jsx";
+import { CalendarEditorDialog } from "./CalendarEditorDialog.jsx";
 
 const EMPTY_STATE = {
   scheduleMeta: { id: null, start_date: `${new Date().toISOString().slice(0, 10)}T08:00:00`, status_date: null, calendar_id: null, options: {}, extra: {}, version: 1 },
@@ -23,7 +25,7 @@ const EMPTY_STATE = {
 
 const HEARTBEAT_MS = 60_000;
 
-export default function ScheduleBuilderPage({ project }) {
+export default function ScheduleBuilderPage({ project, programId, isAppAdmin, isProgramLead }) {
   const [schedules, setSchedules] = useState(null); // null = still loading the list
   const [activeScheduleId, setActiveScheduleId] = useState(null);
   const [state, dispatch] = useReducer(scheduleReducer, null);
@@ -34,6 +36,7 @@ export default function ScheduleBuilderPage({ project }) {
   const [lockedByOther, setLockedByOther] = useState(null); // display string, or null
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showCalendars, setShowCalendars] = useState(false);
   const [taskInfoId, setTaskInfoId] = useState(null);
   const [toast, setToast] = useState(null);
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
@@ -192,6 +195,18 @@ export default function ScheduleBuilderPage({ project }) {
     setFocusedId(newId);
   }
 
+  const activeCalendarId = effectiveState.scheduleMeta.calendar_id;
+  const wetDays = useMemo(
+    () => Object.values(effectiveState.exceptions).filter((e) => e.calendar_id === activeCalendarId && e.name?.startsWith("Wet weather")),
+    [effectiveState.exceptions, activeCalendarId]
+  );
+
+  function handleRecordWetDay(dates, note) {
+    if (!activeCalendarId) { notify("Set up this schedule's calendar first (toolbar → Calendars)."); return; }
+    const command = makeRecordWetDayCommand(effectiveState, activeCalendarId, dates, note);
+    if (command) dispatch({ type: "APPLY_COMMAND", command });
+  }
+
   async function handleCreateSchedule({ name, kind, startDate }) {
     const id = await scheduleDb.createBlankSchedule(project.id, { name, kind, startDate });
     setShowNew(false);
@@ -252,6 +267,7 @@ export default function ScheduleBuilderPage({ project }) {
         onUndo={() => dispatch({ type: "UNDO" })} onRedo={() => dispatch({ type: "REDO" })}
         zoom={zoom} onZoomChange={setZoom} onNewSchedule={() => setShowNew(true)} onImportSchedule={() => setShowImport(true)}
         onAddTask={handleAddTask}
+        onOpenCalendars={() => ready && setShowCalendars(true)} wetDays={wetDays} onRecordWetDay={handleRecordWetDay}
       />
 
       {conflict && (
@@ -296,6 +312,7 @@ export default function ScheduleBuilderPage({ project }) {
         <TaskInfoDialog task={taskInfoTask} isSummary={orderInfo.isSummary(taskInfoId)} calendars={Object.values(effectiveState.calendars)}
           predecessors={taskInfoLinks.predecessors} successors={taskInfoLinks.successors}
           onClose={() => setTaskInfoId(null)}
+          onManageCalendars={() => { setTaskInfoId(null); setShowCalendars(true); }}
           onSave={(patch) => {
             // One command for the whole dialog save (not a duration command + a field
             // command) — TaskInfoDialog already folds its never-auto-clear milestone
@@ -303,6 +320,13 @@ export default function ScheduleBuilderPage({ project }) {
             dispatchCommand(makeUpdateTaskFieldCommand(effectiveState, taskInfoId, patch, "Edit task"));
             setTaskInfoId(null);
           }}
+        />
+      )}
+      {showCalendars && (
+        <CalendarEditorDialog
+          state={effectiveState} dispatch={dispatch} canEdit={isEditing}
+          programId={programId} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
+          onToast={notify} onClose={() => setShowCalendars(false)}
         />
       )}
     </div>

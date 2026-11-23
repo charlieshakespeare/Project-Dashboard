@@ -7,13 +7,13 @@
  */
 import { descendantsOf } from "./hierarchy.js";
 
-function upsertOp(scope, id, before, after) {
+export function upsertOp(scope, id, before, after) {
   return { scope, kind: "upsert", id, before, after };
 }
-function deleteOp(scope, id, before) {
+export function deleteOp(scope, id, before) {
   return { scope, kind: "delete", id, before, after: null };
 }
-function shallowEqual(a, b) {
+export function shallowEqual(a, b) {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) if (a[k] !== b[k]) return false;
   return true;

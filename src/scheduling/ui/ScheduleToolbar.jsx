@@ -1,4 +1,5 @@
-import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus } from "lucide-react";
+import { useState } from "react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain } from "lucide-react";
 
 const ACCENT = "#92D050";
 const ZOOM_LEVELS = ["days", "weeks", "months", "quarters"];
@@ -7,11 +8,71 @@ const ZOOM_LABELS = { days: "Days", weeks: "Weeks", months: "Months", quarters: 
 const SAVE_LABEL = { saved: "Saved", saving: "Saving…", unsaved: "Unsaved changes", failed: "Save failed" };
 const SAVE_COLOR = { saved: "#6B7280", saving: "#6B7280", unsaved: "#B45309", failed: "#C81E1E" };
 
+/** "Wet days recorded: N" + a click-to-filter-by-date-range popover. wetDays: [{start_date,name}]. */
+function WetDayCounter({ wetDays }) {
+  const [open, setOpen] = useState(false);
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const filtered = wetDays.filter((d) => (!from || d.start_date >= from) && (!to || d.start_date <= to));
+
+  return (
+    <span className="relative">
+      <button onClick={() => setOpen((o) => !o)} className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-gray-500 hover:bg-gray-100">
+        <CloudRain size={13} /> Wet days recorded: {wetDays.length}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-10 mt-1 w-56 rounded border border-gray-200 bg-white p-2 shadow-lg">
+          <div className="mb-1.5 flex gap-1 text-[11px]">
+            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-full rounded border border-gray-200 px-1 py-0.5 outline-none" />
+            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-full rounded border border-gray-200 px-1 py-0.5 outline-none" />
+          </div>
+          <div className="max-h-32 overflow-y-auto text-[11px] text-gray-600">
+            {filtered.length === 0 ? <p className="text-gray-300">None in range.</p> : filtered.map((d, i) => <div key={i}>{d.start_date}</div>)}
+          </div>
+          <p className="mt-1 text-[10px] text-gray-400">{filtered.length} in range</p>
+        </div>
+      )}
+    </span>
+  );
+}
+
+function RecordWetDayPopover({ onSubmit }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState(new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useState("");
+
+  function submit() {
+    const dates = text.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    if (dates.length) onSubmit(dates, note.trim());
+    setOpen(false); setText(new Date().toISOString().slice(0, 10)); setNote("");
+  }
+
+  return (
+    <span className="relative">
+      <button onClick={() => setOpen((o) => !o)} title="Record wet day(s)" className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
+        <CloudRain size={13} /> Record wet day(s)
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-10 mt-1 w-60 rounded border border-gray-200 bg-white p-2 shadow-lg">
+          <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Dates, one per line or comma-separated"
+            className="mb-1.5 w-full rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none" />
+          <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note (optional)" className="mb-1.5 w-full rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none" />
+          <div className="flex justify-end gap-1.5">
+            <button onClick={() => setOpen(false)} className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 hover:bg-white">Cancel</button>
+            <button onClick={submit} className="xb-head rounded px-2 py-0.5 text-[11px] text-black" style={{ background: ACCENT }}>Record</button>
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
 export function ScheduleToolbar({
   schedules, activeScheduleId, onSelectSchedule, onSetPrimary,
   canEdit, isEditing, lockedByOther, onToggleEdit,
   saveStatus, canUndo, canRedo, undoLabel, redoLabel, onUndo, onRedo,
   zoom, onZoomChange, onNewSchedule, onImportSchedule, onAddTask,
+  onOpenCalendars, wetDays, onRecordWetDay,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -32,6 +93,8 @@ export function ScheduleToolbar({
 
       <button onClick={onNewSchedule} title="New schedule" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Plus size={14} /></button>
       <button onClick={onImportSchedule} title="Import MS Project XML" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Upload size={14} /></button>
+      <button onClick={onOpenCalendars} title="Calendars" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><CalendarDays size={14} /></button>
+      <WetDayCounter wetDays={wetDays} />
 
       <span className="h-4 w-px bg-gray-200" />
 
@@ -52,6 +115,7 @@ export function ScheduleToolbar({
           <button onClick={onAddTask} title="Add task" className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
             <ListPlus size={13} /> Add task
           </button>
+          <RecordWetDayPopover onSubmit={onRecordWetDay} />
           <button onClick={onUndo} disabled={!canUndo} title={undoLabel ? `Undo ${undoLabel}` : "Undo"}
             className="rounded p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-30"><Undo2 size={14} /></button>
           <button onClick={onRedo} disabled={!canRedo} title={redoLabel ? `Redo ${redoLabel}` : "Redo"}

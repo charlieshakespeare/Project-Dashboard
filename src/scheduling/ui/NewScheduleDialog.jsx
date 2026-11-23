@@ -45,7 +45,7 @@ export function NewScheduleDialog({ onCancel, onCreate }) {
               className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none" />
           </label>
           <p className="text-[11px] text-gray-400">
-            Uses the built-in Mon–Fri, 8–12 &amp; 1–5 calendar — a calendar editor is coming later.
+            Starts with the built-in Mon–Fri, 8–12 &amp; 1–5 calendar — set up a real one from the toolbar's Calendars button once the schedule is created.
           </p>
           {error && <p className="text-xs text-red-500">{error}</p>}
         </div>
