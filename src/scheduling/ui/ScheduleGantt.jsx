@@ -36,12 +36,17 @@ export function ScheduleGantt({
 
   // Real schedule calendar once one exists (PB-4) — defaultCalendar() was always a
   // placeholder since PB-3 shipped before the calendar editor existed.
-  const calendar = useMemo(() => {
+  const { calendar, namedExceptions } = useMemo(() => {
     const calendarId = state.scheduleMeta.calendar_id;
     const calendarRow = calendarId ? state.calendars[calendarId] : null;
-    if (!calendarRow) return defaultCalendar();
+    if (!calendarRow) return { calendar: defaultCalendar(), namedExceptions: [] };
     const exceptionRows = Object.values(state.exceptions).filter((e) => e.calendar_id === calendarId);
-    return toEngineCalendar(calendarRow, exceptionRows);
+    // Non-working, named rows only (holidays/shutdowns/RDO/wet weather) — used to tell a
+    // named exception apart from an ordinary weekly-pattern non-working day (a weekend).
+    const named = exceptionRows
+      .filter((e) => !e.working && e.name)
+      .map((e) => ({ startMin: dayStart(toMinutes(e.start_date)), endMin: toMinutes(e.end_date), name: e.name }));
+    return { calendar: toEngineCalendar(calendarRow, exceptionRows), namedExceptions: named };
   }, [state.scheduleMeta.calendar_id, state.calendars, state.exceptions]);
   const pxPerDay = PIXELS_PER_DAY[zoom] ?? PIXELS_PER_DAY.days;
   const pxPerMin = pxPerDay / DAY_MIN;
@@ -143,8 +148,7 @@ export function ScheduleGantt({
             </pattern>
           </defs>
 
-          {/* non-working shading, days zoom only — coarser zooms skip this per-day shading (not useful at that scale) */}
-          {zoom === "days" && <NonWorkingShading calendar={calendar} originMin={originMin} endMin={endMin} xForMin={xForMin} height={visibleOrder.length * ROW_HEIGHT} />}
+          <NonWorkingShading calendar={calendar} namedExceptions={namedExceptions} originMin={originMin} endMin={endMin} xForMin={xForMin} height={visibleOrder.length * ROW_HEIGHT} />
 
           <TodayLine xForMin={xForMin} height={visibleOrder.length * ROW_HEIGHT} />
 
@@ -205,11 +209,26 @@ function GanttHeader({ originMin, totalWidth, xForMin, pxPerDay, zoom }) {
   );
 }
 
-function NonWorkingShading({ calendar, originMin, endMin, xForMin, height }) {
+/** named exceptions (holidays/shutdowns/RDO/wet weather) get a distinct amber fill plus
+    a hover title naming them; an ordinary weekly-pattern non-working day (a weekend)
+    keeps the plain grey. Renders at every zoom level — a multi-week shutdown needs to
+    stay visible even zoomed out, which is exactly when it matters most. */
+function NonWorkingShading({ calendar, namedExceptions, originMin, endMin, xForMin, height }) {
+  function namedExceptionAt(ds) {
+    return namedExceptions.find((e) => ds >= e.startMin && ds <= e.endMin) ?? null;
+  }
+
   const rects = [];
   for (let min = dayStart(originMin); min < endMin; min += DAY_MIN) {
     if (!isWorking(calendar, min + 60)) { // sample mid-morning to decide if the day is working
-      rects.push(<rect key={min} x={xForMin(min)} y={0} width={xForMin(min + DAY_MIN) - xForMin(min)} height={height} fill="#F3F4F6" />);
+      const named = namedExceptionAt(min);
+      const x = xForMin(min);
+      const width = xForMin(min + DAY_MIN) - x;
+      rects.push(
+        <rect key={min} x={x} y={0} width={width} height={height} fill={named ? "rgba(217,119,6,0.18)" : "#F3F4F6"}>
+          {named && <title>{named.name}</title>}
+        </rect>
+      );
     }
   }
   return <>{rects}</>;
