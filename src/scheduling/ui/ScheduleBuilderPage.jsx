@@ -5,7 +5,7 @@ import { buildOrder } from "./hierarchy.js";
 import { useScheduleEngine } from "./useScheduleEngine.js";
 import { useAutosave } from "./useAutosave.js";
 import { useScheduleSearchProvider } from "./useScheduleSearchProvider.js";
-import { makeUpdateTaskFieldCommand } from "./commands.js";
+import { makeUpdateTaskFieldCommand, makeInsertTaskCommand } from "./commands.js";
 import { ScheduleGrid } from "./ScheduleGrid.jsx";
 import { ScheduleGantt } from "./ScheduleGantt.jsx";
 import { ScheduleToolbar } from "./ScheduleToolbar.jsx";
@@ -179,6 +179,19 @@ export default function ScheduleBuilderPage({ project }) {
     if (command) dispatch({ type: "APPLY_COMMAND", command });
   }
 
+  // Explicit button, not just the Insert-key shortcut, so adding the very first
+  // row on a blank schedule doesn't depend on a row already existing to focus.
+  function handleAddTask() {
+    const anchor = focusedId;
+    const command = makeInsertTaskCommand(effectiveState, orderInfo, {
+      afterId: anchor, parentId: anchor ? effectiveState.tasks[anchor]?.parent_id ?? null : null,
+    });
+    dispatch({ type: "APPLY_COMMAND", command });
+    const newId = command.ops[0].id;
+    setSelectedIds(new Set([newId]));
+    setFocusedId(newId);
+  }
+
   async function handleCreateSchedule({ name, kind, startDate }) {
     const id = await scheduleDb.createBlankSchedule(project.id, { name, kind, startDate });
     setShowNew(false);
@@ -238,6 +251,7 @@ export default function ScheduleBuilderPage({ project }) {
         undoLabel={ready ? selectUndoLabel(effectiveState) : null} redoLabel={ready ? selectRedoLabel(effectiveState) : null}
         onUndo={() => dispatch({ type: "UNDO" })} onRedo={() => dispatch({ type: "REDO" })}
         zoom={zoom} onZoomChange={setZoom} onNewSchedule={() => setShowNew(true)} onImportSchedule={() => setShowImport(true)}
+        onAddTask={handleAddTask}
       />
 
       {conflict && (
@@ -257,7 +271,7 @@ export default function ScheduleBuilderPage({ project }) {
               collapsedIds={collapsedIds} onToggleCollapse={(id) => setCollapsedIds((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
               selectedIds={selectedIds} setSelectedIds={setSelectedIds} focusedId={focusedId} setFocusedId={setFocusedId}
               scrollTop={scrollTop} onScroll={setScrollTop} containerHeight={containerHeight}
-              searchHighlightId={searchHighlightId} onOpenTaskInfo={setTaskInfoId} onToast={notify}
+              searchHighlightId={searchHighlightId} onOpenTaskInfo={setTaskInfoId} onToast={notify} onAddTask={handleAddTask}
             />
           </div>
           <div onMouseDown={(e) => startSplitDrag(e.clientX)} className="w-1 shrink-0 cursor-col-resize bg-gray-100 hover:bg-gray-300" />

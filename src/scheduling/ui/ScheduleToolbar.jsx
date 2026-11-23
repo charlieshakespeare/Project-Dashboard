@@ -1,4 +1,4 @@
-import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star } from "lucide-react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus } from "lucide-react";
 
 const ACCENT = "#92D050";
 const ZOOM_LEVELS = ["days", "weeks", "months", "quarters"];
@@ -11,7 +11,7 @@ export function ScheduleToolbar({
   schedules, activeScheduleId, onSelectSchedule, onSetPrimary,
   canEdit, isEditing, lockedByOther, onToggleEdit,
   saveStatus, canUndo, canRedo, undoLabel, redoLabel, onUndo, onRedo,
-  zoom, onZoomChange, onNewSchedule, onImportSchedule,
+  zoom, onZoomChange, onNewSchedule, onImportSchedule, onAddTask,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -49,6 +49,9 @@ export function ScheduleToolbar({
 
       {isEditing && (
         <>
+          <button onClick={onAddTask} title="Add task" className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
+            <ListPlus size={13} /> Add task
+          </button>
           <button onClick={onUndo} disabled={!canUndo} title={undoLabel ? `Undo ${undoLabel}` : "Undo"}
             className="rounded p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-30"><Undo2 size={14} /></button>
           <button onClick={onRedo} disabled={!canRedo} title={redoLabel ? `Redo ${redoLabel}` : "Redo"}

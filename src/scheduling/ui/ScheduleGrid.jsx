@@ -20,7 +20,7 @@ function isoDate(iso) { return iso ? iso.slice(0, 10) : ""; }
 export function ScheduleGrid({
   state, orderInfo, computedById, canEdit, dispatch,
   collapsedIds, onToggleCollapse, selectedIds, setSelectedIds, focusedId, setFocusedId,
-  scrollTop, onScroll, containerHeight, searchHighlightId, onOpenTaskInfo, onToast,
+  scrollTop, onScroll, containerHeight, searchHighlightId, onOpenTaskInfo, onToast, onAddTask,
 }) {
   const [widths, setWidths] = useState(DEFAULT_WIDTHS);
   const [editingCell, setEditingCell] = useState(null); // { id, col, draft }
@@ -182,6 +182,12 @@ export function ScheduleGrid({
           </div>
         ))}
       </div>
+      {canEdit && visibleOrder.length === 0 && (
+        <div className="flex flex-col items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-6 text-center">
+          <p className="text-xs text-gray-400">No tasks yet.</p>
+          <button onClick={onAddTask} className="xb-head rounded px-3 py-1.5 text-xs text-black" style={{ background: ACCENT }}>Add task</button>
+        </div>
+      )}
       <div ref={scrollRef} className="flex-1 overflow-auto" onScroll={(e) => onScroll(e.currentTarget.scrollTop)} style={{ height: containerHeight }}>
         <div style={{ height: totalHeight, position: "relative" }}>
           <div style={{ position: "absolute", top: offsetY, left: 0, right: 0 }}>
