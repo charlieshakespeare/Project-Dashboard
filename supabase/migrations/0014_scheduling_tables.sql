@@ -314,7 +314,6 @@ language plpgsql security invoker set search_path = '' as $$
 declare
   v_schedule_id uuid := (p_payload->'schedule'->>'id')::uuid;
   v_is_primary  boolean;
-  r             jsonb;
 begin
   v_is_primary := not exists (select 1 from public.schedules where project_id = p_project_id and is_primary);
 
@@ -434,11 +433,9 @@ create or replace function save_schedule_changes(p_schedule_id uuid, p_expected_
 returns int
 language plpgsql security invoker set search_path = '' as $$
 declare
-  v_row jsonb; -- current {version, locked_by} row, read with FOR UPDATE below
   v_version int;
   v_locked_by uuid;
   v_new_version int;
-  r jsonb;
 begin
   select s.version, s.locked_by into v_version, v_locked_by
   from public.schedules s where s.id = p_schedule_id
