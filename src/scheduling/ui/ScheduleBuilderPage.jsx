@@ -18,8 +18,8 @@ import { CalendarEditorDialog } from "./CalendarEditorDialog.jsx";
 
 const EMPTY_STATE = {
   scheduleMeta: { id: null, start_date: `${new Date().toISOString().slice(0, 10)}T08:00:00`, status_date: null, calendar_id: null, options: {}, extra: {}, version: 1 },
-  calendars: {}, exceptions: {}, tasks: {}, links: {}, baselines: [],
-  dirty: { tasks: new Set(), tasksDeleted: new Set(), links: new Set(), linksDeleted: new Set(), calendars: new Set(), exceptions: new Set(), exceptionsDeleted: new Set(), scheduleMeta: false },
+  calendars: {}, exceptions: {}, tasks: {}, links: {}, baselines: {},
+  dirty: { tasks: new Set(), tasksDeleted: new Set(), links: new Set(), linksDeleted: new Set(), calendars: new Set(), exceptions: new Set(), exceptionsDeleted: new Set(), baselines: new Set(), baselinesDeleted: new Set(), scheduleMeta: false },
   undoStack: [], redoStack: [],
 };
 

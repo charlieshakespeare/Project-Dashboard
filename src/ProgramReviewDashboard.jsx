@@ -526,7 +526,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     : isContactsRoute
     ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
     : active
-    ? <ProjectPageSwitch active={active} page={page} programSubPage={requestedProgramSubPage} isAppAdmin={isAppAdmin} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
+    ? <ProjectPageSwitch active={active} page={page} programSubPage={requestedProgramSubPage} isAppAdmin={isAppAdmin} isProgramLead={isLead} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
         setProject={setProject} schedule={schedule} notify={notify} reload={reload}
         setClientPm={setClientPm} removeClientPm={removeClientPm}
         seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
@@ -1948,7 +1948,7 @@ function useProjectMutations(p, { setProject, schedule, notify, reload }) {
 // Owns the ProjectErrorBoundary and picks which of the 8 project pages to
 // render for the current route — the single place that mounts exactly one
 // page at a time, so useProjectMutations is called here, once.
-function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
+function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgramLead, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
   const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
   return (
     <ProjectErrorBoundary key={`${active.id}:${page}`}>
@@ -1958,7 +1958,7 @@ function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, programId
         <ActionsPage p={active} contacts={contacts} addContact={addContact}
           setAction={mutations.setAction} addAction={mutations.addAction} removeAction={mutations.removeAction} />
       ) : page === "program" ? (
-        <ProjectProgramTabs active={active} programId={programId} program={program} subPage={programSubPage} isAppAdmin={isAppAdmin}
+        <ProjectProgramTabs active={active} programId={programId} program={program} subPage={programSubPage} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
           setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
       ) : page === "risks" ? (
         <RisksPage p={active} setProject={setProject} />
@@ -2261,7 +2261,7 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
 // for a session that never opens it.
 const ScheduleBuilderPage = lazy(() => import("./scheduling/ui/ScheduleBuilderPage.jsx"));
 
-function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, setProject, setRow, addRow, moveRow, removeRow }) {
+function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, isProgramLead, setProject, setRow, addRow, moveRow, removeRow }) {
   const showScheduleTab = canSeeScheduleBuilder(isAppAdmin);
   const tab = showScheduleTab && subPage !== "details" ? "schedule" : "details";
 
@@ -2282,7 +2282,7 @@ function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, s
       </div>
       {tab === "schedule" ? (
         <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading schedule builder…</div>}>
-          <ScheduleBuilderPage project={active} />
+          <ScheduleBuilderPage project={active} programId={programId} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead} />
         </Suspense>
       ) : (
         <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />

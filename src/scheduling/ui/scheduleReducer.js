@@ -6,7 +6,7 @@ import { mapComputedToTaskPatch } from "../mapping.js";
  * demand (hierarchy.js), never stored here.
  *
  * A "command" is { type, label, ops: [op, ...] }, each op one of:
- *   { scope: "tasks"|"links"|"calendars"|"exceptions", kind: "upsert"|"delete", id, before, after }
+ *   { scope: "tasks"|"links"|"calendars"|"exceptions"|"baselines", kind: "upsert"|"delete", id, before, after }
  *   { scope: "scheduleMeta", kind: "upsert", id, before, after }
  * before/after are always FULL row snapshots (never partial patches) so
  * invertOp's before/after swap and applyOp's whole-row replace are both
@@ -24,6 +24,7 @@ function emptyDirty() {
     tasks: new Set(), tasksDeleted: new Set(),
     links: new Set(), linksDeleted: new Set(),
     calendars: new Set(), exceptions: new Set(), exceptionsDeleted: new Set(),
+    baselines: new Set(), baselinesDeleted: new Set(),
     scheduleMeta: false,
   };
 }
@@ -35,7 +36,7 @@ export function loadState({ schedule, calendars, exceptions, tasks, links, basel
     exceptions: toMap(exceptions),
     tasks: toMap(tasks),
     links: toMap(links),
-    baselines: baselines ?? [], // read-only reference data in v1 — not edited here
+    baselines: toMap(baselines), // PB-5: keyed by row id, same as every other editable slice
     dirty: emptyDirty(),
     undoStack: [],
     redoStack: [],
@@ -118,7 +119,7 @@ function computedFieldsDiffer(a, b) {
 
 function markSaved(state, payload) {
   const dirty = { ...state.dirty };
-  for (const key of ["tasks", "links", "calendars", "exceptions"]) {
+  for (const key of ["tasks", "links", "calendars", "exceptions", "baselines"]) {
     if (payload[key]?.length) {
       const set = new Set(dirty[key]);
       for (const id of payload[key]) set.delete(id);
@@ -190,6 +191,7 @@ export function isDirty(state) {
     state.dirty.tasks.size > 0 || state.dirty.tasksDeleted.size > 0 ||
     state.dirty.links.size > 0 || state.dirty.linksDeleted.size > 0 ||
     state.dirty.calendars.size > 0 || state.dirty.exceptions.size > 0 || state.dirty.exceptionsDeleted.size > 0 ||
+    state.dirty.baselines.size > 0 || state.dirty.baselinesDeleted.size > 0 ||
     state.dirty.scheduleMeta
   );
 }
@@ -203,6 +205,7 @@ export function snapshotDirty(state) {
     links: [...state.dirty.links], linksDeleted: [...state.dirty.linksDeleted],
     calendars: [...state.dirty.calendars],
     exceptions: [...state.dirty.exceptions], exceptionsDeleted: [...state.dirty.exceptionsDeleted],
+    baselines: [...state.dirty.baselines], baselinesDeleted: [...state.dirty.baselinesDeleted],
     scheduleMeta: state.dirty.scheduleMeta,
   };
 }
@@ -220,6 +223,8 @@ export function buildSavePayload(state, dirtySnapshot) {
   if (d.calendars.length) changes.calendars_upsert = d.calendars.map((id) => state.calendars[id]).filter(Boolean);
   if (d.exceptions.length) changes.exceptions_upsert = d.exceptions.map((id) => state.exceptions[id]).filter(Boolean);
   if (d.exceptionsDeleted.length) changes.exceptions_delete = d.exceptionsDeleted;
+  if (d.baselines.length) changes.baselines_upsert = d.baselines.map((id) => state.baselines[id]).filter(Boolean);
+  if (d.baselinesDeleted.length) changes.baselines_delete = d.baselinesDeleted;
   if (d.scheduleMeta) {
     const { id, project_id, version, locked_by, locked_at, created_by, created_at, updated_at, ...rest } = state.scheduleMeta;
     changes.schedule_patch = rest;
