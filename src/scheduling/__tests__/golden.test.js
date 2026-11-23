@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseMspdi } from "../mspdi.js";
 import { computeSchedule } from "../engine.js";
 import { toMinutes } from "../time.js";
+import { compareWithMsProject } from "../compare.js";
 
 const FIXTURES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "__fixtures__");
 
@@ -71,26 +72,7 @@ describe("golden tests against real MS Project output", () => {
       });
 
       it("matches MS Project's own Start/Finish/TotalSlack/Critical for every non-summary task (within 1 minute on dates, exact on Critical)", () => {
-        const mismatches = [];
-        for (const t of parsed.tasks) {
-          if (t.isSummary) continue;
-          const ours = computed[t.uid];
-          if (!ours) { mismatches.push({ uid: t.uid, name: t.name, field: "(unscheduled)", msp: "-", ours: "-" }); continue; }
-          const mspStart = t.start ? toMinutes(t.start) : null;
-          const mspFinish = t.finish ? toMinutes(t.finish) : null;
-          if (mspStart != null && Math.abs(mspStart - ours.earlyStart) > 1) {
-            mismatches.push({ uid: t.uid, name: t.name, field: "Start", msp: t.start, ours: ours.earlyStart });
-          }
-          if (mspFinish != null && Math.abs(mspFinish - ours.earlyFinish) > 1) {
-            mismatches.push({ uid: t.uid, name: t.name, field: "Finish", msp: t.finish, ours: ours.earlyFinish });
-          }
-          if (t.totalSlackMin != null && Math.abs(t.totalSlackMin - ours.totalFloatMin) > 1) {
-            mismatches.push({ uid: t.uid, name: t.name, field: "TotalSlack", msp: t.totalSlackMin, ours: ours.totalFloatMin });
-          }
-          if (t.critical !== ours.isCritical) {
-            mismatches.push({ uid: t.uid, name: t.name, field: "Critical", msp: t.critical, ours: ours.isCritical });
-          }
-        }
+        const mismatches = compareWithMsProject(parsed.tasks, computed);
         if (mismatches.length > 0) {
           // eslint-disable-next-line no-console
           console.table(mismatches);
