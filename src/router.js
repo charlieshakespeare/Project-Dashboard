@@ -33,3 +33,9 @@ export function projectPath(programId, projectId, page = "overview") {
   const suffix = page && page !== "overview" ? `/${page}` : "";
   return `${programPath(programId)}/project/${encodeURIComponent(projectId)}${suffix}`;
 }
+// The "program" page's own sub-tab (PB-3): .../program with no suffix is the
+// Schedule builder (default); .../program/details is the Details page that
+// used to be the whole of "program". Admin-gated — see scheduling/access.js.
+export function projectProgramDetailsPath(programId, projectId) {
+  return `${projectPath(programId, projectId, "program")}/details`;
+}

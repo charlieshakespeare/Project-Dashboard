@@ -52,13 +52,13 @@ export async function loadSchedule(scheduleId) {
   };
 }
 
-export async function createBlankSchedule(projectId, { name, kind }) {
+export async function createBlankSchedule(projectId, { name, kind, startDate } = {}) {
   const payload = {
     schedule: {
       id: crypto.randomUUID(),
       name: name || "Untitled schedule",
       kind,
-      start_date: new Date().toISOString().slice(0, 10) + "T08:00:00",
+      start_date: `${startDate || new Date().toISOString().slice(0, 10)}T08:00:00`,
       status_date: null,
       calendar_id: null,
       options: {},
@@ -78,14 +78,13 @@ export async function createBlankSchedule(projectId, { name, kind }) {
 }
 
 /**
- * Parses an MSPDI XML string, computes the schedule locally, imports it via
- * create_schedule_from_import with the computed columns already filled in,
- * and returns { scheduleId, warnings, agreement } — agreement is the same
- * MS-Project-vs-ours mismatch table the golden tests produce, so an import's
- * accuracy is visible immediately rather than only discoverable by re-running
- * `npm run test` against a committed fixture later.
+ * Parses an MSPDI XML string and computes the schedule locally — no network
+ * call. Returns { payload, warnings, agreement } so a caller (the import
+ * dialog) can show the agreement report and let the user Confirm/Cancel
+ * *before* anything is written, rather than importing first and asking
+ * questions after. `payload` is exactly what commitMspdiImport expects.
  */
-export async function importMspdiFile(projectId, xmlString, { name, kind, filename } = {}) {
+export function prepareMspdiImport(xmlString, { name, kind, filename } = {}) {
   const parsed = parseMspdi(xmlString);
   if (!parsed.project) {
     throw new Error("That file doesn't look like a valid MS Project XML export.");
@@ -112,11 +111,37 @@ export async function importMspdiFile(projectId, xmlString, { name, kind, filena
   const agreement = compareWithMsProject(parsed.tasks, computedByUid);
 
   payload.tasks = mapComputedToTaskPatch(payload.tasks, computedById);
+  const taskCount = parsed.tasks.filter((t) => !t.isSummary).length;
 
+  return { payload, warnings, agreement, taskCount };
+}
+
+/** Commits a payload already prepared by prepareMspdiImport (or by createBlankSchedule's
+    own shape) via create_schedule_from_import. Returns the new schedule id. */
+export async function commitMspdiImport(projectId, payload) {
   const { data, error } = await supabase.rpc("create_schedule_from_import", { p_project_id: projectId, p_payload: payload });
   if (error) unwrap(error.message, "Couldn't import that file.");
+  return data;
+}
 
-  return { scheduleId: data, warnings, agreement };
+/** One-shot parse + compute + import, for callers that don't need the
+    preview/confirm split (e.g. tests). The import dialog uses the two
+    functions above directly so it can show the agreement report first. */
+export async function importMspdiFile(projectId, xmlString, meta = {}) {
+  const { payload, warnings, agreement } = prepareMspdiImport(xmlString, meta);
+  const scheduleId = await commitMspdiImport(projectId, payload);
+  return { scheduleId, warnings, agreement };
+}
+
+/** No RPC covers this (save_schedule_changes' schedule_patch doesn't touch is_primary, and
+    PB-3 adds no migrations) — two plain, RLS-gated table writes instead. Not atomic, but the
+    worst case (a race between two users) just leaves 0 or 2 schedules briefly marked primary,
+    which is a cosmetic toolbar detail, not a data-integrity concern. */
+export async function setPrimarySchedule(projectId, scheduleId) {
+  const { error: clearError } = await supabase.from("schedules").update({ is_primary: false }).eq("project_id", projectId).eq("is_primary", true);
+  if (clearError) unwrap(clearError.message, "Couldn't update the current primary schedule.");
+  const { error } = await supabase.from("schedules").update({ is_primary: true }).eq("id", scheduleId);
+  if (error) unwrap(error.message, "Couldn't set this schedule as primary.");
 }
 
 export async function acquireLock(scheduleId) {

@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Component } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Component, lazy, Suspense } from "react";
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
@@ -9,7 +9,9 @@ import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
-import { useRoute, navigate, programPath, programTeamPath, programContactsPath, projectPath, PROJECT_PAGES } from "./router.js";
+import { useRoute, navigate, programPath, programTeamPath, programContactsPath, projectPath, projectProgramDetailsPath, PROJECT_PAGES } from "./router.js";
+import { PageSearchContext } from "./searchProvider.js";
+import { canSeeScheduleBuilder } from "./scheduling/access.js";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -125,7 +127,10 @@ const CSS = `
 // App.jsx only matches the /program/:id prefix — ProgramReviewDashboard is the
 // single mounted parent for the whole /program/:id/* tree, so parsing which
 // sub-route (team/contacts/project) is showing is this component's own job.
-const PROJECT_PATH_RE = /^\/program\/[^/]+\/project\/([^/]+)(?:\/([^/]+))?\/?$/;
+// Third capture group only ever matters when the second is "program" (PB-3's
+// Schedule/Details sub-tab) — .../project/:pid/program (no suffix) is Schedule,
+// .../project/:pid/program/details is Details.
+const PROJECT_PATH_RE = /^\/program\/[^/]+\/project\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/;
 const TEAM_ROUTE_RE = /^\/program\/[^/]+\/team\/?$/;
 const CONTACTS_ROUTE_RE = /^\/program\/[^/]+\/contacts\/?$/;
 
@@ -199,6 +204,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   const projectRouteMatch = path.match(PROJECT_PATH_RE);
   const requestedProjectId = projectRouteMatch ? decodeURIComponent(projectRouteMatch[1]) : null;
   const requestedPage = projectRouteMatch?.[2] ?? "overview";
+  const requestedProgramSubPage = projectRouteMatch?.[3] ?? null;
   const isTeamRoute = TEAM_ROUTE_RE.test(path);
   const isContactsRoute = CONTACTS_ROUTE_RE.test(path);
   // Guarded on `state` (rather than skipping the hook call) so this and the
@@ -520,7 +526,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     : isContactsRoute
     ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
     : active
-    ? <ProjectPageSwitch active={active} page={page} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
+    ? <ProjectPageSwitch active={active} page={page} programSubPage={requestedProgramSubPage} isAppAdmin={isAppAdmin} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
         setProject={setProject} schedule={schedule} notify={notify} reload={reload}
         setClientPm={setClientPm} removeClientPm={removeClientPm}
         seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed} />
@@ -808,12 +814,42 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
   const path = useRoute();
   const [rawTerm, setRawTerm] = useState("");
   const [term, setTerm] = useState("");
-  const search = useFindInPage(rootRef, term);
+  // A page (e.g. the virtualized schedule grid) can register its own
+  // {search,goTo,clear} via PageSearchContext/useRegisterPageSearchProvider —
+  // see searchProvider.js for why the DOM walker below can't see an
+  // off-screen virtualized row. domSearch's own term is forced empty while a
+  // provider is active, so it does no needless DOM work.
+  const [pageProvider, setPageProvider] = useState(null);
+  const domSearch = useFindInPage(rootRef, pageProvider ? "" : term);
+  const [providerIndex, setProviderIndex] = useState(0);
+  const providerMatchesRef = useRef([]);
 
   useEffect(() => {
     const t = setTimeout(() => setTerm(rawTerm), 150);
     return () => clearTimeout(t);
   }, [rawTerm]);
+
+  useEffect(() => {
+    if (!pageProvider) return;
+    const needle = term.trim();
+    const matches = needle.length >= 2 ? (pageProvider.search(needle) ?? []) : [];
+    providerMatchesRef.current = matches;
+    setProviderIndex(0);
+    if (matches.length) pageProvider.goTo(0);
+    else pageProvider.clear();
+  }, [pageProvider, term]);
+
+  const goProviderMatch = (dir) => {
+    const total = providerMatchesRef.current.length;
+    if (!total) return;
+    const next = (providerIndex + dir + total) % total;
+    setProviderIndex(next);
+    pageProvider.goTo(next);
+  };
+
+  const activeSearch = pageProvider
+    ? { count: providerMatchesRef.current.length, index: providerIndex, capped: false, next: () => goProviderMatch(1), prev: () => goProviderMatch(-1), clear: () => pageProvider.clear() }
+    : domSearch;
 
   // Search state lives here (not in whatever page is showing) specifically so
   // a route change clears it — the page content it was searching is about to
@@ -824,7 +860,7 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  const clearSearch = () => { setRawTerm(""); setTerm(""); search.clear(); };
+  const clearSearch = () => { setRawTerm(""); setTerm(""); activeSearch.clear(); };
 
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
@@ -834,8 +870,8 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
           <div className="flex items-center gap-4 px-5 py-3">
             {topBarContent}
             <div className="ml-auto flex items-center gap-2">
-              <SearchBox value={rawTerm} onChange={setRawTerm} count={search.count} index={search.index}
-                capped={search.capped} onNext={search.next} onPrev={search.prev} onClear={clearSearch} />
+              <SearchBox value={rawTerm} onChange={setRawTerm} count={activeSearch.count} index={activeSearch.index}
+                capped={activeSearch.capped} onNext={activeSearch.next} onPrev={activeSearch.prev} onClear={clearSearch} />
             </div>
           </div>
         </header>
@@ -858,7 +894,9 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
             <ProfileMenu sections={profileMenuSections} user={user} />
           </nav>
 
-          <main ref={rootRef} data-search-root className="flex-1 min-w-0 p-6">{children}</main>
+          <main ref={rootRef} data-search-root className="flex-1 min-w-0 p-6">
+            <PageSearchContext.Provider value={setPageProvider}>{children}</PageSearchContext.Provider>
+          </main>
         </div>
       </div>
     </div>
@@ -1910,7 +1948,7 @@ function useProjectMutations(p, { setProject, schedule, notify, reload }) {
 // Owns the ProjectErrorBoundary and picks which of the 8 project pages to
 // render for the current route — the single place that mounts exactly one
 // page at a time, so useProjectMutations is called here, once.
-function ProjectPageSwitch({ active, page, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
+function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed }) {
   const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
   return (
     <ProjectErrorBoundary key={`${active.id}:${page}`}>
@@ -1920,8 +1958,8 @@ function ProjectPageSwitch({ active, page, programId, program, contacts, addCont
         <ActionsPage p={active} contacts={contacts} addContact={addContact}
           setAction={mutations.setAction} addAction={mutations.addAction} removeAction={mutations.removeAction} />
       ) : page === "program" ? (
-        <ProjectProgramPage p={active} program={program} setProject={setProject}
-          setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
+        <ProjectProgramTabs active={active} programId={programId} program={program} subPage={programSubPage} isAppAdmin={isAppAdmin}
+          setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
       ) : page === "risks" ? (
         <RisksPage p={active} setProject={setProject} />
       ) : page === "decisions" ? (
@@ -2216,7 +2254,44 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
   );
 }
 
-function ProjectProgramPage({ p, program, setProject, setRow, addRow, moveRow, removeRow }) {
+// Tab strip for the "program" page's Schedule/Details split (PB-3). Non-admins
+// (beta gate) get no tab strip at all and always land on Details — the
+// previous, unchanged content of what used to be the whole "program" page.
+// The builder itself is React.lazy-loaded so it's never in the main bundle
+// for a session that never opens it.
+const ScheduleBuilderPage = lazy(() => import("./scheduling/ui/ScheduleBuilderPage.jsx"));
+
+function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, setProject, setRow, addRow, moveRow, removeRow }) {
+  const showScheduleTab = canSeeScheduleBuilder(isAppAdmin);
+  const tab = showScheduleTab && subPage !== "details" ? "schedule" : "details";
+
+  if (!showScheduleTab) {
+    return <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />;
+  }
+
+  return (
+    <div>
+      <div className="mb-4 flex items-center gap-1 border-b border-gray-200">
+        {[{ key: "schedule", label: "Schedule", href: projectPath(programId, active.id, "program") },
+          { key: "details", label: "Details", href: projectProgramDetailsPath(programId, active.id) }].map((t) => (
+          <button key={t.key} onClick={() => navigate(t.href)}
+            className={`xb-head px-3 py-2 text-sm border-b-2 -mb-px ${tab === t.key ? "border-black text-black" : "border-transparent text-gray-400 hover:text-gray-600"}`}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      {tab === "schedule" ? (
+        <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading schedule builder…</div>}>
+          <ScheduleBuilderPage project={active} />
+        </Suspense>
+      ) : (
+        <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />
+      )}
+    </div>
+  );
+}
+
+function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, removeRow }) {
   return (
     <div className="max-w-5xl">
       <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
