@@ -10,15 +10,17 @@ import { parseIsoDuration } from "./time.js";
  * below and should be the first thing checked against a real fixture.
  */
 
-// PredecessorLink > Type — confirmed NOT alphabetical.
-const LINK_TYPES = { 0: "FF", 1: "FS", 2: "SF", 3: "SS" };
+// PredecessorLink > Type — confirmed NOT alphabetical. Exported so mspdiWrite.js (PB-7)
+// can build its own inverse lookups from the same source of truth rather than duplicating
+// these numbers.
+export const LINK_TYPES = { 0: "FF", 1: "FS", 2: "SF", 3: "SS" };
 // Task > ConstraintType — confirmed 0-7.
-const CONSTRAINT_TYPES = { 0: "ASAP", 1: "ALAP", 2: "MSO", 3: "MFO", 4: "SNET", 5: "SNLT", 6: "FNET", 7: "FNLT" };
+export const CONSTRAINT_TYPES = { 0: "ASAP", 1: "ALAP", 2: "MSO", 3: "MFO", 4: "SNET", 5: "SNLT", 6: "FNET", 7: "FNLT" };
 // DurationFormat / LagFormat share one code space (3-12 units x working/elapsed,
 // 19-20 percent, 21 unspecified, 35-44/51-53 the same units again but
 // "estimated" — the "?" suffix Project's own UI shows; the estimated flag
 // doesn't change the underlying minutes, so it collapses to the same unit here).
-const DURATION_FORMAT_UNIT = {
+export const DURATION_FORMAT_UNIT = {
   3: "min", 4: "min-elapsed", 5: "hour", 6: "hour-elapsed", 7: "day", 8: "day-elapsed",
   9: "week", 10: "week-elapsed", 11: "month", 12: "month-elapsed", 19: "percent", 20: "percent-elapsed",
   35: "min", 36: "min-elapsed", 37: "hour", 38: "hour-elapsed", 39: "day", 40: "day-elapsed",
@@ -222,6 +224,20 @@ export function parseMspdi(xmlString) {
     defaultDurationUnit: lagFormatOf(int(root, "DurationFormat") ?? 7),
   };
 
+  // Every root-level element not explicitly consumed above, kept verbatim for the
+  // exporter (PB-7) to merge back in on the way out — same "known tags" pattern
+  // parseTask() already uses for task-level elements (t.raw), just not populated
+  // here until now (this top-level `raw` used to always come back empty).
+  const projectRaw = {};
+  const knownProjectTags = new Set([
+    "Name", "Title", "StartDate", "StatusDate", "CurrentDate", "CalendarUID",
+    "MinutesPerDay", "MinutesPerWeek", "DaysPerMonth", "DurationFormat",
+    "Calendars", "Tasks", "Resources", "Assignments",
+  ]);
+  for (const node of root.children) {
+    if (!knownProjectTags.has(node.tagName)) projectRaw[node.tagName] = node.textContent;
+  }
+
   const calendars = childrenOf(child(root, "Calendars"), "Calendar").map((c) => parseCalendar(c, warnings));
 
   const taskEls = childrenOf(child(root, "Tasks"), "Task");
@@ -255,5 +271,5 @@ export function parseMspdi(xmlString) {
     stack.push({ uid: t.uid, level: t.outlineLevel });
   }
 
-  return { project, calendars, tasks, links, baselines: tasks.flatMap((t) => t.baselines.map((b) => ({ ...b, taskUid: t.uid }))), raw: {}, warnings };
+  return { project, calendars, tasks, links, baselines: tasks.flatMap((t) => t.baselines.map((b) => ({ ...b, taskUid: t.uid }))), raw: projectRaw, warnings };
 }

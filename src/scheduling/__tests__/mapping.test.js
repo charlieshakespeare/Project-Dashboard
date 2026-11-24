@@ -27,6 +27,12 @@ describe("mapParsedToImportPayload", () => {
     expect(payload.schedule.calendar_id).toBe(payload.calendars[0].id);
   });
 
+  it("carries unconsumed root-level MSPDI elements into extra.raw (PB-7)", () => {
+    const withExtra = parseMspdi(`<?xml version="1.0"?><Project><Name>X</Name><StartDate>2026-01-05T08:00:00</StartDate><Company>Acme</Company></Project>`);
+    const p = mapParsedToImportPayload(withExtra, {});
+    expect(p.schedule.extra.raw).toEqual({ Company: "Acme" });
+  });
+
   it("generates one calendar carrying the parsed week pattern", () => {
     expect(payload.calendars).toHaveLength(1);
     expect(payload.calendars[0].week[2]).toEqual([{ from: 480, to: 720 }, { from: 780, to: 1020 }]);

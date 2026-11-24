@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import * as scheduleDb from "../scheduleDb.js";
 import { toMinutes } from "../time.js";
+import { writeMspdi } from "../mspdiWrite.js";
 import { scheduleReducer, undoLabel as selectUndoLabel, redoLabel as selectRedoLabel } from "./scheduleReducer.js";
 import { buildOrder } from "./hierarchy.js";
 import { useScheduleEngine } from "./useScheduleEngine.js";
@@ -222,6 +223,20 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
     [effectiveState.exceptions, activeCalendarId]
   );
 
+  // PB-7: export is read-only — available on any schedule, not lock-gated.
+  function handleExportXml() {
+    if (!ready) return;
+    const xml = writeMspdi(effectiveState);
+    const blob = new Blob([xml], { type: "application/xml" });
+    const url = URL.createObjectURL(blob);
+    const today = new Date().toISOString().slice(0, 10);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.name} - ${effectiveState.scheduleMeta.name} - ${today}.xml`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   function handleRecordWetDay(dates, note) {
     if (!activeCalendarId) { notify("Set up this schedule's calendar first (toolbar → Calendars)."); return; }
     const command = makeRecordWetDayCommand(effectiveState, activeCalendarId, dates, note);
@@ -368,6 +383,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         onUpdateAsScheduled={handleUpdateAsScheduled} hasSelection={selectedIds.size > 0}
         isContractor={contractorLocked} onImportUpdate={() => ready && isEditing && setShowImportUpdate(true)}
         canCompare={contractorLocked || baselineRows.length > 0} onOpenCompare={() => ready && setShowCompare(true)}
+        onExportXml={handleExportXml}
         page={page} onPageChange={setPage}
       />
 

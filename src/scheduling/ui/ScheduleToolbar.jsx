@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain, Settings2, Flag, Filter, CheckCircle2 } from "lucide-react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain, Settings2, Flag, Filter, CheckCircle2, Download } from "lucide-react";
 import { ColumnChooser } from "./ColumnChooser.jsx";
 import { FILTER_KEYS, FILTER_LABELS } from "./progress.js";
 
@@ -109,7 +109,7 @@ export function ScheduleToolbar({
   visibleColumns, onColumnsChange, filterKey, onFilterChange,
   onUpdateAsScheduled, hasSelection,
   isContractor, onImportUpdate, onOpenCompare, canCompare,
-  page, onPageChange,
+  page, onPageChange, onExportXml,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -130,6 +130,7 @@ export function ScheduleToolbar({
 
       <button onClick={onNewSchedule} title="New schedule" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Plus size={14} /></button>
       <button onClick={onImportSchedule} title="Import MS Project XML" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Upload size={14} /></button>
+      <button onClick={onExportXml} title="Export → MS Project XML (.xml)" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><Download size={14} /></button>
       <button onClick={onOpenCalendars} title="Calendars" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><CalendarDays size={14} /></button>
       <WetDayCounter wetDays={wetDays} />
 

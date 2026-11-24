@@ -106,10 +106,21 @@ export function mapParsedToImportPayload(parsed, meta = {}) {
       calendar_id: parsed.project?.defaultCalendarUid != null
         ? calendarIdByUid.get(parsed.project.defaultCalendarUid) ?? null
         : null,
-      options: {},
+      // minutesPerDay/Week + daysPerMonth aren't columns of their own — stashed in the
+      // same generic options bucket the app's own schedule settings already use, purely
+      // so the exporter (PB-7) can round-trip a file that customised them instead of
+      // always falling back to the 480/2400/20 defaults.
+      options: {
+        minutesPerDay: parsed.project?.minutesPerDay,
+        minutesPerWeek: parsed.project?.minutesPerWeek,
+        daysPerMonth: parsed.project?.daysPerMonth,
+      },
       source: "mspdi",
       source_filename: meta.filename ?? null,
-      extra: {},
+      // Unconsumed root-level MSPDI elements (parsed.raw — PB-7) ride in the same
+      // generic extra bucket task-level raw already uses, for the exporter to merge
+      // back in on the way out.
+      extra: { raw: parsed.raw ?? {} },
     },
     calendars,
     exceptions,
