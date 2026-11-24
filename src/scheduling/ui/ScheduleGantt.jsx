@@ -18,7 +18,7 @@ export function ScheduleGantt({
   state, orderInfo, computedById, canEdit: canEditProp, dispatch,
   collapsedIds, selectedIds, setSelectedIds, focusedId, setFocusedId,
   scrollTop, onScroll, containerHeight, searchHighlightId,
-  zoom, onToast, trackingView, progressLine, baselineData, filterSet, contractorLocked = false,
+  zoom, onToast, trackingView, progressLine, baselineData, filterSet, contractorLocked = false, ghostData,
 }) {
   // PB-6: a contractor schedule's logic/durations/progress come only from imports —
   // every drag/edit entry point below already checks the plain `canEdit` name.
@@ -101,6 +101,20 @@ export function ScheduleGantt({
     const computed = computedById[taskId];
     if (!entry || entry.finish == null || computed?.earlyFinish == null) return null;
     return computeVariance(calendar, computed.earlyFinish, toMinutes(entry.finish));
+  }
+
+  // PB-6 Compare overlay: same {uid: {start,finish}} shape a baseline uses, just
+  // sourced from whichever version the Compare dialog's "Show in Gantt" picked —
+  // every task in a "full" comparison version already has its own start/finish,
+  // so (unlike baselineEntryFor) there's no need to roll a summary up from children.
+  function ghostRectFor(taskId) {
+    if (!ghostData) return null;
+    const task = state.tasks[taskId];
+    const entry = task ? ghostData[task.uid] : null;
+    if (!entry || entry.start == null || entry.finish == null) return null;
+    const startM = toMinutes(entry.start);
+    const finishM = toMinutes(entry.finish);
+    return { x1: xForMin(startM), x2: Math.max(xForMin(startM) + 2, xForMin(finishM)) };
   }
 
   function onBarPointerDown(e, taskId, kind) {
@@ -191,6 +205,7 @@ export function ScheduleGantt({
                 onClick={() => { setSelectedIds(new Set([id])); setFocusedId(id); }}
                 trackingView={trackingView} baselineRect={trackingView ? baselineRectFor(id) : null}
                 finishVariance={trackingView ? finishVarianceFor(id) : null}
+                ghostRect={ghostData ? ghostRectFor(id) : null}
               />
             ))}
           </g>
@@ -295,7 +310,7 @@ function ProgressLine({ visibleRows, startIndex, barRectFor, tasksById }) {
 
 function GanttRow({
   task, rect, y, isSummary, isCritical, selected, highlighted, dragging, linkHover, pxPerDay, canEdit, onPointerDown, onClick,
-  trackingView, baselineRect, finishVariance,
+  trackingView, baselineRect, finishVariance, ghostRect,
 }) {
   const barHeight = isSummary ? 8 : task.is_milestone ? 14 : 16;
   const barY = y + (ROW_HEIGHT - barHeight) / 2;
@@ -312,6 +327,13 @@ function GanttRow({
       {highlighted && <rect x={0} y={y} width={100000} height={ROW_HEIGHT} fill="rgba(146,208,80,0.15)" />}
       {selected && <rect x={0} y={y} width={100000} height={ROW_HEIGHT} fill="rgba(0,0,0,0.03)" />}
       {linkHover && <rect x={x1 - 3} y={barY - 3} width={x2 - x1 + 6} height={barHeight + 6} fill="none" stroke={ACCENT} strokeWidth={2} rx={3} />}
+
+      {/* PB-6 Compare overlay: a dashed outline at the comparison version's own dates,
+          distinct from tracking view's solid grey baseline bar below. */}
+      {ghostRect && (
+        <rect x={ghostRect.x1} y={barY} width={Math.max(2, ghostRect.x2 - ghostRect.x1)} height={barHeight} rx={2}
+          fill="none" stroke="#9333EA" strokeWidth={1.5} strokeDasharray="3,2" />
+      )}
 
       {/* Tracking view: a thin grey bar under the task bar, or a hollow diamond for a
           milestone baseline — drawn first so the live bar sits on top of it. */}

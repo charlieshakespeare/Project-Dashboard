@@ -8,6 +8,7 @@ import { useAutosave } from "./useAutosave.js";
 import { useScheduleSearchProvider } from "./useScheduleSearchProvider.js";
 import { makeUpdateTaskFieldCommand, makeInsertTaskCommand, makeScheduleMetaCommand } from "./commands.js";
 import { makeRecordWetDayCommand, resolveScheduleCalendar } from "./calendarCommands.js";
+import { makeSetBaselineCommand } from "./baselineCommands.js";
 import { computeVariance, rollupBaselineForSummary } from "./variance.js";
 import { filterTasks, tasksToUpdateAsScheduled } from "./progress.js";
 import { loadVisibleColumns, saveVisibleColumns } from "./ColumnChooser.jsx";
@@ -20,6 +21,9 @@ import { ImportDialog } from "./ImportDialog.jsx";
 import { TaskInfoDialog } from "./TaskInfoDialog.jsx";
 import { CalendarEditorDialog } from "./CalendarEditorDialog.jsx";
 import { BaselineDialog } from "./BaselineDialog.jsx";
+import { ImportUpdateDialog } from "./ImportUpdateDialog.jsx";
+import { CompareDialog } from "./CompareDialog.jsx";
+import { QualityChecksPanel } from "./QualityChecksPanel.jsx";
 
 const EMPTY_STATE = {
   scheduleMeta: { id: null, start_date: `${new Date().toISOString().slice(0, 10)}T08:00:00`, status_date: null, calendar_id: null, options: {}, extra: {}, version: 1 },
@@ -43,6 +47,10 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   const [showImport, setShowImport] = useState(false);
   const [showCalendars, setShowCalendars] = useState(false);
   const [showBaselines, setShowBaselines] = useState(false);
+  const [showImportUpdate, setShowImportUpdate] = useState(false);
+  const [showCompare, setShowCompare] = useState(false);
+  const [ghostData, setGhostData] = useState(null); // PB-6 Compare "Show in Gantt" overlay
+  const [page, setPage] = useState("schedule"); // "schedule" | "quality" — contractor schedules only
   const [displayBaselineNumber, setDisplayBaselineNumber] = useState(0); // "default 0", per the brief
   const [trackingView, setTrackingView] = useState(false);
   const [progressLine, setProgressLine] = useState(false);
@@ -108,6 +116,8 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   useEffect(() => {
     setIsEditing(false);
     setLockedByOther(null);
+    setPage("schedule"); // the "quality" tab only exists for a contractor schedule — don't strand the view on it after switching away
+    setGhostData(null);
   }, [activeScheduleId]);
 
   useEffect(() => {
@@ -216,6 +226,24 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
     if (!activeCalendarId) { notify("Set up this schedule's calendar first (toolbar → Calendars)."); return; }
     const command = makeRecordWetDayCommand(effectiveState, activeCalendarId, dates, note);
     if (command) dispatch({ type: "APPLY_COMMAND", command });
+  }
+
+  // ---- PB-6: contractor schedule ----
+  const contractorLocked = effectiveState.scheduleMeta.kind === "contractor";
+
+  async function handleUpdateImported({ isFirstImport }) {
+    setShowImportUpdate(false);
+    const data = await scheduleDb.loadSchedule(activeScheduleId);
+    dispatch({ type: "LOAD", payload: data });
+    setSelectedIds(new Set());
+    setFocusedId(null);
+    notify("Update imported.");
+    if (isFirstImport && window.confirm("Set this import as baseline 0?")) {
+      const freshState = { tasks: Object.fromEntries(data.tasks.map((t) => [t.id, t])), scheduleMeta: data.schedule, baselines: {} };
+      const freshOrderInfo = buildOrder(freshState.tasks);
+      const command = makeSetBaselineCommand(freshState, freshOrderInfo, { number: 0, name: "Baseline 0", scope: "all", selectedIds: [] });
+      if (command) dispatch({ type: "APPLY_COMMAND", command });
+    }
   }
 
   // ---- PB-5: baselines/progress derived state ----
@@ -338,7 +366,17 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         visibleColumns={visibleColumns} onColumnsChange={handleColumnsChange}
         filterKey={filterKey} onFilterChange={setFilterKey}
         onUpdateAsScheduled={handleUpdateAsScheduled} hasSelection={selectedIds.size > 0}
+        isContractor={contractorLocked} onImportUpdate={() => ready && isEditing && setShowImportUpdate(true)}
+        canCompare={contractorLocked || baselineRows.length > 0} onOpenCompare={() => ready && setShowCompare(true)}
+        page={page} onPageChange={setPage}
       />
+
+      {ghostData && (
+        <div className="flex items-center justify-between gap-3 bg-purple-50 px-3 py-1.5 text-xs text-purple-700">
+          <span>Showing a comparison version as dashed ghost bars in the Gantt.</span>
+          <button onClick={() => setGhostData(null)} className="rounded border border-purple-300 px-2 py-0.5 text-purple-700 hover:bg-purple-100">Clear overlay</button>
+        </div>
+      )}
 
       {conflict && (
         <div className="flex items-center justify-between gap-3 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -349,7 +387,16 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
 
       {!ready && <div className="flex-1 p-6 text-sm text-gray-400">Loading schedule…</div>}
 
-      {ready && (
+      {ready && contractorLocked && page === "quality" && (
+        <div className="flex-1 overflow-hidden">
+          <QualityChecksPanel
+            state={effectiveState} computedById={computedById} orderInfo={orderInfo} calendar={calendar}
+            onSelectTask={(id) => { setSelectedIds(new Set([id])); setFocusedId(id); setPage("schedule"); }}
+          />
+        </div>
+      )}
+
+      {ready && page === "schedule" && (
         <div className="flex flex-1 overflow-hidden" style={{ cursor: "default" }}>
           <div style={{ width: `${splitPct}%` }} className="overflow-hidden border-r border-gray-200">
             <ScheduleGrid
@@ -359,6 +406,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
               scrollTop={scrollTop} onScroll={setScrollTop} containerHeight={containerHeight}
               searchHighlightId={searchHighlightId} onOpenTaskInfo={setTaskInfoId} onToast={notify} onAddTask={handleAddTask}
               visibleColumns={visibleColumns} baselineData={baselineData} calendar={calendar} filterSet={filteredIds}
+              contractorLocked={contractorLocked}
             />
           </div>
           <div onMouseDown={(e) => startSplitDrag(e.clientX)} className="w-1 shrink-0 cursor-col-resize bg-gray-100 hover:bg-gray-300" />
@@ -369,6 +417,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
               scrollTop={scrollTop} onScroll={setScrollTop} containerHeight={containerHeight}
               searchHighlightId={searchHighlightId} zoom={zoom} onToast={notify}
               trackingView={trackingView} progressLine={progressLine} baselineData={baselineData} filterSet={filteredIds}
+              contractorLocked={contractorLocked} ghostData={ghostData}
             />
           </div>
         </div>
@@ -382,7 +431,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
       {showImport && <ImportDialog projectId={project.id} onCancel={() => setShowImport(false)} onImported={handleImported} />}
       {taskInfoTask && (
         <TaskInfoDialog task={taskInfoTask} isSummary={orderInfo.isSummary(taskInfoId)} calendars={Object.values(effectiveState.calendars)}
-          predecessors={taskInfoLinks.predecessors} successors={taskInfoLinks.successors}
+          predecessors={taskInfoLinks.predecessors} successors={taskInfoLinks.successors} contractorLocked={contractorLocked}
           onClose={() => setTaskInfoId(null)}
           onManageCalendars={() => { setTaskInfoId(null); setShowCalendars(true); }}
           onSave={(patch) => {
@@ -405,6 +454,19 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         <BaselineDialog
           state={effectiveState} orderInfo={orderInfo} selectedIds={selectedIds} dispatch={dispatch}
           onToast={notify} onClose={() => setShowBaselines(false)}
+        />
+      )}
+      {showImportUpdate && (
+        <ImportUpdateDialog
+          state={effectiveState} computedById={computedById} scheduleId={activeScheduleId} expectedVersion={effectiveState.scheduleMeta.version}
+          onCancel={() => setShowImportUpdate(false)} onImported={handleUpdateImported} onToast={notify}
+        />
+      )}
+      {showCompare && (
+        <CompareDialog
+          state={effectiveState} computedById={computedById} calendar={calendar}
+          onClose={() => setShowCompare(false)} onShowGhostOverlay={(data) => { setGhostData(data); setShowCompare(false); }}
+          onToast={notify}
         />
       )}
     </div>

@@ -35,17 +35,21 @@ export function computeVariance(calendar, currentMin, baselineMin) {
   return currentMin >= baselineMin ? days : -days;
 }
 
-/** A duration (not two absolute dates) has no calendar days of its own to
-    count, so Duration Var approximates "working days" by dividing the raw
-    minute delta by the calendar's own Monday working-minutes total (falling
-    back to a standard 8h/480min day if Monday has none) — reasonable for any
-    calendar with a roughly uniform working day, which covers every preset
-    this app ships (calendarCommands.js's WEEK_PRESETS). */
+/** A single working day's length, derived from the calendar's own Monday
+    working-minutes total (falling back to a standard 8h/480min day if Monday
+    has none) — reasonable for any calendar with a roughly uniform working
+    day, which covers every preset this app ships (calendarCommands.js's
+    WEEK_PRESETS). Shared by computeDurationVariance and qualityChecks.js's
+    largeLags/highFloat/longDurations thresholds — a duration or a lag has no
+    calendar days of its own to count the way two absolute dates do. */
+export function dayMinutesOf(calendar) {
+  const monday = calendar.week?.[2] ?? [];
+  return monday.reduce((sum, iv) => sum + (iv.to - iv.from), 0) || 480;
+}
+
 export function computeDurationVariance(calendar, currentDurationMin, baselineDurationMin) {
   if (currentDurationMin == null || baselineDurationMin == null) return null;
-  const monday = calendar.week?.[2] ?? [];
-  const dayMinutes = monday.reduce((sum, iv) => sum + (iv.to - iv.from), 0) || 480;
-  return Math.round((currentDurationMin - baselineDurationMin) / dayMinutes);
+  return Math.round((currentDurationMin - baselineDurationMin) / dayMinutesOf(calendar));
 }
 
 /** A summary's baseline entry if one was actually stored for it (data is keyed

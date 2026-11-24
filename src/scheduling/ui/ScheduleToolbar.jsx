@@ -108,6 +108,8 @@ export function ScheduleToolbar({
   trackingView, onToggleTracking, progressLine, onToggleProgressLine,
   visibleColumns, onColumnsChange, filterKey, onFilterChange,
   onUpdateAsScheduled, hasSelection,
+  isContractor, onImportUpdate, onOpenCompare, canCompare,
+  page, onPageChange,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -130,6 +132,22 @@ export function ScheduleToolbar({
       <button onClick={onImportSchedule} title="Import MS Project XML" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Upload size={14} /></button>
       <button onClick={onOpenCalendars} title="Calendars" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><CalendarDays size={14} /></button>
       <WetDayCounter wetDays={wetDays} />
+
+      {isContractor && (
+        <button onClick={onImportUpdate} disabled={!isEditing} title={isEditing ? undefined : "Click Edit first"}
+          className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+          <Upload size={13} /> Import update
+        </button>
+      )}
+      {canCompare && (
+        <button onClick={onOpenCompare} className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">Compare</button>
+      )}
+      {isContractor && (
+        <span className="flex gap-1 rounded border border-gray-200 p-0.5 text-xs">
+          <button onClick={() => onPageChange("schedule")} className={`rounded px-2 py-0.5 ${page === "schedule" ? "xb-head text-black" : "text-gray-500"}`} style={page === "schedule" ? { background: ACCENT } : undefined}>Schedule</button>
+          <button onClick={() => onPageChange("quality")} className={`rounded px-2 py-0.5 ${page === "quality" ? "xb-head text-black" : "text-gray-500"}`} style={page === "quality" ? { background: ACCENT } : undefined}>Quality checks</button>
+        </span>
+      )}
 
       <span className="h-4 w-px bg-gray-200" />
 
