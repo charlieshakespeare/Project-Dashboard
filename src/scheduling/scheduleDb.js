@@ -3,6 +3,7 @@ import { parseMspdi } from "./mspdi.js";
 import { computeSchedule } from "./engine.js";
 import { compareWithMsProject } from "./compare.js";
 import { mapParsedToImportPayload, mapRowsToEngineInput, mapComputedToTaskPatch } from "./mapping.js";
+import { matchTasks } from "./matching.js";
 
 /** The RPCs raise these two as the literal exception message — see 0014_scheduling_tables.sql. */
 export class ScheduleLockError extends Error {}
@@ -175,4 +176,116 @@ export async function saveChanges(scheduleId, expectedVersion, changes) {
   });
   if (error) unwrap(error.message, "Couldn't save changes to this schedule.");
   return data; // new version
+}
+
+// ---- PB-6: contractor program updates ----
+
+/**
+ * Parses a contractor program update, computes it, and matches its tasks
+ * against `currentState.tasks` (the schedule as currently loaded) via
+ * matching.js. No network call. Returns everything ImportUpdateDialog needs
+ * to show the match summary + comparison preview before committing:
+ *   { payload, warnings, agreement, taskCount, matchResult, computedById, dataDate }
+ *
+ * `resolvedAmbiguous` ([{oldId, newUid, accepted}]) lets the caller fold in
+ * the user's confirm/reject decisions on matchTasks()'s own "ambiguous" list
+ * before dashboard fields are merged — call this again after the user
+ * decides, rather than trying to patch the first result in place.
+ *
+ * payload.tasks already carries each matched new task's is_key_milestone/
+ * is_phase/extra.xb_comment forward from its matched old task — see
+ * matching.js and 0018's own comment on why there's no separate match-map
+ * RPC parameter.
+ */
+export function prepareScheduleUpdate(currentState, xmlString, { filename, resolvedAmbiguous = [] } = {}) {
+  const parsed = parseMspdi(xmlString);
+  if (!parsed.project) {
+    throw new Error("That file doesn't look like a valid MS Project XML export.");
+  }
+
+  const oldTasks = Object.values(currentState.tasks).map((t) => ({ id: t.id, uid: t.uid, name: t.name, parent_id: t.parent_id }));
+  const newTasksForMatching = parsed.tasks.map((t) => ({ uid: t.uid, name: t.name, parentUid: t.parentUid }));
+  const matchResult = matchTasks(oldTasks, newTasksForMatching);
+
+  const confirmed = resolvedAmbiguous.filter((r) => r.accepted).map((r) => ({ oldId: r.oldId, newUid: r.newUid, method: "confirmed" }));
+  const oldIdByNewUid = new Map([...matchResult.matched, ...confirmed].map((m) => [m.newUid, m.oldId]));
+
+  const payload = mapParsedToImportPayload(parsed, { name: currentState.scheduleMeta.name, kind: "contractor", filename });
+
+  // dashboard-only fields carried over from the matched old task, before duration_min
+  // or anything else about the IMPORTED fields is touched — the contractor's file
+  // owns everything but these three
+  payload.tasks = payload.tasks.map((t) => {
+    const oldTask = oldIdByNewUid.has(t.uid) ? currentState.tasks[oldIdByNewUid.get(t.uid)] : null;
+    if (!oldTask) return t;
+    return {
+      ...t, is_key_milestone: !!oldTask.is_key_milestone, is_phase: !!oldTask.is_phase,
+      extra: { ...t.extra, xb_comment: oldTask.extra?.xb_comment ?? null },
+    };
+  });
+
+  const engineInput = mapRowsToEngineInput({
+    schedule: payload.schedule, calendars: payload.calendars, exceptions: payload.exceptions, tasks: payload.tasks, links: payload.links,
+  });
+  const { tasks: computedById, warnings } = computeSchedule(engineInput);
+
+  const uidByTaskId = new Map(payload.tasks.map((t) => [t.id, t.uid]));
+  const computedByUid = {};
+  for (const [id, computed] of Object.entries(computedById)) computedByUid[uidByTaskId.get(id)] = computed;
+  const agreement = compareWithMsProject(parsed.tasks, computedByUid);
+
+  payload.tasks = mapComputedToTaskPatch(payload.tasks, computedById);
+
+  // this update's own data date — the file's status date, or null (the dialog
+  // prompts the user for one when absent, per the brief)
+  const dataDate = parsed.project.statusDate ?? null;
+  payload.schedule.extra = { ...payload.schedule.extra, data_date: dataDate };
+
+  const taskCount = parsed.tasks.filter((t) => !t.isSummary).length;
+  return { payload, warnings, agreement, taskCount, matchResult, computedById, dataDate };
+}
+
+/** The schedule_snapshots row for "the current state right before a contractor
+    update replaces it" — tasks/links/calendars/exceptions exactly as currently
+    loaded (already carrying their last-computed columns, the same shape
+    loadSchedule() returns them in). */
+export function buildSnapshotFromState(state, { label, sourceFilename } = {}) {
+  return {
+    id: crypto.randomUUID(),
+    label: label ?? null,
+    data_date: state.scheduleMeta.extra?.data_date ?? null,
+    source_filename: sourceFilename ?? null,
+    data: {
+      tasks: Object.values(state.tasks),
+      links: Object.values(state.links),
+      calendars: Object.values(state.calendars),
+      exceptions: Object.values(state.exceptions),
+    },
+  };
+}
+
+/** Commits a payload already prepared by prepareScheduleUpdate, via replace_schedule_from_import.
+    Returns the new version. Throws ScheduleLockError/ScheduleVersionConflictError like saveChanges. */
+export async function commitScheduleUpdate(scheduleId, expectedVersion, payload, snapshot) {
+  const { data, error } = await supabase.rpc("replace_schedule_from_import", {
+    p_schedule_id: scheduleId, p_expected_version: expectedVersion, p_payload: payload, p_snapshot: snapshot,
+  });
+  if (error) unwrap(error.message, "Couldn't import that update.");
+  return data; // new version
+}
+
+export async function listSnapshots(scheduleId) {
+  const { data, error } = await supabase
+    .from("schedule_snapshots")
+    .select("id, label, data_date, imported_at, source_filename")
+    .eq("schedule_id", scheduleId)
+    .order("data_date");
+  if (error) unwrap(error.message, "Couldn't load this schedule's update history.");
+  return data;
+}
+
+export async function loadSnapshotData(snapshotId) {
+  const { data, error } = await supabase.from("schedule_snapshots").select("data").eq("id", snapshotId).single();
+  if (error) unwrap(error.message, "Couldn't load that snapshot.");
+  return data.data; // { tasks, links, calendars, exceptions }
 }

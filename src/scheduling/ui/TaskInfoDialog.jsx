@@ -13,8 +13,12 @@ function fromDateInput(value, time = "08:00:00") {
   return value ? `${value}T${time}` : null;
 }
 
-/** predecessors/successors are pre-resolved by the caller: [{ linkId, type, lagMin, lagFormat, otherTaskName, otherDisplayId }]. */
-export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, onSave, onClose, onManageCalendars }) {
+/** predecessors/successors are pre-resolved by the caller: [{ linkId, type, lagMin, lagFormat, otherTaskName, otherDisplayId }].
+    contractorLocked (PB-6): a contractor-kind schedule's logic/durations/progress come only
+    from imports — every field here is disabled except Key milestone, Phase, and the XBURO
+    comment, and Save only ever writes those three regardless of what the (disabled, inert)
+    other fields show. */
+export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, onSave, onClose, onManageCalendars, contractorLocked = false }) {
   const [name, setName] = useState(task.name ?? "");
   const [durationText, setDurationText] = useState(formatDuration(task.duration_min));
   const [mode, setMode] = useState(task.mode);
@@ -31,9 +35,14 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
   const [actualStart, setActualStart] = useState(toDateInput(task.actual_start));
   const [actualFinish, setActualFinish] = useState(toDateInput(task.actual_finish));
   const [remainingText, setRemainingText] = useState(formatDuration(task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100))));
+  const [xbComment, setXbComment] = useState(task.extra?.xb_comment ?? "");
   const [error, setError] = useState("");
 
   const handleSave = () => {
+    if (contractorLocked) {
+      onSave({ is_key_milestone: isKeyMilestone, is_phase: isSummary ? isPhase : task.is_phase, extra: { ...task.extra, xb_comment: xbComment } });
+      return;
+    }
     const parsedDuration = parseDuration(durationText);
     if (parsedDuration.error) { setError(parsedDuration.error); return; }
 
@@ -77,6 +86,7 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
       notes,
       is_key_milestone: isKeyMilestone,
       is_phase: isSummary ? isPhase : task.is_phase,
+      extra: { ...task.extra, xb_comment: xbComment },
       ...progressPatch,
     };
     onSave(patch);
@@ -91,12 +101,17 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
         </div>
 
         <div className="space-y-3">
-          <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+          {contractorLocked && (
+            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-700">
+              This is a contractor schedule — logic, durations and progress come from the contractor's file and can't be edited here. Only the dashboard fields below are yours to set.
+            </p>
+          )}
+          <Field label="Name"><input value={name} disabled={contractorLocked} onChange={(e) => setName(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
 
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Duration"><input value={durationText} onChange={(e) => setDurationText(e.target.value)} placeholder="5d" className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+            <Field label="Duration"><input value={durationText} disabled={contractorLocked} onChange={(e) => setDurationText(e.target.value)} placeholder="5d" className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
             <Field label="Scheduling">
-              <select value={mode} onChange={(e) => setMode(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none">
+              <select value={mode} disabled={contractorLocked} onChange={(e) => setMode(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400">
                 <option value="auto">Automatic</option>
                 <option value="manual">Manual</option>
               </select>
@@ -105,29 +120,29 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
 
           {mode === "manual" && (
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Manual start"><input type="date" value={manualStart} onChange={(e) => setManualStart(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
-              <Field label="Manual finish"><input type="date" value={manualFinish} onChange={(e) => setManualFinish(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+              <Field label="Manual start"><input type="date" value={manualStart} disabled={contractorLocked} onChange={(e) => setManualStart(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
+              <Field label="Manual finish"><input type="date" value={manualFinish} disabled={contractorLocked} onChange={(e) => setManualFinish(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-2">
             <Field label="Constraint">
-              <select value={constraintType} onChange={(e) => setConstraintType(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none">
+              <select value={constraintType} disabled={contractorLocked} onChange={(e) => setConstraintType(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400">
                 <option value="">None (ASAP)</option>
                 {CONSTRAINT_TYPES.filter((c) => c !== "ASAP").map((c) => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Constraint date">
-              <input type="date" value={constraintDate} onChange={(e) => setConstraintDate(e.target.value)} disabled={!constraintType}
-                className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50" />
+              <input type="date" value={constraintDate} onChange={(e) => setConstraintDate(e.target.value)} disabled={contractorLocked || !constraintType}
+                className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" />
             </Field>
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Deadline"><input type="date" value={deadline} onChange={(e) => setDeadline(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+            <Field label="Deadline"><input type="date" value={deadline} disabled={contractorLocked} onChange={(e) => setDeadline(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
             <Field label="Calendar">
               <div className="flex items-center gap-2">
-                <select value={calendarId} onChange={(e) => setCalendarId(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none">
+                <select value={calendarId} disabled={contractorLocked} onChange={(e) => setCalendarId(e.target.value)} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400">
                   <option value="">Schedule default</option>
                   {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
@@ -143,18 +158,20 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-2">
-                  <Field label="% Complete"><input type="number" min={0} max={100} value={percentText} onChange={(e) => setPercentText(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
-                  <Field label="Remaining duration"><input value={remainingText} onChange={(e) => setRemainingText(e.target.value)} placeholder="5d" className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                  <Field label="% Complete"><input type="number" min={0} max={100} value={percentText} disabled={contractorLocked} onChange={(e) => setPercentText(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
+                  <Field label="Remaining duration"><input value={remainingText} disabled={contractorLocked} onChange={(e) => setRemainingText(e.target.value)} placeholder="5d" className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2">
-                  <Field label="Actual start"><input type="date" value={actualStart} onChange={(e) => setActualStart(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
-                  <Field label="Actual finish"><input type="date" value={actualFinish} onChange={(e) => setActualFinish(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                  <Field label="Actual start"><input type="date" value={actualStart} disabled={contractorLocked} onChange={(e) => setActualStart(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
+                  <Field label="Actual finish"><input type="date" value={actualFinish} disabled={contractorLocked} onChange={(e) => setActualFinish(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
                 </div>
               </>
             )}
           </div>
 
-          <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+          <Field label="Notes"><textarea value={notes} disabled={contractorLocked} onChange={(e) => setNotes(e.target.value)} rows={3} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none disabled:bg-gray-50 disabled:text-gray-400" /></Field>
+
+          <Field label="XBURO comment (dashboard)"><textarea value={xbComment} onChange={(e) => setXbComment(e.target.value)} rows={2} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
 
           <div className="flex gap-4 text-xs text-gray-600">
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={isKeyMilestone} onChange={(e) => setIsKeyMilestone(e.target.checked)} /> Key milestone (dashboard)</label>

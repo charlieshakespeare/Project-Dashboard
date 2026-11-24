@@ -15,11 +15,14 @@ const DAY_MIN = 24 * 60;
 function dayStart(min) { return Math.floor(min / DAY_MIN) * DAY_MIN; }
 
 export function ScheduleGantt({
-  state, orderInfo, computedById, canEdit, dispatch,
+  state, orderInfo, computedById, canEdit: canEditProp, dispatch,
   collapsedIds, selectedIds, setSelectedIds, focusedId, setFocusedId,
   scrollTop, onScroll, containerHeight, searchHighlightId,
-  zoom, onToast, trackingView, progressLine, baselineData, filterSet,
+  zoom, onToast, trackingView, progressLine, baselineData, filterSet, contractorLocked = false,
 }) {
+  // PB-6: a contractor schedule's logic/durations/progress come only from imports —
+  // every drag/edit entry point below already checks the plain `canEdit` name.
+  const canEdit = canEditProp && !contractorLocked;
   const scrollRef = useRef(null);
   const [drag, setDrag] = useState(null); // { kind: "move"|"resize"|"link", taskId, startX, orig, ghost }
   const [hoverLinkTarget, setHoverLinkTarget] = useState(null);

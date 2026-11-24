@@ -29,8 +29,11 @@ export function ScheduleGrid({
   state, orderInfo, computedById, canEdit, dispatch,
   collapsedIds, onToggleCollapse, selectedIds, setSelectedIds, focusedId, setFocusedId,
   scrollTop, onScroll, containerHeight, searchHighlightId, onOpenTaskInfo, onToast, onAddTask,
-  visibleColumns, baselineData, calendar, filterSet,
+  visibleColumns, baselineData, calendar, filterSet, contractorLocked = false,
 }) {
+  // PB-6: a contractor schedule's logic/durations/progress come only from imports —
+  // every edit entry point in this file checks this instead of the raw lock state.
+  const effectiveCanEdit = canEdit && !contractorLocked;
   const editableColumns = useMemo(
     () => [...BASE_EDITABLE_COLUMNS, ...PROGRESS_EDITABLE_COLUMNS.filter((c) => visibleColumns.has(c))],
     [visibleColumns]
@@ -75,7 +78,7 @@ export function ScheduleGrid({
   }
 
   function startEdit(id, col) {
-    if (!canEdit) return;
+    if (!effectiveCanEdit) return;
     if (PROGRESS_EDITABLE_COLUMNS.includes(col) && orderInfo.isSummary(id)) return; // % Complete etc. are rollup-only on a summary
     const task = state.tasks[id];
     const draft = col === "name" ? task.name ?? ""
@@ -174,7 +177,7 @@ export function ScheduleGrid({
   }
 
   function handleRowOpKeyDown(e) {
-    if (!canEdit || editingCell) return;
+    if (!effectiveCanEdit || editingCell) return;
     const id = focusedId;
     if ((e.key === "Enter" || e.key === "F2") && id) { e.preventDefault(); startEdit(id, focusedCol); }
     else if (e.key === "Insert") { e.preventDefault(); run(makeInsertTaskCommand(state, orderInfo, { afterId: id, parentId: id ? state.tasks[id]?.parent_id : null })); }
@@ -232,7 +235,7 @@ export function ScheduleGrid({
           </div>
         ))}
       </div>
-      {canEdit && visibleOrder.length === 0 && (
+      {effectiveCanEdit && visibleOrder.length === 0 && (
         <div className="flex flex-col items-center gap-2 border-b border-gray-100 bg-gray-50 px-3 py-6 text-center">
           <p className="text-xs text-gray-400">No tasks yet.</p>
           <button onClick={onAddTask} className="xb-head rounded px-3 py-1.5 text-xs text-black" style={{ background: ACCENT }}>Add task</button>
@@ -247,7 +250,7 @@ export function ScheduleGrid({
                 displayId={displayIdOf.get(id)} isSummary={orderInfo.isSummary(id)} collapsed={collapsedIds.has(id)}
                 predecessors={linksBySucc.get(id) ?? []} displayIdOf={displayIdOf}
                 selected={selectedIds.has(id)} focused={focusedId === id} highlighted={searchHighlightId === id}
-                widths={widths} editingCell={editingCell?.id === id ? editingCell : null} canEdit={canEdit}
+                widths={widths} editingCell={editingCell?.id === id ? editingCell : null} canEdit={effectiveCanEdit}
                 visibleColumns={visibleColumns} baselineEntry={baselineEntryFor(id)} calendar={calendar}
                 onToggleCollapse={() => onToggleCollapse(id)}
                 onClickRow={(e) => clickRow(id, e)}
@@ -319,9 +322,13 @@ function GridRow({
           </button>
         )}
         {task.is_milestone && !isSummary && (
-          <button onClick={(e) => { e.stopPropagation(); onToggleMilestone(); }} title="Milestone" className="mr-1 shrink-0">
-            <span className="inline-block h-2 w-2 rotate-45" style={{ background: ACCENT }} />
-          </button>
+          canEdit ? (
+            <button onClick={(e) => { e.stopPropagation(); onToggleMilestone(); }} title="Milestone" className="mr-1 shrink-0">
+              <span className="inline-block h-2 w-2 rotate-45" style={{ background: ACCENT }} />
+            </button>
+          ) : (
+            <span className="mr-1 inline-block h-2 w-2 shrink-0 rotate-45" style={{ background: ACCENT }} title="Milestone" />
+          )
         )}
         {editable("name", task.name)}
       </div>
