@@ -116,7 +116,7 @@ begin
 
   insert into public.register_items (id, project_id, kind, name, date, code, sort, schedule_task_id)
   select gen_random_uuid(), p_project_id, 'milestone', m->>'name', m->>'date',
-         coalesce(m->>'code', 'P')::item_code, coalesce((m->>'sort')::int, 0), (m->>'schedule_task_id')::uuid
+         coalesce(m->>'code', 'P')::public.item_code, coalesce((m->>'sort')::int, 0), (m->>'schedule_task_id')::uuid
   from jsonb_array_elements(coalesce(p_payload->'milestones', '[]'::jsonb)) as m
   on conflict (schedule_task_id) where schedule_task_id is not null do update set
     name = excluded.name,
