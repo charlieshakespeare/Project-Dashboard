@@ -128,6 +128,9 @@ function projectFromRow(row) {
     milestones: [],
     decisions: [],
     clientPm: null,
+    // Filled in by loadProgramData() from schedule_project_summary (PB-8) —
+    // null means no primary, sync-enabled schedule exists for this project.
+    scheduleSync: null,
   };
 }
 
@@ -147,7 +150,7 @@ function contactFromRow(row) {
 }
 
 function registerItemFromRow(row) {
-  return { id: row.id, name: row.name ?? "", date: row.date ?? "", code: row.code ?? "IP" };
+  return { id: row.id, name: row.name ?? "", date: row.date ?? "", code: row.code ?? "IP", scheduleTaskId: row.schedule_task_id ?? null };
 }
 
 /** Update calls succeed-but-return-zero-rows when RLS filters the row out (no thrown error).
@@ -226,21 +229,28 @@ export async function loadProgramData(programId) {
   let actionRows = [];
   let itemRows = [];
   let contactRoleRows = [];
+  let scheduleSyncRows = [];
   if (projectIds.length) {
-    const [{ data: a, error: aErr }, { data: it, error: itErr }, { data: pc, error: pcErr }] = await Promise.all([
+    const [{ data: a, error: aErr }, { data: it, error: itErr }, { data: pc, error: pcErr }, { data: ss, error: ssErr }] = await Promise.all([
       supabase.from("actions").select("*").in("project_id", projectIds).order("created_at"),
       supabase.from("register_items").select("*").in("project_id", projectIds).order("sort"),
       // Client PM lives in project_contacts, a join table against the same shared
       // contacts table — not a column on projects, so it's batched here rather
       // than threaded through projectFromRow's row mapping.
       supabase.from("project_contacts").select("project_id, role, contacts(id, name, email, organisation, is_external, receives_reminders, user_id)").in("project_id", projectIds),
+      // PB-8: one row per project with a primary, sync-enabled schedule (see
+      // 0019_dashboard_sync.sql) — loaded here, once per program, so
+      // isProjectScheduleLinked() never needs a per-component query.
+      supabase.from("schedule_project_summary").select("*").in("project_id", projectIds),
     ]);
     if (aErr) throw aErr;
     if (itErr) throw itErr;
     if (pcErr) throw pcErr;
+    if (ssErr) throw ssErr;
     actionRows = a ?? [];
     itemRows = it ?? [];
     contactRoleRows = pc ?? [];
+    scheduleSyncRows = ss ?? [];
   }
 
   const projects = (projectRows ?? []).map(projectFromRow);
@@ -254,6 +264,19 @@ export async function loadProgramData(programId) {
     if (row.role === "client_pm" && row.contacts) {
       const proj = byId.get(row.project_id);
       if (proj) proj.clientPm = contactFromRow(row.contacts);
+    }
+  }
+  for (const row of scheduleSyncRows) {
+    const proj = byId.get(row.project_id);
+    if (proj) {
+      proj.scheduleSync = {
+        scheduleId: row.schedule_id,
+        pcFinish: row.pc_finish ?? null,
+        pcBaselineFinish: row.pc_baseline_finish ?? null,
+        pcVarianceDays: row.pc_variance_days ?? null,
+        percentComplete: row.percent_complete ?? null,
+        criticalCount: row.critical_count ?? 0,
+      };
     }
   }
 

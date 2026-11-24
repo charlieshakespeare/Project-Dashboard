@@ -12,6 +12,8 @@ export class ScheduleVersionConflictError extends Error {}
 function unwrap(message, fallback) {
   if (message === "lock_not_held") throw new ScheduleLockError("Someone else is editing this schedule right now.");
   if (message === "version_conflict") throw new ScheduleVersionConflictError("This schedule changed elsewhere — reload before saving again.");
+  if (message === "sync_not_enabled") throw new Error("Dashboard sync isn't enabled for this schedule.");
+  if (message === "not_permitted") throw new Error("You don't have permission to sync this schedule.");
   throw new Error(message || fallback);
 }
 
@@ -143,6 +145,20 @@ export async function setPrimarySchedule(projectId, scheduleId) {
   if (clearError) unwrap(clearError.message, "Couldn't update the current primary schedule.");
   const { error } = await supabase.from("schedules").update({ is_primary: true }).eq("id", scheduleId);
   if (error) unwrap(error.message, "Couldn't set this schedule as primary.");
+}
+
+/** payload: buildSyncPayload(...)'s output. Returns { updated_project,
+    milestones_inserted, milestones_updated, milestones_deleted, codes_preserved }. */
+export async function applySync(projectId, scheduleId, payload) {
+  const { data, error } = await supabase.rpc("apply_schedule_sync", { p_project_id: projectId, p_schedule_id: scheduleId, p_payload: payload });
+  if (error) unwrap(error.message, "Couldn't sync this schedule to the dashboard.");
+  return data;
+}
+
+/** Turns this schedule's owned register_items rows into ordinary manual rows and flips options.sync_enabled off. */
+export async function unlinkSync(scheduleId) {
+  const { error } = await supabase.rpc("unlink_schedule_sync", { p_schedule_id: scheduleId });
+  if (error) unwrap(error.message, "Couldn't unlink this schedule from the dashboard.");
 }
 
 export async function acquireLock(scheduleId) {

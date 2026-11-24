@@ -12,6 +12,7 @@ import { makeRecordWetDayCommand, resolveScheduleCalendar } from "./calendarComm
 import { makeSetBaselineCommand } from "./baselineCommands.js";
 import { computeVariance, rollupBaselineForSummary } from "./variance.js";
 import { filterTasks, tasksToUpdateAsScheduled } from "./progress.js";
+import { buildSyncPayload } from "../sync.js";
 import { loadVisibleColumns, saveVisibleColumns } from "./ColumnChooser.jsx";
 import { ScheduleGrid } from "./ScheduleGrid.jsx";
 import { ScheduleGantt } from "./ScheduleGantt.jsx";
@@ -35,7 +36,7 @@ const EMPTY_STATE = {
 
 const HEARTBEAT_MS = 60_000;
 
-export default function ScheduleBuilderPage({ project, programId, isAppAdmin, isProgramLead }) {
+export default function ScheduleBuilderPage({ project, programId, isAppAdmin, isProgramLead, reload, onCancelPendingProjectWrites }) {
   const [schedules, setSchedules] = useState(null); // null = still loading the list
   const [activeScheduleId, setActiveScheduleId] = useState(null);
   const [state, dispatch] = useReducer(scheduleReducer, null);
@@ -67,8 +68,12 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   const [searchHighlightId, setSearchHighlightId] = useState(null);
   const [splitPct, setSplitPct] = useState(42);
   const [loadError, setLoadError] = useState("");
+  const [syncError, setSyncError] = useState(null);
+  const [syncing, setSyncing] = useState(false);
 
   const containerRef = useRef(null);
+  const syncTimerRef = useRef(null);
+  const pendingImportSyncRef = useRef(false);
   const [containerHeight, setContainerHeight] = useState(420);
 
   const notify = useCallback((message) => {
@@ -106,6 +111,14 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   }, [computedById, ready]);
 
   const orderInfo = useMemo(() => buildOrder(effectiveState.tasks), [effectiveState.tasks]);
+
+  // PB-8: milestone-eligible tasks for the "Dashboard sync" PC milestone picker.
+  const milestoneTasks = useMemo(
+    () => orderInfo.order
+      .filter((id) => (effectiveState.tasks[id]?.is_milestone || effectiveState.tasks[id]?.is_key_milestone) && !orderInfo.isSummary(id))
+      .map((id) => ({ uid: effectiveState.tasks[id].uid, name: effectiveState.tasks[id].name || "Untitled" })),
+    [orderInfo, effectiveState.tasks]
+  );
 
   // ---- lock lifecycle ----
   const releaseCurrentLock = useCallback(() => {
@@ -259,6 +272,10 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
       const command = makeSetBaselineCommand(freshState, freshOrderInfo, { number: 0, name: "Baseline 0", scope: "all", selectedIds: [] });
       if (command) dispatch({ type: "APPLY_COMMAND", command });
     }
+    // Dashboard sync, if this is the primary schedule — deferred to the next
+    // computedById update (see the effect below) rather than run inline,
+    // since the engine hasn't recomputed against `data` yet at this point.
+    if (data.schedule.is_primary) pendingImportSyncRef.current = true;
   }
 
   // ---- PB-5: baselines/progress derived state ----
@@ -296,6 +313,73 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
     const command = makeScheduleMetaCommand(effectiveState, { options });
     if (command) dispatch({ type: "APPLY_COMMAND", command });
   }
+
+  // ---- PB-8: dashboard sync ----
+  // `force` skips the is_primary/sync_enabled guard for the one call site
+  // (handleSetPrimary) where effectiveState.scheduleMeta is known-stale —
+  // the RPC re-validates both server-side regardless, so this is purely a
+  // client-side "don't bother calling" optimization, never a security check.
+  async function runSync({ force = false } = {}) {
+    if (!ready) return;
+    if (!force) {
+      if (!effectiveState.scheduleMeta.is_primary) return;
+      if (!(effectiveState.scheduleMeta.options?.sync_enabled ?? true)) return;
+    }
+    onCancelPendingProjectWrites?.();
+    setSyncing(true);
+    try {
+      const payload = buildSyncPayload(effectiveState, computedById, calendar);
+      await scheduleDb.applySync(project.id, activeScheduleId, payload);
+      setSyncError(null);
+      await reload?.();
+    } catch (e) {
+      setSyncError(e.message);
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  // After every successful save of a primary, sync-enabled schedule,
+  // debounced 3s so a run of small autosaves collapses into one sync call.
+  useEffect(() => {
+    if (saveStatus !== "saved" || !ready) return;
+    if (!effectiveState.scheduleMeta.is_primary) return;
+    if (!(effectiveState.scheduleMeta.options?.sync_enabled ?? true)) return;
+    clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => runSync(), 3000);
+    return () => clearTimeout(syncTimerRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveStatus]);
+
+  // After a contractor update import — deferred here (rather than called
+  // inline from handleUpdateImported) because the engine only recomputes
+  // against the freshly-imported tasks on the NEXT computedById update;
+  // calling runSync inline there would still close over the pre-import
+  // computedById. Same dependency-driven-effect pattern as the
+  // MERGE_COMPUTED effect above.
+  useEffect(() => {
+    if (!pendingImportSyncRef.current || !ready) return;
+    pendingImportSyncRef.current = false;
+    runSync();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [computedById]);
+
+  async function handleUnlinkSync() {
+    if (!window.confirm("Unlink this schedule from the dashboard? Its synced milestones become ordinary manual rows (kept at their last values), and the project's dates/next milestone become editable again.")) return;
+    try {
+      await scheduleDb.unlinkSync(activeScheduleId);
+      setSyncError(null);
+      // Reload (not a local options patch) — unlink_schedule_sync already wrote
+      // options.sync_enabled=false server-side; reloading just re-syncs local
+      // state with it, without marking anything dirty for autosave to pick up.
+      const data = await scheduleDb.loadSchedule(activeScheduleId);
+      dispatch({ type: "LOAD", payload: data });
+      await reload?.();
+    } catch (e) {
+      notify(e.message);
+    }
+  }
+
   function handleColumnsChange(next) {
     setVisibleColumns(next);
     saveVisibleColumns(next);
@@ -326,7 +410,11 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
 
   async function handleSetPrimary(id) {
     await scheduleDb.setPrimarySchedule(project.id, id).catch((e) => notify(e.message));
-    refreshSchedules();
+    await refreshSchedules();
+    // `id` is always the currently-open schedule (the star button only shows
+    // for the active, non-primary one) — effectiveState already reflects it,
+    // just not its (locally stale) is_primary flag, so force past that guard.
+    if (id === activeScheduleId) runSync({ force: true });
   }
 
   function startSplitDrag(startX) {
@@ -384,6 +472,8 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         isContractor={contractorLocked} onImportUpdate={() => ready && isEditing && setShowImportUpdate(true)}
         canCompare={contractorLocked || baselineRows.length > 0} onOpenCompare={() => ready && setShowCompare(true)}
         onExportXml={handleExportXml}
+        isPrimary={!!effectiveState.scheduleMeta.is_primary} milestoneTasks={milestoneTasks}
+        syncing={syncing} onSyncNow={() => runSync({ force: true })} onUnlinkSync={handleUnlinkSync}
         page={page} onPageChange={setPage}
       />
 
@@ -398,6 +488,13 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         <div className="flex items-center justify-between gap-3 bg-red-50 px-3 py-2 text-xs text-red-700">
           <span>This schedule changed elsewhere. Reload to continue — your unsaved edits stay on screen until then.</span>
           <button onClick={handleReload} className="xb-head rounded border border-red-300 px-2 py-1 text-red-700 hover:bg-red-100">Reload</button>
+        </div>
+      )}
+
+      {syncError && (
+        <div className="flex items-center justify-between gap-3 bg-red-50 px-3 py-2 text-xs text-red-700">
+          <span>Dashboard sync failed: {syncError}</span>
+          <button onClick={() => runSync({ force: true })} className="xb-head rounded border border-red-300 px-2 py-1 text-red-700 hover:bg-red-100">Retry</button>
         </div>
       )}
 

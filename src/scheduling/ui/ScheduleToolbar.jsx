@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain, Settings2, Flag, Filter, CheckCircle2, Download } from "lucide-react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain, Settings2, Flag, Filter, CheckCircle2, Download, RefreshCw, Link2Off } from "lucide-react";
 import { ColumnChooser } from "./ColumnChooser.jsx";
 import { FILTER_KEYS, FILTER_LABELS } from "./progress.js";
 
@@ -29,6 +29,58 @@ function ScheduleSettingsPopover({ options, onChange, disabled }) {
               onChange={(e) => onChange({ ...options, criticalFloatThreshold: Number(e.target.value) || 0 })}
               className="mt-1 w-full rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none disabled:bg-gray-50" />
           </label>
+        </div>
+      )}
+    </span>
+  );
+}
+
+/** "Dashboard sync" settings section (PB-8) — sync on/off, PC milestone picker,
+    manual "Sync now", last-synced time, and unlink. Primary-schedule-only:
+    disabled with an explanatory tooltip otherwise, same disabled-not-hidden
+    convention the rest of this toolbar already uses for isEditing-gated controls. */
+function DashboardSyncPopover({ options, onChange, isPrimary, milestoneTasks, syncing, onSyncNow, onUnlinkSync }) {
+  const [open, setOpen] = useState(false);
+  const syncEnabled = options.sync_enabled ?? true;
+  const disabled = !isPrimary;
+  const lastSyncedAt = options.last_synced_at ? new Date(options.last_synced_at).toLocaleString() : null;
+
+  return (
+    <span className="relative">
+      <button onClick={() => setOpen((o) => !o)} title="Dashboard sync" disabled={disabled}
+        className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-30">
+        <RefreshCw size={14} className={syncing ? "animate-spin" : undefined} />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-10 mt-1 w-72 rounded border border-gray-200 bg-white p-2 shadow-lg">
+          {disabled ? (
+            <p className="text-[11px] text-gray-400">Only the primary schedule syncs to the dashboard. Use the star next to the schedule picker to make this one primary.</p>
+          ) : (
+            <>
+              <label className="mb-2 flex items-start gap-1.5 text-[11px] text-gray-600">
+                <input type="checkbox" checked={syncEnabled}
+                  onChange={(e) => onChange({ ...options, sync_enabled: e.target.checked })} />
+                Sync to dashboard
+              </label>
+              <label className="mb-2 block text-[11px] text-gray-600">
+                PC milestone
+                <select disabled={!syncEnabled} value={options.pc_task_uid ?? ""}
+                  onChange={(e) => onChange({ ...options, pc_task_uid: e.target.value === "" ? null : Number(e.target.value) })}
+                  className="mt-1 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-[11px] outline-none disabled:bg-gray-50">
+                  <option value="">Schedule finish (no milestone pinned)</option>
+                  {milestoneTasks.map((t) => <option key={t.uid} value={t.uid}>{t.name}</option>)}
+                </select>
+              </label>
+              <button onClick={onSyncNow} disabled={!syncEnabled || syncing}
+                className="mb-1.5 w-full rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+                {syncing ? "Syncing…" : "Sync to dashboard now"}
+              </button>
+              <p className="mb-2 text-[10px] text-gray-400">{lastSyncedAt ? `Last synced ${lastSyncedAt}` : "Not yet synced"}</p>
+              <button onClick={onUnlinkSync} className="flex w-full items-center gap-1 rounded border border-gray-200 px-2 py-1 text-[11px] text-red-600 hover:bg-red-50">
+                <Link2Off size={12} /> Unlink from dashboard
+              </button>
+            </>
+          )}
         </div>
       )}
     </span>
@@ -110,6 +162,7 @@ export function ScheduleToolbar({
   onUpdateAsScheduled, hasSelection,
   isContractor, onImportUpdate, onOpenCompare, canCompare,
   page, onPageChange, onExportXml,
+  isPrimary, milestoneTasks, syncing, onSyncNow, onUnlinkSync,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -187,6 +240,8 @@ export function ScheduleToolbar({
           className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none disabled:bg-gray-50" />
       </span>
       <ScheduleSettingsPopover options={scheduleOptions} onChange={onSetScheduleOptions} disabled={!isEditing} />
+      <DashboardSyncPopover options={scheduleOptions} onChange={onSetScheduleOptions} isPrimary={isPrimary}
+        milestoneTasks={milestoneTasks} syncing={syncing} onSyncNow={onSyncNow} onUnlinkSync={onUnlinkSync} />
 
       {isEditing && (
         <button onClick={onUpdateAsScheduled} disabled={!hasSelection || !statusDate} title="Update as scheduled to status date"

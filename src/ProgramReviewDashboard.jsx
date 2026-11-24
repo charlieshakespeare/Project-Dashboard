@@ -12,6 +12,7 @@ import { formatMoney, parseMoneyInput } from "./format.js";
 import { useRoute, navigate, programPath, programTeamPath, programContactsPath, projectPath, projectProgramDetailsPath, PROJECT_PAGES } from "./router.js";
 import { PageSearchContext } from "./searchProvider.js";
 import { canSeeScheduleBuilder } from "./scheduling/access.js";
+import { isProjectScheduleLinked } from "./scheduling/sync.js";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -37,6 +38,10 @@ const RAG = {
 };
 const RAG_ORDER = ["green", "amber", "red"];
 const TREND = { up: ArrowUpRight, flat: ArrowRight, down: ArrowDownRight };
+// PB-8: PC variance RAG threshold for a synced project's Overview widget —
+// on/ahead of baseline is green, up to this many working days late is amber,
+// beyond it is red.
+const PC_VARIANCE_AMBER_DAYS = 10;
 const TREND_ORDER = ["up", "flat", "down"];
 const TREND_COLOR = { up: "#4F7A1F", flat: "#6B7280", down: "#EF4444" };
 
@@ -1244,8 +1249,17 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
             <div className="col-span-1"><LightDot value={p.budgetHealth} title="Budget" onClick={() => setProject(p.id, { budgetHealth: cycleHealth(p.budgetHealth) })} /></div>
             <div className="col-span-1"><LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} /></div>
             <div className="col-span-2 min-w-0 text-xs text-gray-600">
-              <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" submitOnEnter={false} />
-              <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full text-gray-400" />
+              {isProjectScheduleLinked(p) ? (
+                <>
+                  <div className="truncate" title="From program — edit in the Schedule tab">{p.nextMilestone || "—"}</div>
+                  <div className="text-gray-400">{p.nextDate}</div>
+                </>
+              ) : (
+                <>
+                  <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="milestone" submitOnEnter={false} />
+                  <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="w-full text-gray-400" />
+                </>
+              )}
             </div>
             <div className="col-span-1 text-center text-gray-500">{openCount(p)}</div>
           </div>
@@ -1959,7 +1973,8 @@ function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgram
           setAction={mutations.setAction} addAction={mutations.addAction} removeAction={mutations.removeAction} />
       ) : page === "program" ? (
         <ProjectProgramTabs active={active} programId={programId} program={program} subPage={programSubPage} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
-          setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
+          setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow}
+          reload={reload} onCancelPendingProjectWrites={() => schedule.cancel(`project:${active.id}`)} />
       ) : page === "risks" ? (
         <RisksPage p={active} setProject={setProject} />
       ) : page === "decisions" ? (
@@ -2020,6 +2035,14 @@ function ProgramWidget({ project: p, to, title, icon }) {
     .filter((m) => (m.name || m.date) && parseISODate(m.date) != null && parseISODate(m.date) >= Date.now())
     .sort((a, b) => parseISODate(a.date) - parseISODate(b.date))
     .slice(0, 2);
+
+  // PB-8: when a primary, sync-enabled schedule exists, swap the days-to-PC
+  // line for the richer, schedule-derived summary — same WidgetCard, same
+  // link, everything else (phase bar, upcoming milestones) unchanged.
+  const sync = p.scheduleSync;
+  const variance = sync?.pcVarianceDays ?? null;
+  const varianceRag = variance == null ? null : variance <= 0 ? "green" : variance <= PC_VARIANCE_AMBER_DAYS ? "amber" : "red";
+
   return (
     <WidgetCard to={to} title={title} icon={icon}>
       <div className="text-gray-700">{p.phase || "No phase set"}</div>
@@ -2028,10 +2051,19 @@ function ProgramWidget({ project: p, to, title, icon }) {
           {p.phases.map((ph, i) => <span key={ph.id} className="h-full flex-1" style={{ background: PHASE_PALETTE[i % PHASE_PALETTE.length] }} />)}
         </div>
       )}
-      <div className="mt-2 text-xs text-gray-400">
-        {start != null || pc != null ? `${formatDateLabel(p.startDate)} → ${formatDateLabel(p.pcDate)}` : "No dates set"}
-        {daysToPc != null && <span className={daysToPc < 0 ? "ml-1.5 text-red-500" : "ml-1.5"}>({daysToPc < 0 ? `${Math.abs(daysToPc)}d overdue` : `${daysToPc}d to PC`})</span>}
-      </div>
+      {sync ? (
+        <div className="mt-2 flex items-center gap-2 text-xs text-gray-400">
+          <span>PC {sync.pcFinish ? formatDateLabel(sync.pcFinish) : "—"}</span>
+          {varianceRag && <LightDot value={varianceRag} title="PC variance" />}
+          {sync.percentComplete != null && <span>{Math.round(sync.percentComplete)}% complete</span>}
+          {sync.criticalCount != null && <span>{sync.criticalCount} critical</span>}
+        </div>
+      ) : (
+        <div className="mt-2 text-xs text-gray-400">
+          {start != null || pc != null ? `${formatDateLabel(p.startDate)} → ${formatDateLabel(p.pcDate)}` : "No dates set"}
+          {daysToPc != null && <span className={daysToPc < 0 ? "ml-1.5 text-red-500" : "ml-1.5"}>({daysToPc < 0 ? `${Math.abs(daysToPc)}d overdue` : `${daysToPc}d to PC`})</span>}
+        </div>
+      )}
       {upcoming.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-xs text-gray-500">
           {upcoming.map((m) => <li key={m.id} className="truncate">{m.name || "Untitled"} · {formatDateLabel(m.date)}</li>)}
@@ -2201,8 +2233,17 @@ function ProjectOverviewPage({ p, program, programId, setProject }) {
         <Card label="Program Status"><AutoText value={p.variance} onChange={(v) => setProject(p.id, { variance: v })} placeholder="On program / N wks" className="xb-head text-sm" submitOnEnter={false} /></Card>
         <Card label="Next milestone">
           <div className="text-sm">
-            <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head" submitOnEnter={false} />
-            <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="text-xs text-gray-500 w-full" />
+            {isProjectScheduleLinked(p) ? (
+              <>
+                <div className="xb-head" title="From program — edit in the Schedule tab">{p.nextMilestone || "—"}</div>
+                <div className="text-xs text-gray-500">{p.nextDate}</div>
+              </>
+            ) : (
+              <>
+                <AutoText value={p.nextMilestone} onChange={(v) => setProject(p.id, { nextMilestone: v })} placeholder="item" className="xb-head" submitOnEnter={false} />
+                <Inp value={p.nextDate} onChange={(v) => setProject(p.id, { nextDate: v })} placeholder="DD Mon" className="text-xs text-gray-500 w-full" />
+              </>
+            )}
           </div>
         </Card>
       </div>
@@ -2261,7 +2302,7 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
 // for a session that never opens it.
 const ScheduleBuilderPage = lazy(() => import("./scheduling/ui/ScheduleBuilderPage.jsx"));
 
-function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, isProgramLead, setProject, setRow, addRow, moveRow, removeRow }) {
+function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, isProgramLead, setProject, setRow, addRow, moveRow, removeRow, reload, onCancelPendingProjectWrites }) {
   const showScheduleTab = canSeeScheduleBuilder(isAppAdmin);
   const tab = showScheduleTab && subPage !== "details" ? "schedule" : "details";
 
@@ -2282,7 +2323,8 @@ function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, i
       </div>
       {tab === "schedule" ? (
         <Suspense fallback={<div className="p-6 text-sm text-gray-400">Loading schedule builder…</div>}>
-          <ScheduleBuilderPage project={active} programId={programId} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead} />
+          <ScheduleBuilderPage project={active} programId={programId} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
+            reload={reload} onCancelPendingProjectWrites={onCancelPendingProjectWrites} />
         </Suspense>
       ) : (
         <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />
@@ -2292,6 +2334,8 @@ function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, i
 }
 
 function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, removeRow }) {
+  const linked = isProjectScheduleLinked(p);
+  const milestoneReadOnlyIds = useMemo(() => new Set(p.milestones.filter((m) => m.scheduleTaskId).map((m) => m.id)), [p.milestones]);
   return (
     <div className="max-w-5xl">
       <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
@@ -2328,11 +2372,11 @@ function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, r
       </div>
 
       <div className="mt-6">
-        <ConstructionTimeline p={p} setProject={setProject} />
-        <PhaseEditor p={p} setProject={setProject} />
+        <ConstructionTimeline p={p} setProject={setProject} linked={linked} />
+        <PhaseEditor p={p} setProject={setProject} linked={linked} />
         <ApprovalsBlock p={p} setProject={setProject} />
         <div className="mt-6">
-          <CodeList title="Milestones" rows={p.milestones} dateInputType="date" onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
+          <CodeList title="Milestones" rows={p.milestones} dateInputType="date" readOnlyIds={milestoneReadOnlyIds} onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
         </div>
       </div>
     </div>
@@ -3882,7 +3926,7 @@ function ApprovalsBlock({ p, setProject }) {
   );
 }
 
-function PhaseEditor({ p, setProject }) {
+function PhaseEditor({ p, setProject, linked = false }) {
   const setPhase = (id, patch) => {
     setProject(p.id, { phases: p.phases.map((ph) => (ph.id === id ? { ...ph, ...patch } : ph)) });
   };
@@ -3900,51 +3944,87 @@ function PhaseEditor({ p, setProject }) {
     <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3">
         <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program phases</span>
-        <button onClick={addPhase} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+        {linked ? (
+          <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program — edit in the Schedule tab</span>
+        ) : (
+          <button onClick={addPhase} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+        )}
       </div>
       <div className="space-y-2">
         {p.phases.map((ph, i) => (
           <div key={ph.id} className="flex items-center gap-2 text-sm group">
             <span className="h-2 w-2 rounded-sm shrink-0" style={{ background: PHASE_PALETTE[i % PHASE_PALETTE.length] }} />
-            <Inp value={ph.name} onChange={(v) => setPhase(ph.id, { name: v })} placeholder="phase name" className="w-36 shrink-0" />
-            <input type="date" value={ph.start || ""} onChange={(e) => setPhase(ph.id, { start: e.target.value })}
-              className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
-            <span className="text-gray-300">→</span>
-            <input type="date" value={ph.end || ""} onChange={(e) => setPhase(ph.id, { end: e.target.value })}
-              className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
-            <ReorderButtons onUp={() => movePhase(ph.id, -1)} onDown={() => movePhase(ph.id, 1)} canUp={i > 0} canDown={i < p.phases.length - 1} />
-            <button onClick={() => removePhase(ph.id)} className="ml-auto text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+            {linked ? (
+              <>
+                <span className="w-36 shrink-0 truncate">{ph.name}</span>
+                <span className="text-xs text-gray-500">{ph.start}</span>
+                <span className="text-gray-300">→</span>
+                <span className="text-xs text-gray-500">{ph.end}</span>
+              </>
+            ) : (
+              <>
+                <Inp value={ph.name} onChange={(v) => setPhase(ph.id, { name: v })} placeholder="phase name" className="w-36 shrink-0" />
+                <input type="date" value={ph.start || ""} onChange={(e) => setPhase(ph.id, { start: e.target.value })}
+                  className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+                <span className="text-gray-300">→</span>
+                <input type="date" value={ph.end || ""} onChange={(e) => setPhase(ph.id, { end: e.target.value })}
+                  className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
+                <ReorderButtons onUp={() => movePhase(ph.id, -1)} onDown={() => movePhase(ph.id, 1)} canUp={i > 0} canDown={i < p.phases.length - 1} />
+                <button onClick={() => removePhase(ph.id)} className="ml-auto text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+              </>
+            )}
           </div>
         ))}
-        {p.phases.length === 0 && <p className="text-xs text-gray-300">No phases yet — add one to plot it on the program timeline.</p>}
+        {p.phases.length === 0 && <p className="text-xs text-gray-300">{linked ? "No phases synced from the schedule yet." : "No phases yet — add one to plot it on the program timeline."}</p>}
       </div>
     </div>
   );
 }
 
-function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputType = "text" }) {
+// readOnlyIds: rows whose name/date come from a linked schedule sync (PB-8) —
+// those two fields render read-only with a "From program" label; code stays
+// editable (the manual-override path for A/R/V/PA) and remove/reorder are
+// hidden, since sync owns that row's lifecycle. Manual rows (not in the set)
+// and the "Add" button are completely unaffected.
+function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputType = "text", readOnlyIds }) {
+  const ro = readOnlyIds ?? new Set();
   return (
     <div className="rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
         <span className="xb-head text-xs uppercase tracking-wide text-gray-400">{title}</span>
         <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
       </div>
-      {rows.map((r, i) => (
-        <div key={r.id} className="flex items-start gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
-          <AutoText value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" submitOnEnter={false} />
-          {dateInputType === "date" ? (
-            <input type="date" value={r.date || ""} onChange={(e) => onChange(r.id, { date: e.target.value })}
-              className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
-          ) : (
-            <Inp value={r.date} onChange={(v) => onChange(r.id, { date: v })} placeholder="DD.MM" className="w-16 text-xs text-gray-500" />
-          )}
-          <select value={r.code} onChange={(e) => onChange(r.id, { code: e.target.value })} title={CODES[r.code]} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600 outline-none">
-            {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-          <ReorderButtons onUp={() => onMove(r.id, -1)} onDown={() => onMove(r.id, 1)} canUp={i > 0} canDown={i < rows.length - 1} />
-          <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
-        </div>
-      ))}
+      {rows.map((r, i) => {
+        const readOnly = ro.has(r.id);
+        return (
+          <div key={r.id} className="flex items-start gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
+            {readOnly ? (
+              <span className="flex-1 min-w-0 truncate text-gray-700" title="From program — edit in the Schedule tab">{r.name || "Untitled"}</span>
+            ) : (
+              <AutoText value={r.name} onChange={(v) => onChange(r.id, { name: v })} placeholder="item" className="flex-1 min-w-0" submitOnEnter={false} />
+            )}
+            {readOnly ? (
+              <span className="w-32 text-xs text-gray-400">{r.date}</span>
+            ) : dateInputType === "date" ? (
+              <input type="date" value={r.date || ""} onChange={(e) => onChange(r.id, { date: e.target.value })}
+                className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
+            ) : (
+              <Inp value={r.date} onChange={(v) => onChange(r.id, { date: v })} placeholder="DD.MM" className="w-16 text-xs text-gray-500" />
+            )}
+            <select value={r.code} onChange={(e) => onChange(r.id, { code: e.target.value })} title={CODES[r.code]} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-xs text-gray-600 outline-none">
+              {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+            {readOnly ? (
+              <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program</span>
+            ) : (
+              <>
+                <ReorderButtons onUp={() => onMove(r.id, -1)} onDown={() => onMove(r.id, 1)} canUp={i > 0} canDown={i < rows.length - 1} />
+                <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+              </>
+            )}
+          </div>
+        );
+      })}
       <div className="px-3 py-1.5 text-[10px] text-gray-300 border-t border-gray-50">{CODE_KEYS.map((c) => `${c} ${CODES[c]}`).join(" · ")}</div>
     </div>
   );
@@ -3966,7 +4046,7 @@ function formatDateLabel(s) {
 }
 const MILESTONE_DOT_COLOR = { C: ACCENT, IP: "#F59E0B" };
 
-function ConstructionTimeline({ p, setProject }) {
+function ConstructionTimeline({ p, setProject, linked = false }) {
   const start = parseISODate(p.startDate);
   const pc = parseISODate(p.pcDate);
   const hasRange = start != null && pc != null && pc > start;
@@ -3985,13 +4065,22 @@ function ConstructionTimeline({ p, setProject }) {
     <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
         <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Construction program</span>
-        <div className="flex items-center gap-2 text-xs text-gray-500">
-          <input type="date" value={p.startDate || ""} onChange={(e) => setProject(p.id, { startDate: e.target.value })}
-            className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
-          <span className="text-gray-300">→</span>
-          <input type="date" value={p.pcDate || ""} onChange={(e) => setProject(p.id, { pcDate: e.target.value })}
-            className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
-        </div>
+        {linked ? (
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <span>{p.startDate}</span>
+            <span className="text-gray-300">→</span>
+            <span>{p.pcDate}</span>
+            <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program</span>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <input type="date" value={p.startDate || ""} onChange={(e) => setProject(p.id, { startDate: e.target.value })}
+              className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
+            <span className="text-gray-300">→</span>
+            <input type="date" value={p.pcDate || ""} onChange={(e) => setProject(p.id, { pcDate: e.target.value })}
+              className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
+          </div>
+        )}
       </div>
 
       {milestones.length === 0 ? (
