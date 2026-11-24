@@ -89,7 +89,11 @@ export function mapParsedToImportPayload(parsed, meta = {}) {
         id: crypto.randomUUID(), number, name: `Baseline ${number}`, captured_at: null, data: {},
       });
     }
-    baselinesByNumber.get(number).data[b.taskUid] = { start: b.start, finish: b.finish, durationMin: b.duration };
+    // duration_min (snake_case), not durationMin — matches the key PB-5's own
+    // makeSetBaselineCommand writes and variance.js/rollupBaselineForSummary read;
+    // the camelCase key here was a pre-existing mismatch that silently left
+    // Baseline Duration/Duration Var blank for any baseline imported this way.
+    baselinesByNumber.get(number).data[b.taskUid] = { start: b.start, finish: b.finish, duration_min: b.duration };
   }
 
   return {

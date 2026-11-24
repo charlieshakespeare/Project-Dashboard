@@ -86,8 +86,10 @@ describe("mapParsedToImportPayload", () => {
     expect(payload.baselines).toHaveLength(1);
     const baseline = payload.baselines[0];
     expect(baseline.number).toBe(0);
-    expect(baseline.data[2]).toMatchObject({ start: "2026-03-02T08:00:00", finish: "2026-03-06T17:00:00", durationMin: 2400 });
-    expect(baseline.data[3]).toMatchObject({ start: "2026-03-09T08:00:00", finish: "2026-03-10T17:00:00", durationMin: 960 });
+    // duration_min (snake_case) — matches the key PB-5's makeSetBaselineCommand/variance.js
+    // use; was durationMin (camelCase) here, a silent mismatch fixed alongside this test.
+    expect(baseline.data[2]).toMatchObject({ start: "2026-03-02T08:00:00", finish: "2026-03-06T17:00:00", duration_min: 2400 });
+    expect(baseline.data[3]).toMatchObject({ start: "2026-03-09T08:00:00", finish: "2026-03-10T17:00:00", duration_min: 960 });
   });
 });
 
