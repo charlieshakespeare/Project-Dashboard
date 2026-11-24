@@ -1,9 +1,39 @@
 import { useState } from "react";
-import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain } from "lucide-react";
+import { Undo2, Redo2, ZoomIn, ZoomOut, Lock, Unlock, Plus, Upload, Star, ListPlus, CalendarDays, CloudRain, Settings2, Flag, Filter, CheckCircle2 } from "lucide-react";
+import { ColumnChooser } from "./ColumnChooser.jsx";
+import { FILTER_KEYS, FILTER_LABELS } from "./progress.js";
 
 const ACCENT = "#92D050";
 const ZOOM_LEVELS = ["days", "weeks", "months", "quarters"];
 const ZOOM_LABELS = { days: "Days", weeks: "Weeks", months: "Months", quarters: "Quarters" };
+const BASELINE_NUMBERS = Array.from({ length: 11 }, (_, i) => i);
+
+function ScheduleSettingsPopover({ options, onChange, disabled }) {
+  const [open, setOpen] = useState(false);
+  const unstartedAfterStatusDate = options.unstartedAfterStatusDate ?? true;
+  const criticalFloatThreshold = options.criticalFloatThreshold ?? 0;
+
+  return (
+    <span className="relative">
+      <button onClick={() => setOpen((o) => !o)} title="Schedule settings" className="rounded p-1.5 text-gray-500 hover:bg-gray-100"><Settings2 size={14} /></button>
+      {open && (
+        <div className="absolute left-0 top-full z-10 mt-1 w-64 rounded border border-gray-200 bg-white p-2 shadow-lg">
+          <label className="mb-2 flex items-start gap-1.5 text-[11px] text-gray-600">
+            <input type="checkbox" disabled={disabled} checked={unstartedAfterStatusDate}
+              onChange={(e) => onChange({ ...options, unstartedAfterStatusDate: e.target.checked })} />
+            Unstarted work can't be scheduled before the status date
+          </label>
+          <label className="block text-[11px] text-gray-600">
+            Critical float threshold (minutes)
+            <input type="number" disabled={disabled} value={criticalFloatThreshold}
+              onChange={(e) => onChange({ ...options, criticalFloatThreshold: Number(e.target.value) || 0 })}
+              className="mt-1 w-full rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none disabled:bg-gray-50" />
+          </label>
+        </div>
+      )}
+    </span>
+  );
+}
 
 const SAVE_LABEL = { saved: "Saved", saving: "Saving…", unsaved: "Unsaved changes", failed: "Save failed" };
 const SAVE_COLOR = { saved: "#6B7280", saving: "#6B7280", unsaved: "#B45309", failed: "#C81E1E" };
@@ -73,6 +103,11 @@ export function ScheduleToolbar({
   saveStatus, canUndo, canRedo, undoLabel, redoLabel, onUndo, onRedo,
   zoom, onZoomChange, onNewSchedule, onImportSchedule, onAddTask,
   onOpenCalendars, wetDays, onRecordWetDay,
+  statusDate, onSetStatusDate, scheduleOptions, onSetScheduleOptions,
+  baselineRows, displayBaselineNumber, onDisplayBaselineChange, onOpenBaselines,
+  trackingView, onToggleTracking, progressLine, onToggleProgressLine,
+  visibleColumns, onColumnsChange, filterKey, onFilterChange,
+  onUpdateAsScheduled, hasSelection,
 }) {
   const active = schedules.find((s) => s.id === activeScheduleId);
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom);
@@ -123,6 +158,56 @@ export function ScheduleToolbar({
           <span className="text-xs" style={{ color: SAVE_COLOR[saveStatus] }}>{SAVE_LABEL[saveStatus]}</span>
         </>
       )}
+
+      <span className="h-4 w-px bg-gray-200" />
+
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <span>Status date</span>
+        <input type="date" value={statusDate ? statusDate.slice(0, 10) : ""} disabled={!isEditing}
+          onChange={(e) => onSetStatusDate(e.target.value || null)}
+          className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none disabled:bg-gray-50" />
+      </span>
+      <ScheduleSettingsPopover options={scheduleOptions} onChange={onSetScheduleOptions} disabled={!isEditing} />
+
+      {isEditing && (
+        <button onClick={onUpdateAsScheduled} disabled={!hasSelection || !statusDate} title="Update as scheduled to status date"
+          className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+          <CheckCircle2 size={13} /> Update as scheduled
+        </button>
+      )}
+
+      <span className="h-4 w-px bg-gray-200" />
+
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <Flag size={13} />
+        <select value={displayBaselineNumber ?? ""} onChange={(e) => onDisplayBaselineChange(e.target.value === "" ? null : Number(e.target.value))}
+          className="rounded border border-gray-200 bg-white px-1.5 py-1 text-xs outline-none">
+          <option value="">No baseline</option>
+          {BASELINE_NUMBERS.map((n) => {
+            const b = baselineRows.find((r) => r.number === n);
+            return b ? <option key={n} value={n}>{n}{b.name ? ` — ${b.name}` : ""}</option> : null;
+          })}
+        </select>
+      </span>
+      <button onClick={onOpenBaselines} className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">Baselines…</button>
+      <button onClick={onToggleTracking} title="Tracking view"
+        className={`rounded border px-2 py-1 text-xs ${trackingView ? "border-black text-black xb-head" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+        style={trackingView ? { background: ACCENT } : undefined}>
+        Tracking
+      </button>
+      <button onClick={onToggleProgressLine} title="Progress line"
+        className={`rounded border px-2 py-1 text-xs ${progressLine ? "border-black text-black xb-head" : "border-gray-200 text-gray-600 hover:bg-gray-50"}`}
+        style={progressLine ? { background: ACCENT } : undefined}>
+        Progress line
+      </button>
+
+      <span className="flex items-center gap-1 text-xs text-gray-500">
+        <Filter size={13} />
+        <select value={filterKey} onChange={(e) => onFilterChange(e.target.value)} className="rounded border border-gray-200 bg-white px-1.5 py-1 text-xs outline-none">
+          {FILTER_KEYS.map((k) => <option key={k} value={k}>{FILTER_LABELS[k]}</option>)}
+        </select>
+      </span>
+      <ColumnChooser visible={visibleColumns} onChange={onColumnsChange} />
 
       <span className="ml-auto flex items-center gap-1 text-xs text-gray-500">
         <button onClick={() => onZoomChange(ZOOM_LEVELS[Math.max(0, zoomIdx - 1)])} disabled={zoomIdx === 0}

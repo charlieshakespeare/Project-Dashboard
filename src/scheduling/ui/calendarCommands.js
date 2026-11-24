@@ -11,6 +11,7 @@
  */
 import { upsertOp, shallowEqual } from "./commands.js";
 import { toMinutes } from "../time.js";
+import { defaultCalendar } from "../calendar.js";
 
 const MINUTES_PER_DAY = 24 * 60;
 
@@ -120,6 +121,22 @@ export function toEngineCalendar(calendarRow, exceptionRows) {
     week: calendarRow.week,
     exceptions: exceptionRows.map((e) => ({ startMin: toMinutes(e.start_date), endMin: toMinutes(e.end_date), working: e.working, intervals: e.intervals })),
   };
+}
+
+/** Resolves the open schedule's own calendar (falling back to calendar.js's
+    placeholder if it doesn't have one yet) into the engine shape, plus the
+    named, non-working exceptions on it (holidays/shutdowns/RDO/wet weather,
+    as opposed to an ordinary weekly-pattern non-working day) — shared by
+    ScheduleGantt (shading/tooltips) and ScheduleGrid (baseline variance). */
+export function resolveScheduleCalendar(state) {
+  const calendarId = state.scheduleMeta.calendar_id;
+  const calendarRow = calendarId ? state.calendars[calendarId] : null;
+  if (!calendarRow) return { calendar: defaultCalendar(), namedExceptions: [] };
+  const exceptionRows = Object.values(state.exceptions).filter((e) => e.calendar_id === calendarId);
+  const named = exceptionRows
+    .filter((e) => !e.working && e.name)
+    .map((e) => ({ startMin: Math.floor(toMinutes(e.start_date) / MINUTES_PER_DAY) * MINUTES_PER_DAY, endMin: toMinutes(e.end_date), name: e.name }));
+  return { calendar: toEngineCalendar(calendarRow, exceptionRows), namedExceptions: named };
 }
 
 function exceptionKey(e) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { workingDaysBetween, computeVariance, rollupBaselineForSummary } from "../variance.js";
+import { workingDaysBetween, computeVariance, computeDurationVariance, rollupBaselineForSummary } from "../variance.js";
 import { WEEK_PRESETS, toEngineCalendar } from "../calendarCommands.js";
 import { toMinutes } from "../../time.js";
 import { buildOrder } from "../hierarchy.js";
@@ -53,6 +53,21 @@ describe("computeVariance", () => {
   it("is null if either side is missing", () => {
     expect(computeVariance(calendar, null, 100)).toBeNull();
     expect(computeVariance(calendar, 100, null)).toBeNull();
+  });
+});
+
+describe("computeDurationVariance", () => {
+  const calendar = toEngineCalendar(calendarRow, []); // XBURO 5-day: Monday = 450 working min/day
+
+  it("is positive when the duration grew", () => {
+    expect(computeDurationVariance(calendar, 900, 450)).toBe(1); // grew by exactly 1 day's worth
+  });
+  it("is negative when the duration shrank", () => {
+    expect(computeDurationVariance(calendar, 0, 450)).toBe(-1);
+  });
+  it("is null if either side is missing", () => {
+    expect(computeDurationVariance(calendar, null, 450)).toBeNull();
+    expect(computeDurationVariance(calendar, 450, null)).toBeNull();
   });
 });
 

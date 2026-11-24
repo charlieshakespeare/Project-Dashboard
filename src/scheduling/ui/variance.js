@@ -35,6 +35,19 @@ export function computeVariance(calendar, currentMin, baselineMin) {
   return currentMin >= baselineMin ? days : -days;
 }
 
+/** A duration (not two absolute dates) has no calendar days of its own to
+    count, so Duration Var approximates "working days" by dividing the raw
+    minute delta by the calendar's own Monday working-minutes total (falling
+    back to a standard 8h/480min day if Monday has none) — reasonable for any
+    calendar with a roughly uniform working day, which covers every preset
+    this app ships (calendarCommands.js's WEEK_PRESETS). */
+export function computeDurationVariance(calendar, currentDurationMin, baselineDurationMin) {
+  if (currentDurationMin == null || baselineDurationMin == null) return null;
+  const monday = calendar.week?.[2] ?? [];
+  const dayMinutes = monday.reduce((sum, iv) => sum + (iv.to - iv.from), 0) || 480;
+  return Math.round((currentDurationMin - baselineDurationMin) / dayMinutes);
+}
+
 /** A summary's baseline entry if one was actually stored for it (data is keyed
     by uid, not id), else the min start / max finish of its children's baseline
     entries (recursing through nested summaries), skipping any child with no

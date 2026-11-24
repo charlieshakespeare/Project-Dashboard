@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { parseDuration, formatDuration } from "../syntax.js";
+import { deriveProgressPatch, validateProgressPatch } from "./progress.js";
 
 const ACCENT = "#92D050";
 const CONSTRAINT_TYPES = ["ASAP", "ALAP", "MSO", "MFO", "SNET", "SNLT", "FNET", "FNLT"];
@@ -26,11 +27,42 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
   const [notes, setNotes] = useState(task.notes ?? "");
   const [isKeyMilestone, setIsKeyMilestone] = useState(!!task.is_key_milestone);
   const [isPhase, setIsPhase] = useState(!!task.is_phase);
+  const [percentText, setPercentText] = useState(String(task.percent_complete ?? 0));
+  const [actualStart, setActualStart] = useState(toDateInput(task.actual_start));
+  const [actualFinish, setActualFinish] = useState(toDateInput(task.actual_finish));
+  const [remainingText, setRemainingText] = useState(formatDuration(task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100))));
   const [error, setError] = useState("");
 
   const handleSave = () => {
     const parsedDuration = parseDuration(durationText);
     if (parsedDuration.error) { setError(parsedDuration.error); return; }
+
+    // Progress fields: only feed deriveProgressPatch the ones that actually
+    // changed from the task's current row, so (e.g.) an untouched % Complete
+    // doesn't get re-"entered" and spuriously re-trigger its own rule.
+    const progressEdits = {};
+    const nextActualStart = fromDateInput(actualStart);
+    const nextActualFinish = fromDateInput(actualFinish);
+    const nextPercent = Number(percentText) || 0;
+    if (nextActualStart !== task.actual_start) progressEdits.actual_start = nextActualStart;
+    if (nextActualFinish !== task.actual_finish) progressEdits.actual_finish = nextActualFinish;
+    if (nextPercent !== (task.percent_complete ?? 0)) progressEdits.percent_complete = nextPercent;
+    if (!isSummary) {
+      const parsedRemaining = parseDuration(remainingText);
+      if (parsedRemaining.error) { setError(parsedRemaining.error); return; }
+      if (parsedRemaining.minutes !== (task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100)))) {
+        progressEdits.remaining_min = parsedRemaining.minutes;
+      }
+    }
+
+    if (progressEdits.actual_start === null && task.actual_start != null) {
+      if (!window.confirm("Clearing the actual start also clears this task's progress (actual finish, % complete). Continue?")) return;
+    }
+
+    const progressPatch = Object.keys(progressEdits).length ? deriveProgressPatch(task, progressEdits) : {};
+    const progressError = validateProgressPatch(task, progressPatch);
+    if (progressError) { setError(progressError.error); return; }
+
     const patch = {
       name,
       duration_min: parsedDuration.minutes,
@@ -45,6 +77,7 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
       notes,
       is_key_milestone: isKeyMilestone,
       is_phase: isSummary ? isPhase : task.is_phase,
+      ...progressPatch,
     };
     onSave(patch);
   };
@@ -101,6 +134,24 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
                 {onManageCalendars && <button type="button" onClick={onManageCalendars} className="shrink-0 whitespace-nowrap text-[11px] text-gray-400 hover:text-gray-700 hover:underline">Manage…</button>}
               </div>
             </Field>
+          </div>
+
+          <div className="rounded border border-gray-100 p-2">
+            <div className="mb-1.5 text-[11px] font-medium text-gray-500">Progress</div>
+            {isSummary ? (
+              <p className="text-[11px] text-gray-400">% Complete is rolled up from this group's tasks — edit it on the tasks themselves.</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="% Complete"><input type="number" min={0} max={100} value={percentText} onChange={(e) => setPercentText(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                  <Field label="Remaining duration"><input value={remainingText} onChange={(e) => setRemainingText(e.target.value)} placeholder="5d" className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-2">
+                  <Field label="Actual start"><input type="date" value={actualStart} onChange={(e) => setActualStart(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                  <Field label="Actual finish"><input type="date" value={actualFinish} onChange={(e) => setActualFinish(e.target.value)} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>
+                </div>
+              </>
+            )}
           </div>
 
           <Field label="Notes"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} className="w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" /></Field>

@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import * as scheduleDb from "../scheduleDb.js";
+import { toMinutes } from "../time.js";
 import { scheduleReducer, undoLabel as selectUndoLabel, redoLabel as selectRedoLabel } from "./scheduleReducer.js";
 import { buildOrder } from "./hierarchy.js";
 import { useScheduleEngine } from "./useScheduleEngine.js";
 import { useAutosave } from "./useAutosave.js";
 import { useScheduleSearchProvider } from "./useScheduleSearchProvider.js";
-import { makeUpdateTaskFieldCommand, makeInsertTaskCommand } from "./commands.js";
-import { makeRecordWetDayCommand } from "./calendarCommands.js";
+import { makeUpdateTaskFieldCommand, makeInsertTaskCommand, makeScheduleMetaCommand } from "./commands.js";
+import { makeRecordWetDayCommand, resolveScheduleCalendar } from "./calendarCommands.js";
+import { computeVariance, rollupBaselineForSummary } from "./variance.js";
+import { filterTasks, tasksToUpdateAsScheduled } from "./progress.js";
+import { loadVisibleColumns, saveVisibleColumns } from "./ColumnChooser.jsx";
 import { ScheduleGrid } from "./ScheduleGrid.jsx";
 import { ScheduleGantt } from "./ScheduleGantt.jsx";
 import { ScheduleToolbar } from "./ScheduleToolbar.jsx";
@@ -15,6 +19,7 @@ import { NewScheduleDialog } from "./NewScheduleDialog.jsx";
 import { ImportDialog } from "./ImportDialog.jsx";
 import { TaskInfoDialog } from "./TaskInfoDialog.jsx";
 import { CalendarEditorDialog } from "./CalendarEditorDialog.jsx";
+import { BaselineDialog } from "./BaselineDialog.jsx";
 
 const EMPTY_STATE = {
   scheduleMeta: { id: null, start_date: `${new Date().toISOString().slice(0, 10)}T08:00:00`, status_date: null, calendar_id: null, options: {}, extra: {}, version: 1 },
@@ -37,6 +42,12 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [showCalendars, setShowCalendars] = useState(false);
+  const [showBaselines, setShowBaselines] = useState(false);
+  const [displayBaselineNumber, setDisplayBaselineNumber] = useState(0); // "default 0", per the brief
+  const [trackingView, setTrackingView] = useState(false);
+  const [progressLine, setProgressLine] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useState(() => loadVisibleColumns());
+  const [filterKey, setFilterKey] = useState("all");
   const [taskInfoId, setTaskInfoId] = useState(null);
   const [toast, setToast] = useState(null);
   const [collapsedIds, setCollapsedIds] = useState(() => new Set());
@@ -207,6 +218,56 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
     if (command) dispatch({ type: "APPLY_COMMAND", command });
   }
 
+  // ---- PB-5: baselines/progress derived state ----
+  const calendar = useMemo(() => resolveScheduleCalendar(effectiveState).calendar, [effectiveState.scheduleMeta.calendar_id, effectiveState.calendars, effectiveState.exceptions]);
+  const baselineRows = useMemo(() => Object.values(effectiveState.baselines), [effectiveState.baselines]);
+  const baselineData = useMemo(() => baselineRows.find((b) => b.number === displayBaselineNumber)?.data ?? null, [baselineRows, displayBaselineNumber]);
+
+  const varianceByTaskId = useMemo(() => {
+    if (!baselineData) return {};
+    const map = {};
+    for (const id of orderInfo.order) {
+      const task = effectiveState.tasks[id];
+      const entry = orderInfo.isSummary(id)
+        ? rollupBaselineForSummary(baselineData, orderInfo, effectiveState.tasks, id)
+        : baselineData[task?.uid];
+      const computed = computedById[id];
+      if (!entry?.finish || !computed) continue;
+      map[id] = { finishVar: computeVariance(calendar, computed.earlyFinish, toMinutes(entry.finish)) };
+    }
+    return map;
+  }, [baselineData, orderInfo, effectiveState.tasks, computedById, calendar]);
+
+  const statusDateMin = effectiveState.scheduleMeta.status_date ? toMinutes(effectiveState.scheduleMeta.status_date) : null;
+  const warningTaskIds = useMemo(() => new Set(warnings.map((w) => w.taskId).filter(Boolean)), [warnings]);
+  const filteredIds = useMemo(
+    () => filterTasks(filterKey, effectiveState.tasks, computedById, { statusDateMin, varianceByTaskId, warningTaskIds }),
+    [filterKey, effectiveState.tasks, computedById, statusDateMin, varianceByTaskId, warningTaskIds]
+  );
+
+  function handleSetStatusDate(dateStr) {
+    const command = makeScheduleMetaCommand(effectiveState, { status_date: dateStr ? `${dateStr}T00:00:00` : null });
+    if (command) dispatch({ type: "APPLY_COMMAND", command });
+  }
+  function handleSetScheduleOptions(options) {
+    const command = makeScheduleMetaCommand(effectiveState, { options });
+    if (command) dispatch({ type: "APPLY_COMMAND", command });
+  }
+  function handleColumnsChange(next) {
+    setVisibleColumns(next);
+    saveVisibleColumns(next);
+  }
+  function handleUpdateAsScheduled() {
+    const patches = tasksToUpdateAsScheduled(effectiveState.tasks, computedById, effectiveState.scheduleMeta.status_date, [...selectedIds], {
+      isSummary: orderInfo.isSummary, calendarForTask: () => calendar,
+    });
+    for (const { id, patch } of patches) {
+      const command = makeUpdateTaskFieldCommand(effectiveState, id, patch, "Update as scheduled");
+      if (command) dispatch({ type: "APPLY_COMMAND", command });
+    }
+    if (!patches.length) notify("Nothing to update — selected tasks are either already up to date or haven't started by the status date.");
+  }
+
   async function handleCreateSchedule({ name, kind, startDate }) {
     const id = await scheduleDb.createBlankSchedule(project.id, { name, kind, startDate });
     setShowNew(false);
@@ -268,6 +329,15 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
         zoom={zoom} onZoomChange={setZoom} onNewSchedule={() => setShowNew(true)} onImportSchedule={() => setShowImport(true)}
         onAddTask={handleAddTask}
         onOpenCalendars={() => ready && setShowCalendars(true)} wetDays={wetDays} onRecordWetDay={handleRecordWetDay}
+        statusDate={effectiveState.scheduleMeta.status_date} onSetStatusDate={handleSetStatusDate}
+        scheduleOptions={effectiveState.scheduleMeta.options ?? {}} onSetScheduleOptions={handleSetScheduleOptions}
+        baselineRows={baselineRows} displayBaselineNumber={displayBaselineNumber} onDisplayBaselineChange={setDisplayBaselineNumber}
+        onOpenBaselines={() => ready && setShowBaselines(true)}
+        trackingView={trackingView} onToggleTracking={() => setTrackingView((v) => !v)}
+        progressLine={progressLine} onToggleProgressLine={() => setProgressLine((v) => !v)}
+        visibleColumns={visibleColumns} onColumnsChange={handleColumnsChange}
+        filterKey={filterKey} onFilterChange={setFilterKey}
+        onUpdateAsScheduled={handleUpdateAsScheduled} hasSelection={selectedIds.size > 0}
       />
 
       {conflict && (
@@ -288,6 +358,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
               selectedIds={selectedIds} setSelectedIds={setSelectedIds} focusedId={focusedId} setFocusedId={setFocusedId}
               scrollTop={scrollTop} onScroll={setScrollTop} containerHeight={containerHeight}
               searchHighlightId={searchHighlightId} onOpenTaskInfo={setTaskInfoId} onToast={notify} onAddTask={handleAddTask}
+              visibleColumns={visibleColumns} baselineData={baselineData} calendar={calendar} filterSet={filteredIds}
             />
           </div>
           <div onMouseDown={(e) => startSplitDrag(e.clientX)} className="w-1 shrink-0 cursor-col-resize bg-gray-100 hover:bg-gray-300" />
@@ -297,6 +368,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
               collapsedIds={collapsedIds} selectedIds={selectedIds} setSelectedIds={setSelectedIds} focusedId={focusedId} setFocusedId={setFocusedId}
               scrollTop={scrollTop} onScroll={setScrollTop} containerHeight={containerHeight}
               searchHighlightId={searchHighlightId} zoom={zoom} onToast={notify}
+              trackingView={trackingView} progressLine={progressLine} baselineData={baselineData} filterSet={filteredIds}
             />
           </div>
         </div>
@@ -327,6 +399,12 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
           state={effectiveState} dispatch={dispatch} canEdit={isEditing}
           programId={programId} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
           onToast={notify} onClose={() => setShowCalendars(false)}
+        />
+      )}
+      {showBaselines && (
+        <BaselineDialog
+          state={effectiveState} orderInfo={orderInfo} selectedIds={selectedIds} dispatch={dispatch}
+          onToast={notify} onClose={() => setShowBaselines(false)}
         />
       )}
     </div>

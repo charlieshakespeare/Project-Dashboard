@@ -1,11 +1,10 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { toMinutes, fromMinutes } from "../time.js";
-import { defaultCalendar } from "../calendar.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
 import { visibleOrderOf } from "./hierarchy.js";
 import { makeDragMoveCommand, makeDragResizeCommand, makeDragCreateLinkCommand } from "./commands.js";
-import { toEngineCalendar } from "./calendarCommands.js";
-import { isWorkingDay } from "./variance.js";
+import { resolveScheduleCalendar } from "./calendarCommands.js";
+import { isWorkingDay, computeVariance, rollupBaselineForSummary } from "./variance.js";
 
 const ROW_HEIGHT = 28;
 const PIXELS_PER_DAY = { days: 32, weeks: 10, months: 4, quarters: 1.4 };
@@ -19,15 +18,15 @@ export function ScheduleGantt({
   state, orderInfo, computedById, canEdit, dispatch,
   collapsedIds, selectedIds, setSelectedIds, focusedId, setFocusedId,
   scrollTop, onScroll, containerHeight, searchHighlightId,
-  zoom, onToast,
+  zoom, onToast, trackingView, progressLine, baselineData, filterSet,
 }) {
   const scrollRef = useRef(null);
   const [drag, setDrag] = useState(null); // { kind: "move"|"resize"|"link", taskId, startX, orig, ghost }
   const [hoverLinkTarget, setHoverLinkTarget] = useState(null);
 
   const visibleOrder = useMemo(
-    () => visibleOrderOf(orderInfo.order, state.tasks, collapsedIds),
-    [orderInfo.order, state.tasks, collapsedIds]
+    () => visibleOrderOf(orderInfo.order, state.tasks, collapsedIds).filter((id) => filterSet.has(id)),
+    [orderInfo.order, state.tasks, collapsedIds, filterSet]
   );
   const rowIndexOf = useMemo(() => new Map(visibleOrder.map((id, i) => [id, i])), [visibleOrder]);
 
@@ -35,20 +34,12 @@ export function ScheduleGantt({
     rowCount: visibleOrder.length, rowHeight: ROW_HEIGHT, scrollTop, viewportHeight: containerHeight,
   });
 
-  // Real schedule calendar once one exists (PB-4) — defaultCalendar() was always a
-  // placeholder since PB-3 shipped before the calendar editor existed.
-  const { calendar, namedExceptions } = useMemo(() => {
-    const calendarId = state.scheduleMeta.calendar_id;
-    const calendarRow = calendarId ? state.calendars[calendarId] : null;
-    if (!calendarRow) return { calendar: defaultCalendar(), namedExceptions: [] };
-    const exceptionRows = Object.values(state.exceptions).filter((e) => e.calendar_id === calendarId);
-    // Non-working, named rows only (holidays/shutdowns/RDO/wet weather) — used to tell a
-    // named exception apart from an ordinary weekly-pattern non-working day (a weekend).
-    const named = exceptionRows
-      .filter((e) => !e.working && e.name)
-      .map((e) => ({ startMin: dayStart(toMinutes(e.start_date)), endMin: toMinutes(e.end_date), name: e.name }));
-    return { calendar: toEngineCalendar(calendarRow, exceptionRows), namedExceptions: named };
-  }, [state.scheduleMeta.calendar_id, state.calendars, state.exceptions]);
+  // Real schedule calendar once one exists (PB-4) — see calendarCommands.js's
+  // resolveScheduleCalendar, also used by ScheduleGrid for baseline variance.
+  const { calendar, namedExceptions } = useMemo(
+    () => resolveScheduleCalendar(state),
+    [state.scheduleMeta.calendar_id, state.calendars, state.exceptions]
+  );
   const pxPerDay = PIXELS_PER_DAY[zoom] ?? PIXELS_PER_DAY.days;
   const pxPerMin = pxPerDay / DAY_MIN;
 
@@ -80,6 +71,33 @@ export function ScheduleGantt({
     const startM = computed?.earlyStart != null ? computed.earlyStart : toMinutes(task.early_start) ?? toMinutes(state.scheduleMeta.start_date);
     const finishM = computed?.earlyFinish != null ? computed.earlyFinish : toMinutes(task.early_finish) ?? startM;
     return { x1: xForMin(startM), x2: Math.max(xForMin(startM) + 2, xForMin(finishM)), startM, finishM };
+  }
+
+  // Tracking view: the task's own uid entry if it has one, else (for a summary
+  // with none stored) the min/max of its children's baseline entries — see
+  // variance.js's rollupBaselineForSummary.
+  function baselineEntryFor(taskId) {
+    if (!baselineData) return null;
+    const task = state.tasks[taskId];
+    if (!task) return null;
+    return orderInfo.isSummary(taskId)
+      ? rollupBaselineForSummary(baselineData, orderInfo, state.tasks, taskId)
+      : baselineData[task.uid] ?? null;
+  }
+
+  function baselineRectFor(taskId) {
+    const entry = baselineEntryFor(taskId);
+    if (!entry || entry.start == null || entry.finish == null) return null;
+    const startM = toMinutes(entry.start);
+    const finishM = toMinutes(entry.finish);
+    return { x1: xForMin(startM), x2: Math.max(xForMin(startM) + 2, xForMin(finishM)) };
+  }
+
+  function finishVarianceFor(taskId) {
+    const entry = baselineEntryFor(taskId);
+    const computed = computedById[taskId];
+    if (!entry || entry.finish == null || computed?.earlyFinish == null) return null;
+    return computeVariance(calendar, computed.earlyFinish, toMinutes(entry.finish));
   }
 
   function onBarPointerDown(e, taskId, kind) {
@@ -152,6 +170,7 @@ export function ScheduleGantt({
           <NonWorkingShading calendar={calendar} namedExceptions={namedExceptions} originMin={originMin} endMin={endMin} xForMin={xForMin} height={visibleOrder.length * ROW_HEIGHT} />
 
           <TodayLine xForMin={xForMin} height={visibleOrder.length * ROW_HEIGHT} />
+          {state.scheduleMeta.status_date && <StatusDateLine xForMin={xForMin} statusDateMin={toMinutes(state.scheduleMeta.status_date)} height={visibleOrder.length * ROW_HEIGHT} />}
 
           {/* Rows render at their true absolute y (startIndex+i)*ROW_HEIGHT within the
               full-height SVG — the surrounding div's native scroll shows the right slice,
@@ -167,9 +186,13 @@ export function ScheduleGantt({
                 pxPerDay={pxPerDay} canEdit={canEdit}
                 onPointerDown={(e, kind) => onBarPointerDown(e, id, kind)}
                 onClick={() => { setSelectedIds(new Set([id])); setFocusedId(id); }}
+                trackingView={trackingView} baselineRect={trackingView ? baselineRectFor(id) : null}
+                finishVariance={trackingView ? finishVarianceFor(id) : null}
               />
             ))}
           </g>
+
+          {progressLine && <ProgressLine visibleRows={visibleRows} startIndex={startIndex} barRectFor={barRectFor} tasksById={state.tasks} />}
 
           <DependencyArrows state={state} rowIndexOf={rowIndexOf} barRectFor={barRectFor} startIndex={startIndex} endIndex={endIndex} />
         </svg>
@@ -240,7 +263,37 @@ function TodayLine({ xForMin, height }) {
   return <line x1={x} y1={0} x2={x} y2={height} stroke="#EF4444" strokeDasharray="2,2" strokeWidth={1} />;
 }
 
-function GanttRow({ task, rect, y, isSummary, isCritical, selected, highlighted, dragging, linkHover, pxPerDay, canEdit, onPointerDown, onClick }) {
+/** Always shown when a status date is set (not gated by the tracking/progress-line
+    toggles) — a solid line distinct from TodayLine's red dashes, since the two
+    dates often differ. */
+function StatusDateLine({ xForMin, statusDateMin, height }) {
+  const x = xForMin(statusDateMin);
+  return <line x1={x} y1={0} x2={x} y2={height} stroke="#2563EB" strokeWidth={1.5} />;
+}
+
+/** Simplified progress line: connects, for each visible non-milestone row with
+    some progress, the point along its bar where progress has reached — a
+    lighter-weight reading of MS Project's own progress line (which also kinks
+    at the status date to show ahead/behind) rather than a pixel-exact copy. */
+function ProgressLine({ visibleRows, startIndex, barRectFor, tasksById }) {
+  const points = [];
+  visibleRows.forEach((id, i) => {
+    const task = tasksById[id];
+    const percent = task?.percent_complete ?? 0;
+    if (!task || task.is_milestone || percent <= 0) return;
+    const rect = barRectFor(id);
+    const x = rect.x1 + (rect.x2 - rect.x1) * (percent / 100);
+    const y = (startIndex + i) * ROW_HEIGHT + ROW_HEIGHT / 2;
+    points.push(`${x},${y}`);
+  });
+  if (points.length < 2) return null;
+  return <polyline points={points.join(" ")} fill="none" stroke="#2563EB" strokeWidth={1.5} strokeDasharray="4,2" />;
+}
+
+function GanttRow({
+  task, rect, y, isSummary, isCritical, selected, highlighted, dragging, linkHover, pxPerDay, canEdit, onPointerDown, onClick,
+  trackingView, baselineRect, finishVariance,
+}) {
   const barHeight = isSummary ? 8 : task.is_milestone ? 14 : 16;
   const barY = y + (ROW_HEIGHT - barHeight) / 2;
   const dragOffsetPx = dragging ? dragging.deltaDays * pxPerDay : 0;
@@ -248,12 +301,24 @@ function GanttRow({ task, rect, y, isSummary, isCritical, selected, highlighted,
   const x2 = (dragging?.kind === "resize" ? Math.max(x1 + 2, rect.x2 + dragOffsetPx) : rect.x2 + (dragging?.kind === "move" ? dragOffsetPx : 0));
   const fill = isCritical ? CRITICAL_RED : isSummary ? "#374151" : ACCENT;
   const percent = task.percent_complete ?? 0;
+  const baselineY = barY + barHeight + 2;
+  const varianceLabel = finishVariance == null ? "" : finishVariance === 0 ? " (on baseline)" : ` (${finishVariance > 0 ? "+" : ""}${finishVariance}d)`;
 
   return (
     <g data-task-bar={task.id} className="cursor-pointer" onClick={onClick}>
       {highlighted && <rect x={0} y={y} width={100000} height={ROW_HEIGHT} fill="rgba(146,208,80,0.15)" />}
       {selected && <rect x={0} y={y} width={100000} height={ROW_HEIGHT} fill="rgba(0,0,0,0.03)" />}
       {linkHover && <rect x={x1 - 3} y={barY - 3} width={x2 - x1 + 6} height={barHeight + 6} fill="none" stroke={ACCENT} strokeWidth={2} rx={3} />}
+
+      {/* Tracking view: a thin grey bar under the task bar, or a hollow diamond for a
+          milestone baseline — drawn first so the live bar sits on top of it. */}
+      {trackingView && baselineRect && (
+        task.is_milestone ? (
+          <rect x={baselineRect.x1 - 3.5} y={baselineY} width={7} height={7} fill="white" stroke="#9CA3AF" strokeWidth={1.5} transform={`rotate(45, ${baselineRect.x1}, ${baselineY + 3.5})`} />
+        ) : (
+          <rect x={baselineRect.x1} y={baselineY} width={Math.max(2, baselineRect.x2 - baselineRect.x1)} height={3} fill="#9CA3AF" />
+        )
+      )}
 
       {task.is_milestone ? (
         <rect x={x1 - barHeight / 2} y={barY} width={barHeight} height={barHeight} fill={fill} transform={`rotate(45, ${x1}, ${barY + barHeight / 2})`} />
@@ -269,7 +334,10 @@ function GanttRow({ task, rect, y, isSummary, isCritical, selected, highlighted,
           {percent > 0 && <rect x={x1} y={barY + barHeight * 0.3} width={Math.max(0, (x2 - x1) * (percent / 100))} height={barHeight * 0.4} fill="rgba(0,0,0,0.35)" />}
         </>
       )}
-      <text x={x2 + 4} y={barY + barHeight / 2 + 3} fontSize={10} fill="#374151">{task.name}</text>
+      <text x={x2 + 4} y={barY + barHeight / 2 + 3} fontSize={10} fill="#374151">
+        {task.name}
+        {trackingView && varianceLabel && <tspan fill={finishVariance > 0 ? CRITICAL_RED : "#6B7280"}>{varianceLabel}</tspan>}
+      </text>
 
       {canEdit && !task.is_milestone && (
         <>

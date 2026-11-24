@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, ChevronDown, AlertTriangle, Pencil, Hand, Flag, Calendar as CalendarIcon } from "lucide-react";
-import { fromMinutes } from "../time.js";
+import { fromMinutes, toMinutes } from "../time.js";
 import { parseDuration, formatDuration, parsePredecessors, formatPredecessors } from "../syntax.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
 import { visibleOrderOf } from "./hierarchy.js";
@@ -9,19 +9,32 @@ import {
   makeOutdentTaskCommand, makeLinkCommand, makeUnlinkCommand, makeToggleMilestoneCommand,
   makeUpdateTaskFieldCommand, makeSetDurationCommand, makeSetPredecessorsCommand,
 } from "./commands.js";
+import { deriveProgressPatch, validateProgressPatch } from "./progress.js";
+import { computeVariance, computeDurationVariance, rollupBaselineForSummary } from "./variance.js";
 
 const ROW_HEIGHT = 28;
-const EDITABLE_COLUMNS = ["name", "duration", "start", "finish", "predecessors"];
-const DEFAULT_WIDTHS = { indicators: 28, id: 34, name: 220, duration: 64, start: 92, finish: 92, predecessors: 90, totalFloat: 64, critical: 56 };
+const BASE_EDITABLE_COLUMNS = ["name", "duration", "start", "finish", "predecessors"];
+const PROGRESS_EDITABLE_COLUMNS = ["actualStart", "actualFinish", "percentComplete", "remainingDuration"];
+const DEFAULT_WIDTHS = {
+  indicators: 28, id: 34, name: 220, duration: 64, start: 92, finish: 92, predecessors: 90, totalFloat: 64, critical: 56,
+  baselineStart: 92, baselineFinish: 92, baselineDuration: 70, startVar: 56, finishVar: 56, durationVar: 56,
+  actualStart: 92, actualFinish: 92, percentComplete: 56, remainingDuration: 70,
+};
 const ACCENT = "#92D050";
 
 function isoDate(iso) { return iso ? iso.slice(0, 10) : ""; }
+function fmtVar(days) { return days == null ? "" : `${days > 0 ? "+" : ""}${days}d`; }
 
 export function ScheduleGrid({
   state, orderInfo, computedById, canEdit, dispatch,
   collapsedIds, onToggleCollapse, selectedIds, setSelectedIds, focusedId, setFocusedId,
   scrollTop, onScroll, containerHeight, searchHighlightId, onOpenTaskInfo, onToast, onAddTask,
+  visibleColumns, baselineData, calendar, filterSet,
 }) {
+  const editableColumns = useMemo(
+    () => [...BASE_EDITABLE_COLUMNS, ...PROGRESS_EDITABLE_COLUMNS.filter((c) => visibleColumns.has(c))],
+    [visibleColumns]
+  );
   const [widths, setWidths] = useState(DEFAULT_WIDTHS);
   const [editingCell, setEditingCell] = useState(null); // { id, col, draft }
   const [focusedCol, setFocusedCol] = useState("name");
@@ -30,8 +43,8 @@ export function ScheduleGrid({
   const displayIdOf = useMemo(() => new Map(orderInfo.order.map((id, i) => [id, i + 1])), [orderInfo.order]);
 
   const visibleOrder = useMemo(
-    () => visibleOrderOf(orderInfo.order, state.tasks, collapsedIds),
-    [orderInfo.order, state.tasks, collapsedIds]
+    () => visibleOrderOf(orderInfo.order, state.tasks, collapsedIds).filter((id) => filterSet.has(id)),
+    [orderInfo.order, state.tasks, collapsedIds, filterSet]
   );
 
   // Keeps the real DOM scroll position in sync when scrollTop changes for a
@@ -63,12 +76,17 @@ export function ScheduleGrid({
 
   function startEdit(id, col) {
     if (!canEdit) return;
+    if (PROGRESS_EDITABLE_COLUMNS.includes(col) && orderInfo.isSummary(id)) return; // % Complete etc. are rollup-only on a summary
     const task = state.tasks[id];
     const draft = col === "name" ? task.name ?? ""
       : col === "duration" ? formatDuration(task.duration_min)
       : col === "start" ? isoDate(computedById[id]?.earlyStart != null ? fromMinutes(computedById[id].earlyStart) : task.early_start)
       : col === "finish" ? isoDate(computedById[id]?.earlyFinish != null ? fromMinutes(computedById[id].earlyFinish) : task.early_finish)
       : col === "predecessors" ? formatPredecessors(linksBySucc.get(id) ?? [], { displayIdFor: (pid) => displayIdOf.get(pid) })
+      : col === "actualStart" ? isoDate(task.actual_start)
+      : col === "actualFinish" ? isoDate(task.actual_finish)
+      : col === "percentComplete" ? String(task.percent_complete ?? 0)
+      : col === "remainingDuration" ? formatDuration(task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100)))
       : "";
     setEditingCell({ id, col, draft });
   }
@@ -99,8 +117,26 @@ export function ScheduleGrid({
       if (errors.length) { onToast(errors[0]); setEditingCell(null); return; }
       const resolved = links.map((l) => ({ predTaskId: orderInfo.order[l.predDisplayId - 1], type: l.type, lagMin: l.lagMin, lagFormat: l.lagFormat }));
       run(makeSetPredecessorsCommand(state, id, resolved));
+    } else if (col === "actualStart" || col === "actualFinish") {
+      const edits = { [col === "actualStart" ? "actual_start" : "actual_finish"]: draft ? `${draft}T08:00:00` : null };
+      if (edits.actual_start === null && task.actual_start != null && !window.confirm("Clearing the actual start also clears this task's progress. Continue?")) { setEditingCell(null); return; }
+      commitProgressPatch(id, deriveProgressPatch(task, edits));
+    } else if (col === "percentComplete") {
+      const pct = Math.max(0, Math.min(100, Number(draft) || 0));
+      commitProgressPatch(id, deriveProgressPatch(task, { percent_complete: pct }));
+    } else if (col === "remainingDuration") {
+      const parsed = parseDuration(draft);
+      if (parsed.error) { onToast(parsed.error); setEditingCell(null); return; }
+      commitProgressPatch(id, deriveProgressPatch(task, { remaining_min: parsed.minutes }));
     }
     setEditingCell(null);
+  }
+
+  function commitProgressPatch(id, patch) {
+    const task = state.tasks[id];
+    const error = validateProgressPatch(task, patch);
+    if (error) { onToast(error.error); return; }
+    run(makeUpdateTaskFieldCommand(state, id, patch, "Edit progress"));
   }
 
   function handleCellKeyDown(e, id, col) {
@@ -114,8 +150,8 @@ export function ScheduleGrid({
     } else if (e.key === "Tab" && editingCell) {
       e.preventDefault();
       commitEdit();
-      const idx = EDITABLE_COLUMNS.indexOf(col);
-      const nextCol = EDITABLE_COLUMNS[idx + 1];
+      const idx = editableColumns.indexOf(col);
+      const nextCol = editableColumns[idx + 1];
       if (nextCol) startEdit(id, nextCol);
     }
   }
@@ -165,11 +201,25 @@ export function ScheduleGrid({
     window.addEventListener("mouseup", onUp);
   }
 
+  const OPTIONAL_COLUMN_DEFS = [
+    { key: "baselineStart", label: "Baseline Start" }, { key: "baselineFinish", label: "Baseline Finish" }, { key: "baselineDuration", label: "Baseline Dur." },
+    { key: "startVar", label: "Start Var" }, { key: "finishVar", label: "Finish Var" }, { key: "durationVar", label: "Dur. Var" },
+    { key: "actualStart", label: "Actual Start" }, { key: "actualFinish", label: "Actual Finish" },
+    { key: "percentComplete", label: "% Complete" }, { key: "remainingDuration", label: "Remaining Dur." },
+  ];
   const columns = [
     { key: "indicators", label: "" }, { key: "id", label: "ID" }, { key: "name", label: "Task name" },
     { key: "duration", label: "Duration" }, { key: "start", label: "Start" }, { key: "finish", label: "Finish" },
     { key: "predecessors", label: "Predecessors" }, { key: "totalFloat", label: "Float" }, { key: "critical", label: "Crit." },
+    ...OPTIONAL_COLUMN_DEFS.filter((c) => visibleColumns.has(c.key)),
   ];
+
+  function baselineEntryFor(id) {
+    if (!baselineData) return null;
+    return orderInfo.isSummary(id)
+      ? rollupBaselineForSummary(baselineData, orderInfo, state.tasks, id)
+      : baselineData[state.tasks[id]?.uid] ?? null;
+  }
 
   return (
     <div className="flex h-full flex-col" onKeyDown={handleRowOpKeyDown} tabIndex={0}>
@@ -198,6 +248,7 @@ export function ScheduleGrid({
                 predecessors={linksBySucc.get(id) ?? []} displayIdOf={displayIdOf}
                 selected={selectedIds.has(id)} focused={focusedId === id} highlighted={searchHighlightId === id}
                 widths={widths} editingCell={editingCell?.id === id ? editingCell : null} canEdit={canEdit}
+                visibleColumns={visibleColumns} baselineEntry={baselineEntryFor(id)} calendar={calendar}
                 onToggleCollapse={() => onToggleCollapse(id)}
                 onClickRow={(e) => clickRow(id, e)}
                 onFocusCell={(col) => setFocusedCol(col)}
@@ -219,11 +270,20 @@ function GridRow({
   task, computed, depth, displayId, isSummary, collapsed, predecessors, displayIdOf,
   selected, focused, highlighted, widths, editingCell, canEdit,
   onToggleCollapse, onClickRow, onFocusCell, onDoubleClick, onDraftChange, onCommitEdit, onKeyDown, onToggleMilestone,
+  visibleColumns, baselineEntry, calendar,
 }) {
   const start = computed?.earlyStart != null ? fromMinutes(computed.earlyStart) : task.early_start;
   const finish = computed?.earlyFinish != null ? fromMinutes(computed.earlyFinish) : task.early_finish;
   const isCritical = computed?.isCritical ?? task.is_critical;
   const totalFloat = computed?.totalFloatMin ?? task.total_float_min;
+
+  const baselineStartMin = baselineEntry?.start != null ? toMinutes(baselineEntry.start) : null;
+  const baselineFinishMin = baselineEntry?.finish != null ? toMinutes(baselineEntry.finish) : null;
+  const currentStartMin = computed?.earlyStart ?? (task.early_start ? toMinutes(task.early_start) : null);
+  const currentFinishMin = computed?.earlyFinish ?? (task.early_finish ? toMinutes(task.early_finish) : null);
+  const startVar = computeVariance(calendar, currentStartMin, baselineStartMin);
+  const finishVar = computeVariance(calendar, currentFinishMin, baselineFinishMin);
+  const durationVar = computeDurationVariance(calendar, task.duration_min, baselineEntry?.duration_min ?? null);
 
   const cellClass = "shrink-0 border-r border-gray-100 px-1.5 flex items-center truncate";
   const rowStyle = { height: ROW_HEIGHT, background: highlighted ? "rgba(146,208,80,0.25)" : selected ? "#EAF6DA" : "white" };
@@ -271,6 +331,25 @@ function GridRow({
       <div className={cellClass} style={{ width: widths.predecessors }} onClick={() => onFocusCell("predecessors")}>{editable("predecessors", formatPredecessors(predecessors, { displayIdFor: (pid) => displayIdOf.get(pid) }))}</div>
       <div className={cellClass} style={{ width: widths.totalFloat, color: totalFloat < 0 ? "#C81E1E" : undefined }}>{totalFloat != null ? Math.round(totalFloat / 60) + "h" : ""}</div>
       <div className={cellClass} style={{ width: widths.critical, color: isCritical ? "#C81E1E" : undefined }}>{isCritical ? "Yes" : ""}</div>
+
+      {visibleColumns.has("baselineStart") && <div className={cellClass} style={{ width: widths.baselineStart }}>{isoDate(baselineEntry?.start)}</div>}
+      {visibleColumns.has("baselineFinish") && <div className={cellClass} style={{ width: widths.baselineFinish }}>{isoDate(baselineEntry?.finish)}</div>}
+      {visibleColumns.has("baselineDuration") && <div className={cellClass} style={{ width: widths.baselineDuration }}>{baselineEntry?.duration_min != null ? formatDuration(baselineEntry.duration_min) : ""}</div>}
+      {visibleColumns.has("startVar") && <div className={cellClass} style={{ width: widths.startVar, color: startVar > 0 ? "#C81E1E" : undefined }}>{fmtVar(startVar)}</div>}
+      {visibleColumns.has("finishVar") && <div className={cellClass} style={{ width: widths.finishVar, color: finishVar > 0 ? "#C81E1E" : undefined }}>{fmtVar(finishVar)}</div>}
+      {visibleColumns.has("durationVar") && <div className={cellClass} style={{ width: widths.durationVar, color: durationVar > 0 ? "#C81E1E" : undefined }}>{fmtVar(durationVar)}</div>}
+      {visibleColumns.has("actualStart") && <div className={cellClass} style={{ width: widths.actualStart }} onClick={() => !isSummary && onFocusCell("actualStart")}>{isSummary ? "" : editable("actualStart", isoDate(task.actual_start))}</div>}
+      {visibleColumns.has("actualFinish") && <div className={cellClass} style={{ width: widths.actualFinish }} onClick={() => !isSummary && onFocusCell("actualFinish")}>{isSummary ? "" : editable("actualFinish", isoDate(task.actual_finish))}</div>}
+      {visibleColumns.has("percentComplete") && (
+        <div className={cellClass} style={{ width: widths.percentComplete }} onClick={() => !isSummary && onFocusCell("percentComplete")}>
+          {isSummary ? `${task.percent_complete ?? 0}%` : editable("percentComplete", `${task.percent_complete ?? 0}%`)}
+        </div>
+      )}
+      {visibleColumns.has("remainingDuration") && (
+        <div className={cellClass} style={{ width: widths.remainingDuration }} onClick={() => !isSummary && onFocusCell("remainingDuration")}>
+          {isSummary ? "" : editable("remainingDuration", formatDuration(task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100))))}
+        </div>
+      )}
     </div>
   );
 }

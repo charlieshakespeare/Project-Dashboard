@@ -12,6 +12,8 @@ function describeWarning(w, tasksById) {
       return { label: `${nameOf(w.taskId)}: finishes after its deadline`, taskIds: [w.taskId] };
     case "actual-finish-before-start":
       return { label: `${nameOf(w.taskId)}: actual finish is before its actual start`, taskIds: [w.taskId] };
+    case "actual-after-status-date":
+      return { label: `${nameOf(w.taskId)}: has an actual date after the status date`, taskIds: [w.taskId] };
     case "missing-parent":
       return { label: `${nameOf(w.taskId)}: its parent task no longer exists`, taskIds: [w.taskId] };
     case "link-missing-task":
