@@ -7,7 +7,7 @@ import { buildOrder } from "./hierarchy.js";
 import { useScheduleEngine } from "./useScheduleEngine.js";
 import { useAutosave } from "./useAutosave.js";
 import { useScheduleSearchProvider } from "./useScheduleSearchProvider.js";
-import { makeUpdateTaskFieldCommand, makeInsertTaskCommand, makeScheduleMetaCommand } from "./commands.js";
+import { makeUpdateTaskFieldCommand, makeInsertTaskCommand, makeScheduleMetaCommand, makeSetPredecessorsCommand } from "./commands.js";
 import { makeRecordWetDayCommand, resolveScheduleCalendar } from "./calendarCommands.js";
 import { makeSetBaselineCommand } from "./baselineCommands.js";
 import { computeVariance, rollupBaselineForSummary } from "./variance.js";
@@ -544,14 +544,20 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
       {showImport && <ImportDialog projectId={project.id} onCancel={() => setShowImport(false)} onImported={handleImported} />}
       {taskInfoTask && (
         <TaskInfoDialog task={taskInfoTask} isSummary={orderInfo.isSummary(taskInfoId)} calendars={Object.values(effectiveState.calendars)}
-          predecessors={taskInfoLinks.predecessors} successors={taskInfoLinks.successors} contractorLocked={contractorLocked}
+          predecessors={taskInfoLinks.predecessors} successors={taskInfoLinks.successors} taskOptions={taskInfoLinks.taskOptions} contractorLocked={contractorLocked}
           onClose={() => setTaskInfoId(null)}
           onManageCalendars={() => { setTaskInfoId(null); setShowCalendars(true); }}
-          onSave={(patch) => {
+          onSave={(patch, predecessorEdits) => {
             // One command for the whole dialog save (not a duration command + a field
             // command) — TaskInfoDialog already folds its never-auto-clear milestone
             // rule into `patch.is_milestone` itself, so a single full-row merge is correct.
-            dispatchCommand(makeUpdateTaskFieldCommand(effectiveState, taskInfoId, patch, "Edit task"));
+            // predecessorEdits (only non-null when the user actually changed something in
+            // the predecessor picker) is merged into the same command/undo step via
+            // makeSetPredecessorsCommand's own ops, rather than a second dispatch.
+            const fieldCmd = makeUpdateTaskFieldCommand(effectiveState, taskInfoId, patch, "Edit task");
+            const predCmd = predecessorEdits ? makeSetPredecessorsCommand(effectiveState, taskInfoId, predecessorEdits) : null;
+            if (fieldCmd && predCmd) dispatchCommand({ type: "editTask", label: "Edit task", ops: [...fieldCmd.ops, ...predCmd.ops] });
+            else dispatchCommand(fieldCmd ?? predCmd);
             setTaskInfoId(null);
           }}
         />
@@ -591,8 +597,11 @@ function buildTaskInfoLinks(state, orderInfo, taskId) {
   const predecessors = [];
   const successors = [];
   for (const l of Object.values(state.links)) {
-    if (l.succ_id === taskId) predecessors.push({ linkId: l.id, type: l.type, lagMin: l.lag_min, otherTaskName: state.tasks[l.pred_id]?.name, otherDisplayId: displayIdOf.get(l.pred_id) });
-    if (l.pred_id === taskId) successors.push({ linkId: l.id, type: l.type, lagMin: l.lag_min, otherTaskName: state.tasks[l.succ_id]?.name, otherDisplayId: displayIdOf.get(l.succ_id) });
+    if (l.succ_id === taskId) predecessors.push({ linkId: l.id, type: l.type, lagMin: l.lag_min, lagFormat: l.lag_format, otherTaskId: l.pred_id, otherTaskName: state.tasks[l.pred_id]?.name, otherDisplayId: displayIdOf.get(l.pred_id) });
+    if (l.pred_id === taskId) successors.push({ linkId: l.id, type: l.type, lagMin: l.lag_min, lagFormat: l.lag_format, otherTaskId: l.succ_id, otherTaskName: state.tasks[l.succ_id]?.name, otherDisplayId: displayIdOf.get(l.succ_id) });
   }
-  return { predecessors, successors };
+  const taskOptions = orderInfo.order
+    .filter((id) => id !== taskId)
+    .map((id) => ({ id, name: state.tasks[id]?.name || "Untitled", displayId: displayIdOf.get(id) }));
+  return { predecessors, successors, taskOptions };
 }

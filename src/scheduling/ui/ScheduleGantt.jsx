@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, useEffect } from "react";
 import { toMinutes, fromMinutes } from "../time.js";
 import { useRowVirtualizer } from "./useRowVirtualizer.js";
 import { visibleOrderOf } from "./hierarchy.js";
-import { makeDragMoveCommand, makeDragResizeCommand, makeDragCreateLinkCommand } from "./commands.js";
+import { makeDragMoveCommand, makeDragResizeCommand, makeDragCreateLinkCommand, makeUnlinkCommand } from "./commands.js";
 import { resolveScheduleCalendar } from "./calendarCommands.js";
 import { isWorkingDay, computeVariance, rollupBaselineForSummary } from "./variance.js";
 
@@ -26,6 +26,7 @@ export function ScheduleGantt({
   const scrollRef = useRef(null);
   const [drag, setDrag] = useState(null); // { kind: "move"|"resize"|"link", taskId, startX, orig, ghost }
   const [hoverLinkTarget, setHoverLinkTarget] = useState(null);
+  const [hoveredLinkId, setHoveredLinkId] = useState(null); // dependency arrow hovered for delete-on-click
 
   const visibleOrder = useMemo(
     () => visibleOrderOf(orderInfo.order, state.tasks, collapsedIds).filter((id) => filterSet.has(id)),
@@ -212,7 +213,8 @@ export function ScheduleGantt({
 
           {progressLine && <ProgressLine visibleRows={visibleRows} startIndex={startIndex} barRectFor={barRectFor} tasksById={state.tasks} />}
 
-          <DependencyArrows state={state} rowIndexOf={rowIndexOf} barRectFor={barRectFor} startIndex={startIndex} endIndex={endIndex} />
+          <DependencyArrows state={state} rowIndexOf={rowIndexOf} barRectFor={barRectFor} startIndex={startIndex} endIndex={endIndex}
+            canEdit={canEdit} dispatch={dispatch} hoveredLinkId={hoveredLinkId} onHoverLink={setHoveredLinkId} />
         </svg>
       </div>
     </div>
@@ -387,7 +389,7 @@ function elbowPath(predAnchorX, predY, succAnchorX, succY, type, step = 10) {
   return `M${predAnchorX},${predY} L${xOut},${predY} L${xOut},${ym} L${xIn},${ym} L${xIn},${succY} L${succAnchorX},${succY}`;
 }
 
-function DependencyArrows({ state, rowIndexOf, barRectFor, startIndex, endIndex }) {
+function DependencyArrows({ state, rowIndexOf, barRectFor, startIndex, endIndex, canEdit, dispatch, hoveredLinkId, onHoverLink }) {
   const overscanRows = 10;
   const paths = [];
   for (const link of Object.values(state.links)) {
@@ -404,8 +406,24 @@ function DependencyArrows({ state, rowIndexOf, barRectFor, startIndex, endIndex 
     const succY = succRow * ROW_HEIGHT + ROW_HEIGHT / 2;
     const predAnchorX = link.type === "SS" || link.type === "SF" ? predRect.x1 : predRect.x2;
     const succAnchorX = link.type === "FS" || link.type === "SS" ? succRect.x1 : succRect.x2;
+    const d = elbowPath(predAnchorX, predY, succAnchorX, succY, link.type);
+    const hovered = hoveredLinkId === link.id;
 
-    paths.push(<path key={link.id} d={elbowPath(predAnchorX, predY, succAnchorX, succY, link.type)} fill="none" stroke="#9CA3AF" strokeWidth={1} markerEnd="url(#sched-arrow)" />);
+    paths.push(
+      <g key={link.id}>
+        <path d={d} fill="none" stroke={hovered ? CRITICAL_RED : "#9CA3AF"} strokeWidth={hovered ? 2 : 1} markerEnd="url(#sched-arrow)" />
+        {canEdit && (
+          // Wide, invisible "hit" path on top of the thin visible one — pointer-events
+          // explicitly set to "stroke" rather than relying on a transparent stroke's
+          // default hit-testing, which some browsers treat as unpainted.
+          <path d={d} fill="none" stroke="transparent" strokeWidth={10} style={{ cursor: "pointer", pointerEvents: "stroke" }}
+            onMouseEnter={() => onHoverLink(link.id)} onMouseLeave={() => onHoverLink((id) => (id === link.id ? null : id))}
+            onClick={() => { onHoverLink(null); dispatch({ type: "APPLY_COMMAND", command: makeUnlinkCommand(state, [link.pred_id, link.succ_id]) }); }}>
+            <title>Click to remove this dependency (Ctrl+Z to undo)</title>
+          </path>
+        )}
+      </g>
+    );
   }
   return <>{paths}</>;
 }

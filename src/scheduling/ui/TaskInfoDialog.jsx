@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { X, Plus } from "lucide-react";
 import { parseDuration, formatDuration } from "../syntax.js";
 import { deriveProgressPatch, validateProgressPatch } from "./progress.js";
 
 const ACCENT = "#92D050";
 const CONSTRAINT_TYPES = ["ASAP", "ALAP", "MSO", "MFO", "SNET", "SNLT", "FNET", "FNLT"];
+// No human-readable label exists anywhere else in the codebase for these —
+// every other call site just prints the bare 2-letter code.
+const LINK_TYPE_LABELS = { FS: "Finish-to-Start", SS: "Start-to-Start", FF: "Finish-to-Finish", SF: "Start-to-Finish" };
+function predDraftKey(d) { return `${d.taskId}|${d.type}|${d.lagMin}|${d.lagFormat}`; }
 
 function toDateInput(iso) {
   return iso ? iso.slice(0, 10) : "";
@@ -18,7 +22,7 @@ function fromDateInput(value, time = "08:00:00") {
     from imports — every field here is disabled except Key milestone, Phase, and the XBURO
     comment, and Save only ever writes those three regardless of what the (disabled, inert)
     other fields show. */
-export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, onSave, onClose, onManageCalendars, contractorLocked = false }) {
+export function TaskInfoDialog({ task, isSummary, calendars, predecessors, successors, taskOptions, onSave, onClose, onManageCalendars, contractorLocked = false }) {
   const [name, setName] = useState(task.name ?? "");
   const [durationText, setDurationText] = useState(formatDuration(task.duration_min));
   const [mode, setMode] = useState(task.mode);
@@ -36,6 +40,7 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
   const [actualFinish, setActualFinish] = useState(toDateInput(task.actual_finish));
   const [remainingText, setRemainingText] = useState(formatDuration(task.remaining_min ?? Math.round((task.duration_min ?? 0) * (1 - (task.percent_complete ?? 0) / 100))));
   const [xbComment, setXbComment] = useState(task.extra?.xb_comment ?? "");
+  const [predDrafts, setPredDrafts] = useState(() => predecessors.map((p) => ({ taskId: p.otherTaskId, type: p.type, lagMin: p.lagMin ?? 0, lagFormat: p.lagFormat ?? "working" })));
   const [error, setError] = useState("");
 
   const handleSave = () => {
@@ -72,6 +77,20 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
     const progressError = validateProgressPatch(task, progressPatch);
     if (progressError) { setError(progressError.error); return; }
 
+    const predTaskIds = predDrafts.map((d) => d.taskId);
+    if (new Set(predTaskIds).size !== predTaskIds.length) { setError("The same predecessor is picked more than once."); return; }
+    if (predDrafts.some((d) => !d.taskId)) { setError("Pick a task for every predecessor row (or remove the empty one)."); return; }
+
+    // Only passed along when it actually differs from what the dialog opened with —
+    // makeSetPredecessorsCommand deletes-and-reinserts every incoming link
+    // unconditionally, which would otherwise mint new link ids for no reason on
+    // every save even when the user never touched the predecessor list.
+    const originalKeys = predecessors.map((p) => predDraftKey({ taskId: p.otherTaskId, type: p.type, lagMin: p.lagMin ?? 0, lagFormat: p.lagFormat ?? "working" })).sort();
+    const draftKeys = predDrafts.map(predDraftKey).sort();
+    const predecessorEdits = JSON.stringify(originalKeys) === JSON.stringify(draftKeys)
+      ? null
+      : predDrafts.map((d) => ({ predTaskId: d.taskId, type: d.type, lagMin: d.lagMin, lagFormat: d.lagFormat }));
+
     const patch = {
       name,
       duration_min: parsedDuration.minutes,
@@ -89,7 +108,7 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
       extra: { ...task.extra, xb_comment: xbComment },
       ...progressPatch,
     };
-    onSave(patch);
+    onSave(patch, predecessorEdits);
   };
 
   return (
@@ -178,12 +197,14 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
             {isSummary && <label className="flex items-center gap-1.5"><input type="checkbox" checked={isPhase} onChange={(e) => setIsPhase(e.target.checked)} /> Phase (dashboard)</label>}
           </div>
 
-          {(predecessors.length > 0 || successors.length > 0) && (
-            <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            {contractorLocked ? (
               <LinkTable title="Predecessors" rows={predecessors} />
-              <LinkTable title="Successors" rows={successors} />
-            </div>
-          )}
+            ) : (
+              <PredecessorEditor drafts={predDrafts} onChange={setPredDrafts} taskOptions={taskOptions} />
+            )}
+            {successors.length > 0 && <LinkTable title="Successors" rows={successors} />}
+          </div>
 
           {error && <p className="text-xs text-red-500">{error}</p>}
         </div>
@@ -203,6 +224,60 @@ function Field({ label, children }) {
       <span className="text-[11px] text-gray-400">{label}</span>
       <div className="mt-1">{children}</div>
     </label>
+  );
+}
+
+/** Editable predecessor list — a "+ Add predecessor" row-of-dropdowns UI
+    (task name, link type, lag in minutes) rather than the grid's typed
+    "4FS+3d" syntax, so picking a predecessor here needs no syntax to learn.
+    `drafts`/`onChange` are plain local dialog state; resolving them into a
+    real makeSetPredecessorsCommand call happens in handleSave. */
+function PredecessorEditor({ drafts, onChange, taskOptions }) {
+  function update(i, patch) {
+    onChange(drafts.map((d, idx) => (idx === i ? { ...d, ...patch } : d)));
+  }
+  function remove(i) {
+    onChange(drafts.filter((_, idx) => idx !== i));
+  }
+  function add() {
+    const usedIds = new Set(drafts.map((d) => d.taskId));
+    const next = taskOptions.find((t) => !usedIds.has(t.id));
+    if (!next) return;
+    onChange([...drafts, { taskId: next.id, type: "FS", lagMin: 0, lagFormat: "working" }]);
+  }
+  const canAddMore = drafts.length < taskOptions.length;
+
+  return (
+    <div className="rounded border border-gray-200">
+      <div className="flex items-center justify-between border-b border-gray-100 px-2 py-1 text-gray-400">
+        Predecessors
+        {canAddMore && <button type="button" onClick={add} className="text-gray-400 hover:text-black"><Plus size={12} /></button>}
+      </div>
+      {drafts.length === 0 ? (
+        <div className="px-2 py-1 text-gray-300">{taskOptions.length === 0 ? "No other tasks to link to yet." : "None"}</div>
+      ) : (
+        drafts.map((d, i) => {
+          const usedByOthers = new Set(drafts.filter((_, idx) => idx !== i).map((o) => o.taskId));
+          return (
+            <div key={i} className="flex items-center gap-1 border-t border-gray-50 px-2 py-1">
+              <select value={d.taskId ?? ""} onChange={(e) => update(i, { taskId: e.target.value })}
+                className="min-w-0 flex-1 rounded border border-gray-200 bg-white px-1 py-0.5 text-gray-700 outline-none">
+                {taskOptions.filter((t) => !usedByOthers.has(t.id) || t.id === d.taskId).map((t) => (
+                  <option key={t.id} value={t.id}>{t.displayId} {t.name}</option>
+                ))}
+              </select>
+              <select value={d.type} onChange={(e) => update(i, { type: e.target.value })}
+                className="shrink-0 rounded border border-gray-200 bg-white px-1 py-0.5 text-gray-600 outline-none">
+                {Object.entries(LINK_TYPE_LABELS).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+              <input type="number" value={d.lagMin} onChange={(e) => update(i, { lagMin: Number(e.target.value) || 0 })} title="Lag (minutes)"
+                className="w-14 shrink-0 rounded border border-gray-200 px-1 py-0.5 text-gray-600 outline-none" />
+              <button type="button" onClick={() => remove(i)} className="shrink-0 text-gray-300 hover:text-red-500"><X size={12} /></button>
+            </div>
+          );
+        })
+      )}
+    </div>
   );
 }
 
