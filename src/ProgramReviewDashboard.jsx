@@ -2,7 +2,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Com
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
-  ChevronUp, ChevronDown, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
+  ChevronUp, ChevronDown, ChevronRight, FolderKanban, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
   ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
@@ -480,14 +480,30 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
         href: projectPath(programId, active.id, item.key),
         current: page === item.key,
       }))
-    : PROGRAM_NAV.map((item) => ({
-        key: item.key, label: item.label, icon: item.icon,
-        href: item.path(programId),
-        current: item.key === "overview" ? (!isTeamRoute && !isContactsRoute)
-          : item.key === "team" ? isTeamRoute
-          : item.key === "contacts" ? isContactsRoute
-          : false,
-      }));
+    : [
+        {
+          key: "overview", label: "Overview", icon: LayoutGrid,
+          href: programPath(programId),
+          current: !isTeamRoute && !isContactsRoute,
+        },
+        {
+          key: "projects", label: "Projects", icon: FolderKanban,
+          children: state.projects.map((p) => ({
+            key: p.id,
+            label: p.name || "Untitled project",
+            href: projectPath(programId, p.id, "overview"),
+            dotColor: (RAG[p.health] ?? RAG.green).dot,
+          })),
+          emptyLabel: "No projects",
+        },
+        ...PROGRAM_NAV.filter((item) => item.key !== "overview").map((item) => ({
+          key: item.key, label: item.label, icon: item.icon,
+          href: item.path(programId),
+          current: item.key === "team" ? isTeamRoute
+            : item.key === "contacts" ? isContactsRoute
+            : false,
+        })),
+      ];
 
   const profileMenuSections = [
     {
@@ -898,6 +914,9 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
 
   const clearSearch = () => { setRawTerm(""); setTerm(""); activeSearch.clear(); };
 
+  const [openGroups, setOpenGroups] = useState({});
+  const toggleGroup = (key) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
       <style>{CSS}</style>
@@ -920,7 +939,41 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
               <span className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</span>
             </button>
             <div className="flex-1 overflow-y-auto">
-              {navItems.map((item) => (
+              {navItems.map((item) => item.children ? (
+                <div key={item.key}>
+                  <button
+                    type="button"
+                    aria-expanded={!!openGroups[item.key]}
+                    onClick={() => toggleGroup(item.key)}
+                    className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent text-gray-600 hover:bg-gray-50">
+                    <item.icon size={16} className="shrink-0" />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    <span className="text-[11px] text-gray-400">{item.children.length}</span>
+                    {openGroups[item.key]
+                      ? <ChevronDown size={14} className="shrink-0 text-gray-400" />
+                      : <ChevronRight size={14} className="shrink-0 text-gray-400" />}
+                  </button>
+                  {openGroups[item.key] && (
+                    <div className="bg-gray-50/60 py-1">
+                      {item.children.length === 0 ? (
+                        <div className="pl-10 pr-4 py-1.5 text-xs text-gray-400">{item.emptyLabel || "None"}</div>
+                      ) : item.children.map((child) => (
+                        <button
+                          key={child.key}
+                          type="button"
+                          onClick={() => navigate(child.href)}
+                          title={child.label}
+                          className="flex w-full items-center gap-2 pl-10 pr-4 py-2 text-xs text-left text-gray-600 hover:bg-gray-100 hover:text-black">
+                          {child.dotColor && (
+                            <Circle size={7} fill={child.dotColor} stroke="none" className="shrink-0" />
+                          )}
+                          <span className="truncate">{child.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
                 <button key={item.key} onClick={() => navigate(item.href)}
                   className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
                   <item.icon size={16} /> {item.label}
