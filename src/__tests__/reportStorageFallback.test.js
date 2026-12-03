@@ -35,6 +35,8 @@ function builder(table) {
 vi.mock("../supabaseClient", () => ({
   supabase: {
     from: (t) => builder(t),
+    // 0024 not run either: the client must fall back to read-modify-write.
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "Could not find the function public.patch_project_extra" } }),
     storage: { from: () => ({ upload: async () => ({ error: { message: "Bucket not found" } }) }) },
   },
 }));

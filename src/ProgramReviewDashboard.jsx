@@ -3,21 +3,25 @@ import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown, ChevronRight, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
-  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2, Camera,
+  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2, Camera, ClipboardList, Lightbulb,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
-import { useRoute, navigate, programPath, programTeamPath, programContactsPath, programCalendarPath, projectPath, projectProgramDetailsPath, PROJECT_PAGES } from "./router.js";
+import { useRoute, navigate, programPath, programTeamPath, programContactsPath, programCalendarPath, programFeedbackPath, projectPath, projectProgramDetailsPath, projectRegisterPath, PROJECT_PAGES } from "./router.js";
 import { PageSearchContext } from "./searchProvider.js";
 import { canSeeScheduleBuilder } from "./scheduling/access.js";
 import { isProjectScheduleLinked } from "./scheduling/sync.js";
 import { resolveCommentCommit } from "./commentCell.js";
 import RiskRegisterSheet from "./RiskRegisterSheet.jsx";
 import ActionsCalendar, { UrgencySelect } from "./ActionsCalendar.jsx";
+import FeedbackBoard from "./feedback/FeedbackBoard.jsx";
 import MasterReportStudio from "./MasterReportStudio.jsx";
 import ReportsHub from "./reports/ReportsHub.jsx";
+import RegistersHub from "./registers/RegistersHub.jsx";
+import ContactPicker, { AddContactMiniForm } from "./ContactPicker.jsx";
+import { REGISTER_CATEGORIES, isValidRegisterCategory, summarizeAllRegisters } from "./registers/registerModel.js";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -144,6 +148,7 @@ const PROJECT_PATH_RE = /^\/program\/[^/]+\/project\/([^/]+)(?:\/([^/]+)(?:\/([^
 const TEAM_ROUTE_RE = /^\/program\/[^/]+\/team\/?$/;
 const CONTACTS_ROUTE_RE = /^\/program\/[^/]+\/contacts\/?$/;
 const CALENDAR_ROUTE_RE = /^\/program\/[^/]+\/calendar\/?$/;
+const FEEDBACK_ROUTE_RE = /^\/program\/[^/]+\/feedback\/?$/;
 
 // Single source of truth for sidebar nav — one array per context, each item
 // resolved (href/current) against the live route when rendered.
@@ -152,7 +157,7 @@ const PROJECT_NAV = [
   { key: "actions", label: "Actions", icon: ListChecks },
   { key: "program", label: "Program", icon: CalendarDays },
   { key: "risks", label: "Risks", icon: AlertTriangle },
-  { key: "decisions", label: "Decisions", icon: Check },
+  { key: "registers", label: "Registers", icon: ClipboardList },
   { key: "reports", label: "Reports", icon: Printer },
   { key: "team", label: "Team", icon: Users },
   { key: "samples", label: "Samples", icon: FlaskConical },
@@ -162,6 +167,7 @@ const PROGRAM_NAV = [
   { key: "calendar", label: "Calendar", icon: CalendarDays, path: (id) => programCalendarPath(id) },
   { key: "team", label: "Team", icon: Users, path: (id) => programTeamPath(id) },
   { key: "contacts", label: "Contacts", icon: BookUser, path: (id) => programContactsPath(id) },
+  { key: "feedback", label: "Feedback", icon: Lightbulb, path: (id) => programFeedbackPath(id) },
   { key: "all", label: "All programs", icon: ArrowLeft, path: () => "/" },
 ];
 
@@ -194,6 +200,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   // only ever returns active ones now — so this is its own small, independent list,
   // loaded alongside state and re-queried after any archive/restore.
   const [archivedProjects, setArchivedProjects] = useState([]);
+  const [registerTemplates, setRegisterTemplates] = useState([]);
   const [showAddProject, setShowAddProject] = useState(false);
   // Set right after a successful add so Overview can scroll to / flash the new
   // row, then cleared a couple seconds later — purely a transient UI cue, not
@@ -223,13 +230,16 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   const isTeamRoute = TEAM_ROUTE_RE.test(path);
   const isContactsRoute = CONTACTS_ROUTE_RE.test(path);
   const isCalendarRoute = CALENDAR_ROUTE_RE.test(path);
+  const isFeedbackRoute = FEEDBACK_ROUTE_RE.test(path);
   // Guarded on `state` (rather than skipping the hook call) so this and the
   // effect below stay unconditional every render — state briefly goes back to
   // null on a program switch, and conditionally calling a hook based on that
   // would violate the rules of hooks.
   const active = state?.projects.find((p) => p.id === requestedProjectId) ?? null;
-  const page = PROJECT_PAGES.includes(requestedPage) ? requestedPage : "overview";
-  const view = isTeamRoute ? "team" : isContactsRoute ? "contacts" : isCalendarRoute ? "calendar" : active ? active.id : "overview";
+  const isLegacyDecisions = requestedPage === "decisions";
+  const page = isLegacyDecisions ? "registers" : (PROJECT_PAGES.includes(requestedPage) ? requestedPage : "overview");
+  const effectiveSubPage = isLegacyDecisions ? "decisions" : requestedProgramSubPage;
+  const view = isTeamRoute ? "team" : isContactsRoute ? "contacts" : isCalendarRoute ? "calendar" : isFeedbackRoute ? "feedback" : active ? active.id : "overview";
 
   // An unknown/removed project id (including an archived one — already excluded
   // from state.projects) has nowhere sane to render — bounce back to the program
@@ -293,6 +303,15 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   }, [programId]);
 
   useEffect(() => {
+    if (!programId) return;
+    let cancelled = false;
+    db.listRegisterTemplates(programId)
+      .then((rows) => { if (!cancelled) setRegisterTemplates(rows); })
+      .catch(() => { /* non-fatal */ });
+    return () => { cancelled = true; };
+  }, [programId]);
+
+  useEffect(() => {
     if (!notice) return;
     const t = setTimeout(() => setNotice(""), 6000);
     return () => clearTimeout(t);
@@ -336,6 +355,26 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
 
   const refreshArchived = async () => {
     try { setArchivedProjects(await db.fetchArchivedProjects(programId)); } catch (e) { notify(e.message); }
+  };
+
+  const handleSaveRegisterTemplate = async (projectId, template) => {
+    const projectName = state.projects.find((pr) => pr.id === projectId)?.name ?? "";
+    const saved = await db.saveRegisterTemplate(projectId, { ...template, ownerProjectName: projectName });
+    setRegisterTemplates((prev) => {
+      const next = prev.filter((t) => t.id !== saved.id);
+      next.push(saved);
+      return next.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    });
+    return saved;
+  };
+
+  const handleDeleteRegisterTemplate = async (template) => {
+    try {
+      await db.deleteRegisterTemplate(template.ownerProjectId, template.id);
+      setRegisterTemplates((prev) => prev.filter((t) => t.id !== template.id));
+    } catch (e) {
+      notify(e.message);
+    }
   };
 
   // Both just flip `active` and re-fetch both lists — loadProgramData's own
@@ -456,6 +495,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
 
   const openCount = (p) => p.actions.filter((a) => !a.closed).length;
   const isLead = programs?.find((pr) => pr.id === programId)?.role === "lead";
+  const canTriageFeedback = Boolean(isAppAdmin || isLead || programs?.some((pr) => pr.role === "lead"));
 
   const rollWeek = async () => {
     if (!window.confirm("Roll to next week? Open actions carry forward, closed actions drop off, and the revision increments.")) return;
@@ -517,7 +557,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     {
       key: "overview", label: "Overview", icon: LayoutGrid,
       href: programPath(programId),
-      current: !isProjectContext && !isTeamRoute && !isContactsRoute,
+      current: !isProjectContext && !isTeamRoute && !isContactsRoute && !isCalendarRoute && !isFeedbackRoute,
       defaultOpen: true,
       children: state.projects.map((p) => ({
         key: p.id,
@@ -529,15 +569,53 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
       })),
       emptyLabel: "No projects",
     },
-    ...PROJECT_NAV.filter((item) => item.key !== "overview").map((item) => ({
-      key: `project:${item.key}`,
-      label: item.label,
-      icon: item.icon,
-      href: isProjectContext ? projectPath(programId, active.id, item.key) : null,
-      current: isProjectContext && page === item.key,
-      disabled: !isProjectContext,
-      disabledTitle: "Select a project under Overview",
-    })),
+    ...PROJECT_NAV.filter((item) => item.key !== "overview").map((item) => {
+      if (item.key === "registers") {
+        const registerSummary = active ? summarizeAllRegisters(active) : null;
+        return {
+          key: `project:${item.key}`,
+          label: item.label,
+          icon: item.icon,
+          href: isProjectContext ? projectPath(programId, active.id, "registers") : null,
+          current: isProjectContext && page === "registers" && !isValidRegisterCategory(effectiveSubPage),
+          defaultOpen: page === "registers",
+          disabled: !isProjectContext,
+          disabledTitle: "Select a project under Overview",
+          children: isProjectContext
+            ? REGISTER_CATEGORIES.map((cat) => {
+                const catSum = registerSummary?.byCategory[cat.key];
+                const openVal = cat.key === "rfi"
+                  ? catSum?.open
+                  : cat.key === "variations"
+                    ? catSum?.pending
+                    : catSum?.outstandingApprovals;
+                const badgeVal = catSum?.sheet?.hasSheet && openVal > 0 ? openVal : (catSum?.total ?? 0);
+                const statusText = (catSum?.statusCounts ?? [])
+                  .slice(0, 3)
+                  .map((s) => `${s.count} ${s.label}`)
+                  .join(" · ");
+                return {
+                  key: cat.key,
+                  label: cat.label,
+                  href: projectRegisterPath(programId, active.id, cat.key),
+                  current: page === "registers" && effectiveSubPage === cat.key,
+                  badge: badgeVal,
+                  title: statusText || cat.label,
+                };
+              })
+            : [],
+        };
+      }
+      return {
+        key: `project:${item.key}`,
+        label: item.label,
+        icon: item.icon,
+        href: isProjectContext ? projectPath(programId, active.id, item.key) : null,
+        current: isProjectContext && page === item.key,
+        disabled: !isProjectContext,
+        disabledTitle: "Select a project under Overview",
+      };
+    }),
     { key: "divider:program", divider: true, label: "Program" },
     ...PROGRAM_NAV.filter((item) => item.key !== "overview").map((item) => ({
       key: `program:${item.key}`,
@@ -547,6 +625,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
       current: item.key === "team" ? isTeamRoute
         : item.key === "contacts" ? isContactsRoute
         : item.key === "calendar" ? isCalendarRoute
+        : item.key === "feedback" ? isFeedbackRoute
         : false,
     })),
   ];
@@ -621,15 +700,27 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     </div>
   ) : null;
 
-  const mainContent = isCalendarRoute
+  const mainContent = isFeedbackRoute
+    ? <FeedbackBoard program={state.program} currentUser={session.user} canTriage={canTriageFeedback} notify={notify} />
+    : isCalendarRoute
     ? <ActionsCalendar state={state} currentUser={session.user} setAction={setProgramAction}
-        onOpenProject={(id) => navigate(projectPath(programId, id, "actions"))} />
+        contacts={state.contacts} addContact={addContact}
+        onOpenProject={(id) => navigate(projectPath(programId, id, "actions"))}
+        onOpenItem={(item) => {
+          const dest = item?.destination;
+          if (dest?.page === "registers") {
+            navigate(projectRegisterPath(programId, item.projectId, dest.subPage));
+          } else {
+            navigate(projectPath(programId, item.projectId, dest?.page ?? "overview"));
+          }
+        }} />
     : isTeamRoute
     ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
     : isContactsRoute
     ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
     : active
-    ? <ProjectPageSwitch active={active} page={page} programSubPage={requestedProgramSubPage} isAppAdmin={isAppAdmin} isProgramLead={isLead} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
+    ? <ProjectPageSwitch active={active} page={page} programSubPage={effectiveSubPage} isAppAdmin={isAppAdmin} isProgramLead={isLead} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
+        registerTemplates={registerTemplates} onSaveRegisterTemplate={handleSaveRegisterTemplate} onDeleteRegisterTemplate={handleDeleteRegisterTemplate}
         setProject={setProject} mergeProject={mergeProject} schedule={schedule} notify={notify} reload={reload}
         setClientPm={setClientPm} removeClientPm={removeClientPm}
         seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed}
@@ -1012,6 +1103,16 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                     </div>
                   )}
                 </div>
+              ) : item.disabled ? (
+                <button
+                  key={item.key}
+                  type="button"
+                  disabled
+                  title={item.disabledTitle}
+                  style={{ color: "#9ca3af" }}
+                  className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent opacity-60 cursor-not-allowed select-none">
+                  <item.icon size={16} /> {item.label}
+                </button>
               ) : item.children ? (
                 <div key={item.key}>
                   <div className={`flex w-full items-center border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
@@ -1046,7 +1147,7 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                           key={child.key}
                           type="button"
                           onClick={() => navigate(child.href)}
-                          title={child.label}
+                          title={child.title || child.label}
                           className={`flex w-full items-center gap-2 pl-10 pr-4 py-2 text-xs text-left border-l-2 ${
                             child.current
                               ? "xb-navactive xb-head"
@@ -1058,21 +1159,14 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                             <Circle size={7} fill={child.dotColor} stroke="none" className="shrink-0" />
                           )}
                           <span className="truncate">{child.label}</span>
+                          {child.badge != null && (
+                            <span className="ml-auto text-[10px] text-gray-400">{child.badge}</span>
+                          )}
                         </button>
                       ))}
                     </div>
                   )}
                 </div>
-              ) : item.disabled ? (
-                <button
-                  key={item.key}
-                  type="button"
-                  disabled
-                  title={item.disabledTitle}
-                  style={{ color: "#9ca3af" }}
-                  className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent opacity-60 cursor-not-allowed select-none">
-                  <item.icon size={16} /> {item.label}
-                </button>
               ) : (
                 <button key={item.key} onClick={() => navigate(item.href)}
                   className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
@@ -2204,7 +2298,7 @@ function useProjectMutations(p, { setProject, schedule, notify, reload }) {
 // Owns the ProjectErrorBoundary and picks which of the 8 project pages to
 // render for the current route — the single place that mounts exactly one
 // page at a time, so useProjectMutations is called here, once.
-function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgramLead, programId, program, contacts, addContact, setProject, mergeProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed, commentColumns, currentUserEmail, addCommentColumn, setCommentColumn, moveCommentColumn }) {
+function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgramLead, programId, program, contacts, addContact, registerTemplates, onSaveRegisterTemplate, onDeleteRegisterTemplate, setProject, mergeProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed, commentColumns, currentUserEmail, addCommentColumn, setCommentColumn, moveCommentColumn }) {
   const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
   return (
     <ProjectErrorBoundary key={`${active.id}:${page}`}>
@@ -2219,15 +2313,44 @@ function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgram
           listArchivedActions={() => db.listArchivedActions(programId)} />
       ) : page === "program" ? (
         <ProjectProgramTabs active={active} programId={programId} program={program} subPage={programSubPage} isAppAdmin={isAppAdmin} isProgramLead={isProgramLead}
+          contacts={contacts} addContact={addContact}
           setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow}
           reload={reload} onCancelPendingProjectWrites={() => schedule.cancel(`project:${active.id}`)} />
       ) : page === "risks" ? (
         <ProjectExtrasGate p={active} mergeProject={mergeProject} notify={notify}>
-          <RisksPage p={active} setProject={setProject} />
+          <RisksPage
+            p={active}
+            setProject={setProject}
+            contacts={contacts}
+            addContact={addContact}
+            templates={registerTemplates}
+            onSaveTemplate={(tpl) => onSaveRegisterTemplate(active.id, tpl)}
+            onDeleteTemplate={onDeleteRegisterTemplate}
+          />
         </ProjectExtrasGate>
-      ) : page === "decisions" ? (
-        <DecisionsPage p={active}
-          setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
+      ) : page === "registers" ? (
+        <RegistersHub
+          project={active}
+          subPage={programSubPage}
+          onNavigate={(cat) => navigate(projectRegisterPath(programId, active.id, cat))}
+          setProject={setProject}
+          contacts={contacts}
+          addContact={addContact}
+          templates={registerTemplates}
+          onSaveTemplate={(tpl) => onSaveRegisterTemplate(active.id, tpl)}
+          onDeleteTemplate={onDeleteRegisterTemplate}
+          renderDecisions={() => (
+            <CodeList
+              title="Key decisions"
+              rows={active.decisions}
+              onChange={(id, patch) => mutations.setRow("decisions", id, patch)}
+              onAdd={() => mutations.addRow("decisions")}
+              onRemove={(id) => mutations.removeRow("decisions", id)}
+              onMove={(id, dir) => mutations.moveRow("decisions", id, dir)}
+            />
+          )}
+          renderApprovals={() => <ApprovalsBlock p={active} setProject={setProject} contacts={contacts} addContact={addContact} />}
+        />
       ) : page === "team" ? (
         <ProjectTeamPage p={active} contacts={contacts} addContact={addContact} setClientPm={setClientPm} removeClientPm={removeClientPm} />
       ) : page === "reports" ? (
@@ -2365,20 +2488,53 @@ function RisksWidget({ project: p, to, title, icon }) {
   );
 }
 
-function DecisionsWidget({ project: p, to, title, icon }) {
-  const latest3 = [...p.decisions].filter((d) => d.name)
-    .sort((a, b) => (parseISODate(b.date) ?? 0) - (parseISODate(a.date) ?? 0))
-    .slice(0, 3);
+function RegistersWidget({ project: p, to, title, icon }) {
+  const s = summarizeAllRegisters(p);
+  const rfiOpen = s.rfi.open + (s.rfi.inReview ?? 0);
   return (
     <WidgetCard to={to} title={title} icon={icon}>
-      <div className="xb-head text-xl">{p.decisions.length}</div>
-      {latest3.length === 0 ? (
-        <p className="mt-2 text-xs text-gray-300">No decisions logged.</p>
-      ) : (
-        <ul className="mt-2 space-y-1 text-xs text-gray-500">
-          {latest3.map((d) => <li key={d.id} className="truncate">{d.name}</li>)}
-        </ul>
-      )}
+      <div className="space-y-1.5 text-xs text-gray-600">
+        <div className="flex items-center justify-between gap-2">
+          <span>RFIs</span>
+          <span className="xb-head text-right">
+            {s.rfi.overdue > 0 ? (
+              <span className="text-red-600">{s.rfi.overdue} overdue</span>
+            ) : rfiOpen > 0 ? (
+              <span className="text-[#B45309]">{rfiOpen} open</span>
+            ) : s.rfi.total > 0 ? (
+              <span className="text-[#4F7A1F]">{s.rfi.total} closed</span>
+            ) : (
+              <span className="text-gray-400">0</span>
+            )}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span>Variations</span>
+          <span className="xb-head text-right">
+            {s.variations.approvedValue !== 0 ? (
+              <span className="text-[#4F7A1F]">{formatMoney(s.variations.approvedValue)}</span>
+            ) : s.variations.pending > 0 ? (
+              <span className="text-[#B45309]">{s.variations.pending} pending</span>
+            ) : s.variations.total > 0 ? (
+              <span className="text-black">{s.variations.total}</span>
+            ) : (
+              <span className="text-gray-400">0</span>
+            )}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <span>Decisions &amp; approvals</span>
+          <span className="xb-head text-right">
+            {s.decisions.totalApprovals > 0 ? (
+              <span className={s.decisions.outstandingApprovals === 0 ? "text-[#4F7A1F]" : "text-black"}>
+                {s.decisions.approvedApprovals}/{s.decisions.totalApprovals} approved
+              </span>
+            ) : (
+              <span className={s.decisions.total > 0 ? "text-black" : "text-gray-400"}>{s.decisions.total}</span>
+            )}
+          </span>
+        </div>
+      </div>
     </WidgetCard>
   );
 }
@@ -2425,6 +2581,20 @@ function SamplesWidget({ to, title, icon }) {
 }
 
 function ApprovalsWidget({ project: p, to, title, icon }) {
+  const decSummary = summarizeAllRegisters(p).decisions;
+  if (decSummary.sheet?.hasSheet) {
+    const { approvedApprovals, totalApprovals, firstOutstanding } = decSummary;
+    return (
+      <WidgetCard to={to} title={title} icon={icon}>
+        <div className="text-xs text-gray-500">{approvedApprovals} of {totalApprovals} approved</div>
+        {firstOutstanding ? (
+          <div className="mt-1.5 truncate text-xs text-gray-700">{firstOutstanding}</div>
+        ) : (
+          <p className="mt-1.5 text-xs text-gray-300">{totalApprovals === 0 ? "No approvals logged." : "All approved."}</p>
+        )}
+      </WidgetCard>
+    );
+  }
   const outstanding = p.approvals.find((a) => a.status !== "approved");
   const approvedCount = p.approvals.filter((a) => a.status === "approved").length;
   return (
@@ -2455,11 +2625,11 @@ const WIDGET_REGISTRY = [
   { key: "program", title: "Program", icon: CalendarDays, page: "program", component: ProgramWidget, defaultLayout: { x: 0, y: 0, w: 6, h: 1 }, isVisible: () => true },
   { key: "actions", title: "Actions", icon: ListChecks, page: "actions", component: ActionsWidget, defaultLayout: { x: 6, y: 0, w: 3, h: 1 }, isVisible: () => true },
   { key: "risks", title: "Risks", icon: AlertTriangle, page: "risks", component: RisksWidget, defaultLayout: { x: 9, y: 0, w: 3, h: 1 }, isVisible: () => true },
-  { key: "decisions", title: "Decisions", icon: Check, page: "decisions", component: DecisionsWidget, defaultLayout: { x: 0, y: 1, w: 3, h: 1 }, isVisible: () => true },
+  { key: "registers", title: "Registers", icon: ClipboardList, page: "registers", component: RegistersWidget, defaultLayout: { x: 0, y: 1, w: 3, h: 1 }, isVisible: () => true },
   { key: "budget", title: "Budget", icon: DollarSign, page: "program", component: BudgetWidget, defaultLayout: { x: 3, y: 1, w: 2, h: 1 }, isVisible: () => true },
   { key: "team", title: "Team", icon: Users, page: "team", component: TeamWidget, defaultLayout: { x: 5, y: 1, w: 2, h: 1 }, isVisible: () => true },
   { key: "samples", title: "Samples", icon: FlaskConical, page: "samples", component: SamplesWidget, defaultLayout: { x: 7, y: 1, w: 3, h: 1 }, isVisible: () => true },
-  { key: "approvals", title: "Approvals", icon: ShieldCheck, page: "program", component: ApprovalsWidget, defaultLayout: { x: 10, y: 1, w: 2, h: 1 }, isVisible: () => true },
+  { key: "approvals", title: "Approvals", icon: ShieldCheck, page: "registers", subPage: "decisions", component: ApprovalsWidget, defaultLayout: { x: 10, y: 1, w: 2, h: 1 }, isVisible: () => true },
   { key: "reports", title: "Reports", icon: Printer, page: "reports", component: ReportsWidget, defaultLayout: { x: 0, y: 2, w: 3, h: 1 }, isVisible: () => true },
 ];
 
@@ -2499,9 +2669,10 @@ function ProjectOverviewPage({ p, program, programId, setProject }) {
       <div className="mt-3 grid grid-cols-12 gap-3">
         {WIDGET_REGISTRY.filter((w) => w.isVisible({ program, project: p })).map((w) => {
           const Widget = w.component;
+          const to = w.subPage ? projectRegisterPath(programId, p.id, w.subPage) : projectPath(programId, p.id, w.page);
           return (
             <div key={w.key} className={WIDGET_COL_SPAN[w.defaultLayout.w]}>
-              <Widget project={p} program={program} title={w.title} icon={w.icon} to={projectPath(programId, p.id, w.page)} />
+              <Widget project={p} program={program} title={w.title} icon={w.icon} to={to} />
             </div>
           );
         })}
@@ -2587,12 +2758,12 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
 // for a session that never opens it.
 const ScheduleBuilderPage = lazy(() => import("./scheduling/ui/ScheduleBuilderPage.jsx"));
 
-function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, isProgramLead, setProject, setRow, addRow, moveRow, removeRow, reload, onCancelPendingProjectWrites }) {
+function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, isProgramLead, contacts, addContact, setProject, setRow, addRow, moveRow, removeRow, reload, onCancelPendingProjectWrites }) {
   const showScheduleTab = canSeeScheduleBuilder(isAppAdmin);
   const tab = showScheduleTab && subPage !== "details" ? "schedule" : "details";
 
   if (!showScheduleTab) {
-    return <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />;
+    return <ProjectDetailsPage p={active} program={program} contacts={contacts} addContact={addContact} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />;
   }
 
   return (
@@ -2612,13 +2783,13 @@ function ProjectProgramTabs({ active, programId, program, subPage, isAppAdmin, i
             reload={reload} onCancelPendingProjectWrites={onCancelPendingProjectWrites} />
         </Suspense>
       ) : (
-        <ProjectDetailsPage p={active} program={program} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />
+        <ProjectDetailsPage p={active} program={program} contacts={contacts} addContact={addContact} setProject={setProject} setRow={setRow} addRow={addRow} moveRow={moveRow} removeRow={removeRow} />
       )}
     </div>
   );
 }
 
-function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, removeRow }) {
+function ProjectDetailsPage({ p, program, contacts, addContact, setProject, setRow, addRow, moveRow, removeRow }) {
   const linked = isProjectScheduleLinked(p);
   const milestoneReadOnlyIds = useMemo(() => new Set(p.milestones.filter((m) => m.scheduleTaskId).map((m) => m.id)), [p.milestones]);
   return (
@@ -2659,7 +2830,7 @@ function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, r
       <div className="mt-6">
         <ConstructionTimeline p={p} setProject={setProject} linked={linked} />
         <PhaseEditor p={p} setProject={setProject} linked={linked} />
-        <ApprovalsBlock p={p} setProject={setProject} />
+        <ApprovalsBlock p={p} setProject={setProject} contacts={contacts} addContact={addContact} />
         <div className="mt-6">
           <CodeList title="Milestones" rows={p.milestones} dateInputType="date" readOnlyIds={milestoneReadOnlyIds} onChange={(id, patch) => setRow("milestones", id, patch)} onAdd={() => addRow("milestones")} onRemove={(id) => removeRow("milestones", id)} onMove={(id, dir) => moveRow("milestones", id, dir)} />
         </div>
@@ -2689,7 +2860,7 @@ function ProjectExtrasGate({ p, mergeProject, notify, children }) {
   return <div className="p-6 text-sm text-gray-400">{failed || "Loading…"}</div>;
 }
 
-function RisksPage({ p, setProject }) {
+function RisksPage({ p, setProject, contacts, addContact, templates = [], onSaveTemplate, onDeleteTemplate }) {
   const handleSyncKeyRisks = (entries, mode) => {
     const next = mode === "replace" ? entries : [...p.keyRisks, ...entries];
     setProject(p.id, { keyRisks: next });
@@ -2697,7 +2868,7 @@ function RisksPage({ p, setProject }) {
   return (
     <div>
       <div className="max-w-5xl">
-        <KeyRisksBlock p={p} setProject={setProject} />
+        <KeyRisksBlock p={p} setProject={setProject} contacts={contacts} addContact={addContact} />
       </div>
       <RiskRegisterSheet
         projectName={p.name}
@@ -2705,15 +2876,12 @@ function RisksPage({ p, setProject }) {
         onChange={(riskRegister) => setProject(p.id, { riskRegister })}
         keyRisks={p.keyRisks}
         onSyncKeyRisks={handleSyncKeyRisks}
+        category="risk"
+        templates={templates}
+        onSaveTemplate={onSaveTemplate}
+        onDeleteTemplate={onDeleteTemplate}
+        contacts={contacts}
       />
-    </div>
-  );
-}
-
-function DecisionsPage({ p, setRow, addRow, moveRow, removeRow }) {
-  return (
-    <div className="max-w-5xl">
-      <CodeList title="Key decisions" rows={p.decisions} onChange={(id, patch) => setRow("decisions", id, patch)} onAdd={() => addRow("decisions")} onRemove={(id) => removeRow("decisions", id)} onMove={(id, dir) => moveRow("decisions", id, dir)} />
     </div>
   );
 }
@@ -2784,11 +2952,14 @@ function ActionRow({ a, contacts, addContact, setAction, removeAction, commentCo
           <AutoText value={a.text} onChange={(v) => setAction(a.id, { text: v })} placeholder="describe action or decision" submitOnEnter={false} />
         </div>
         <div className="text-gray-600">
-          <OwnerField
-            value={a.owner} assigneeId={a.assigneeId} contacts={contacts}
-            onOwnerChange={(v) => setAction(a.id, { owner: v })}
-            onAssign={(c) => setAction(a.id, { assigneeId: c.id, owner: c.name })}
-            onUnassign={() => setAction(a.id, { assigneeId: null })}
+          <ContactPicker
+            value={a.owner ?? ""}
+            contactId={a.assigneeId ?? null}
+            contacts={contacts}
+            placeholder="owner"
+            onTextChange={(v) => setAction(a.id, { owner: v, assigneeId: null })}
+            onSelect={(c) => setAction(a.id, { assigneeId: c.id, owner: c.name })}
+            onClear={() => setAction(a.id, { assigneeId: null })}
             onCreateContact={addContact}
           />
         </div>
@@ -3032,114 +3203,8 @@ function ArchivedActionsDialog({ load, onClose }) {
   );
 }
 
-// Combobox for actions.owner: a free-text field (legacy/unlinked names keep working
-// exactly as before) with a contacts dropdown layered on top, shell modeled on
-// LocationField's search-and-pick pattern. Picking a contact sets assigneeId and
-// overwrites owner with the contact's name in one update; picking "Unassigned" only
-// clears assigneeId — owner text is left exactly as it was, per spec.
-function OwnerField({ value, assigneeId, contacts, onOwnerChange, onAssign, onUnassign, onCreateContact }) {
-  const [open, setOpen] = useState(false);
-  const [adding, setAdding] = useState(false);
-
-  const query = value.trim().toLowerCase();
-  const matches = query
-    ? contacts.filter((c) => c.name.toLowerCase().includes(query) || (c.organisation ?? "").toLowerCase().includes(query))
-    : contacts;
-
-  const close = () => { setOpen(false); setAdding(false); };
-
-  return (
-    // onBlur (via relatedTarget) rather than LocationField's setTimeout trick: this
-    // dropdown can itself contain a focusable sub-form (add-new-contact), so closing
-    // has to check whether focus moved *within* the component, not just "did the
-    // input lose focus."
-    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) close(); }}>
-      <input value={value} onChange={(e) => onOwnerChange(e.target.value)} onFocus={() => setOpen(true)} placeholder="owner"
-        className="w-full bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100" />
-      {open && (
-        <div className="absolute z-10 mt-1 w-56 rounded border border-gray-200 bg-white shadow-lg text-xs max-h-56 overflow-auto">
-          {adding ? (
-            <AddContactMiniForm onCancel={() => setAdding(false)}
-              onCreate={async (fields) => { const c = await onCreateContact(fields); onAssign(c); close(); }} />
-          ) : (
-            <>
-              {matches.map((c) => (
-                <button key={c.id} type="button" onClick={() => { onAssign(c); close(); }}
-                  className="flex w-full items-center justify-between px-2 py-1.5 text-left hover:bg-gray-50">
-                  <span className="truncate">{c.name}</span>
-                  {c.organisation && <span className="text-gray-400 truncate ml-2 shrink-0">{c.organisation}</span>}
-                </button>
-              ))}
-              {matches.length === 0 && <div className="px-2 py-1.5 text-gray-400">No matching contacts.</div>}
-              <button type="button" onClick={() => setAdding(true)}
-                className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-gray-600 hover:bg-gray-50 border-t border-gray-100">
-                <Plus size={12} /> Add new contact
-              </button>
-              {assigneeId && (
-                <button type="button" onClick={() => { onUnassign(); close(); }}
-                  className="w-full px-2 py-1.5 text-left text-gray-400 hover:bg-gray-50 border-t border-gray-100">
-                  — Unassigned —
-                </button>
-              )}
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function AddContactMiniForm({ onCancel, onCreate, showOrganisation = false }) {
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [organisation, setOrganisation] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setBusy(true);
-    setErr("");
-    try {
-      await onCreate({
-        name: name.trim(), email: email.trim() || null,
-        organisation: showOrganisation ? (organisation.trim() || null) : null,
-        isExternal: true, receivesReminders: false,
-      });
-      // success: the caller assigns + closes this form, which unmounts us — nothing left to do.
-    } catch (e) {
-      setErr(e.message);
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="p-2 space-y-1.5">
-      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required
-        className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
-      <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" placeholder="Email (optional)"
-        className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
-      {showOrganisation && (
-        <input value={organisation} onChange={(e) => setOrganisation(e.target.value)} placeholder="Organisation (optional)"
-          className="w-full rounded border border-gray-200 px-1.5 py-1 outline-none" />
-      )}
-      {err && <p className="text-red-500">{err}</p>}
-      <div className="flex items-center gap-2 pt-0.5">
-        <button type="submit" disabled={busy || !name.trim()} className="xb-head rounded px-2 py-1 text-black disabled:opacity-50" style={{ background: ACCENT }}>
-          {busy ? "Adding…" : "Add & assign"}
-        </button>
-        <button type="button" onClick={onCancel} className="text-gray-400 hover:text-gray-600">Cancel</button>
-      </div>
-    </form>
-  );
-}
-
-// Client PM picker — copies OwnerField's combobox pattern (same dropdown markup,
-// same onBlur/relatedTarget close trick, same "Add new contact"/"— Unassigned —"
-// rows) rather than calling OwnerField itself: OwnerField's value/onOwnerChange
-// exist to keep a parallel free-text column in sync with the picked contact, which
-// a pure FK assignment like this has no equivalent of. query is local/throwaway —
-// nothing is persisted until a contact is actually picked.
+// Client PM picker — uses AddContactMiniForm and keeps query local/throwaway
+// until a contact is actually picked.
 function ClientPmField({ contact, contacts, onAssign, onUnassign, onCreateContact }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -4426,12 +4491,12 @@ function DesignStepper({ value, stages, onChange }) {
   );
 }
 
-function KeyRisksBlock({ p, setProject }) {
+function KeyRisksBlock({ p, setProject, contacts = [], addContact }) {
   const setRisk = (id, patch) => {
     setProject(p.id, { keyRisks: p.keyRisks.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
   };
   const addRisk = () => {
-    setProject(p.id, { keyRisks: [...p.keyRisks, { id: crypto.randomUUID(), item: "", owner: "", treatment: "", decision_needed: "" }] });
+    setProject(p.id, { keyRisks: [...p.keyRisks, { id: crypto.randomUUID(), item: "", owner: "", ownerId: null, treatment: "", decision_needed: "" }] });
   };
   const removeRisk = (id) => {
     setProject(p.id, { keyRisks: p.keyRisks.filter((r) => r.id !== id) });
@@ -4460,7 +4525,18 @@ function KeyRisksBlock({ p, setProject }) {
           {p.keyRisks.map((r, i) => (
             <div key={r.id} className="grid grid-cols-12 gap-2 items-start px-3 py-1.5 text-sm border-t border-red-100/60 group">
               <div className="col-span-4 min-w-0"><AutoText value={r.item} onChange={(v) => setRisk(r.id, { item: v })} placeholder="exposure" submitOnEnter={false} /></div>
-              <div className="col-span-2 min-w-0"><Inp value={r.owner} onChange={(v) => setRisk(r.id, { owner: v })} placeholder="owner" className="w-full" /></div>
+              <div className="col-span-2 min-w-0">
+                <ContactPicker
+                  value={r.owner ?? ""}
+                  contactId={r.ownerId ?? null}
+                  contacts={contacts}
+                  placeholder="owner"
+                  onTextChange={(v) => setRisk(r.id, { owner: v, ownerId: null })}
+                  onSelect={(c) => setRisk(r.id, { owner: c.name, ownerId: c.id })}
+                  onClear={() => setRisk(r.id, { ownerId: null })}
+                  onCreateContact={addContact}
+                />
+              </div>
               <div className="col-span-3 min-w-0"><AutoText value={r.treatment} onChange={(v) => setRisk(r.id, { treatment: v })} placeholder="treatment" submitOnEnter={false} /></div>
               <div className="col-span-2 min-w-0"><AutoText value={r.decision_needed} onChange={(v) => setRisk(r.id, { decision_needed: v })} placeholder="decision needed" submitOnEnter={false} /></div>
               <div className="col-span-1 flex items-center justify-end gap-1">
@@ -4480,12 +4556,12 @@ const APPROVAL_STATUSES = [
   { value: "in_progress", label: "In progress", bg: "#FEF3E2", fg: "#B45309" },
   { value: "approved", label: "Approved", bg: "#EAF6DA", fg: "#4F7A1F" },
 ];
-function ApprovalsBlock({ p, setProject }) {
+function ApprovalsBlock({ p, setProject, contacts = [], addContact }) {
   const setApproval = (id, patch) => {
     setProject(p.id, { approvals: p.approvals.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
   };
   const addApproval = () => {
-    setProject(p.id, { approvals: [...p.approvals, { id: crypto.randomUUID(), name: "", status: "not_started", date: "" }] });
+    setProject(p.id, { approvals: [...p.approvals, { id: crypto.randomUUID(), name: "", status: "not_started", date: "", owner: "", ownerId: null }] });
   };
   const removeApproval = (id) => {
     setProject(p.id, { approvals: p.approvals.filter((a) => a.id !== id) });
@@ -4505,6 +4581,18 @@ function ApprovalsBlock({ p, setProject }) {
         return (
           <div key={a.id} className="flex items-start gap-2 px-3 py-1.5 text-sm border-t border-gray-50 group">
             <AutoText value={a.name} onChange={(v) => setApproval(a.id, { name: v })} placeholder="approval name" className="flex-1 min-w-0" submitOnEnter={false} />
+            <div className="w-36 shrink-0 text-xs text-gray-600">
+              <ContactPicker
+                value={a.owner ?? ""}
+                contactId={a.ownerId ?? null}
+                contacts={contacts}
+                placeholder="owner"
+                onTextChange={(v) => setApproval(a.id, { owner: v, ownerId: null })}
+                onSelect={(c) => setApproval(a.id, { owner: c.name, ownerId: c.id })}
+                onClear={() => setApproval(a.id, { ownerId: null })}
+                onCreateContact={addContact}
+              />
+            </div>
             <button onClick={() => setApproval(a.id, { status: APPROVAL_STATUSES[(idx + 1) % APPROVAL_STATUSES.length].value })}
               className="xb-head rounded px-2.5 py-1 text-xs shrink-0" style={{ background: st.bg, color: st.fg }}>{st.label}</button>
             <input type="date" value={a.date || ""} onChange={(e) => setApproval(a.id, { date: e.target.value })}

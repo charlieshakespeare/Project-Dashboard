@@ -1,4 +1,5 @@
 import { supabase } from "./supabaseClient";
+import { normalizeFeedbackItem } from "./feedback/feedbackModel.js";
 
 /* All Supabase reads/writes live here. Components stay in camelCase;
    the snake_case <-> camelCase mapping is local to this module. */
@@ -80,11 +81,12 @@ function migrateKeyRisks(row) {
   const extraRisks = Array.isArray(row.extra?.key_risks) ? row.extra.key_risks : [];
   const source = extraRisks.length > 0 ? extraRisks : (row.top_risk ? [row.top_risk] : []);
   return source.map((r) => (typeof r === "string"
-    ? { id: crypto.randomUUID(), item: r, owner: "", treatment: "", decision_needed: "" }
+    ? { id: crypto.randomUUID(), item: r, owner: "", ownerId: null, treatment: "", decision_needed: "" }
     : {
         id: r.id ?? crypto.randomUUID(),
         item: r.item ?? "",
         owner: r.owner ?? "",
+        ownerId: r.ownerId ?? null,
         treatment: r.treatment ?? "",
         decision_needed: r.decision_needed ?? "",
       }
@@ -96,7 +98,7 @@ function migrateKeyRisks(row) {
 // as data URLs — several MB per program. The dashboard list only fetches the
 // small keys below (as `x_<key>` aliases); the heavy ones are fetched per
 // project by loadProjectExtras() when a screen that needs them opens.
-const LIGHT_EXTRA_KEYS = ["key_risks", "approvals", "phases", "lat", "lng", "address", "budget_tbc"];
+const LIGHT_EXTRA_KEYS = ["key_risks", "approvals", "phases", "lat", "lng", "address", "budget_tbc", "rfi_register", "variation_register", "register_sheets"];
 const HEAVY_EXTRA_KEYS = { risk_register: "riskRegister", monthly_report: "monthlyReport", report_templates: "reportTemplates", report_drafts: "reportDrafts" };
 const PROJECT_LIST_SELECT = [
   "id", "program_id", "pm_id", "sort", "active", "updated_at",
@@ -154,6 +156,11 @@ function projectFromRow(row) {
     lng: row.extra?.lng ?? null,
     address: row.extra?.address ?? null,
     budgetTbc: row.extra?.budget_tbc ?? false,
+    rfiRegister: Array.isArray(row.extra?.rfi_register) ? row.extra.rfi_register : [],
+    variationRegister: Array.isArray(row.extra?.variation_register) ? row.extra.variation_register : [],
+    registerSheets: (row.extra?.register_sheets && typeof row.extra.register_sheets === "object" && !Array.isArray(row.extra.register_sheets))
+      ? row.extra.register_sheets
+      : {},
     // extrasLoaded=false means riskRegister/monthlyReport/reportTemplates/
     // reportDrafts haven't been fetched yet (undefined, not empty) — screens
     // that use them must call loadProjectExtras() before rendering.
@@ -205,6 +212,31 @@ function actionCommentColumnFromRow(row) {
 
 /** Update calls succeed-but-return-zero-rows when RLS filters the row out (no thrown error).
     Every write goes through here so a blocked edit surfaces as a clear, catchable error. */
+// patch_project_extra (0024) merges keys into projects.extra inside Postgres.
+// Until it's been run, fall back to read-modify-write of the whole blob.
+let extraRpc = null; // null = not probed yet | true | false
+
+async function patchProjectExtra(projectId, patch, what) {
+  if (extraRpc !== false) {
+    const { data, error } = await supabase.rpc("patch_project_extra", { p_project: projectId, p_patch: patch });
+    if (!error) {
+      extraRpc = true;
+      if (!data) throw new PermissionError(`That change to ${what} was blocked — you don't have permission to edit this.`);
+      return;
+    }
+    if (!(error.code === "PGRST202" || error.code === "42883")) {
+      throw new PermissionError(`Couldn't save ${what} — you may not have permission to edit this.`);
+    }
+    extraRpc = false;
+  }
+  const { data: cur, error: curErr } = await supabase.from("projects").select("extra").eq("id", projectId).single();
+  if (curErr) throw new PermissionError(`Couldn't save ${what} — you may not have permission to edit this.`);
+  await assertWritten(
+    supabase.from("projects").update({ extra: { ...(cur.extra ?? {}), ...patch } }).eq("id", projectId).select("id"),
+    what,
+  );
+}
+
 async function assertWritten(promise, what) {
   const { data, error } = await promise;
   if (error) throw new PermissionError(`Couldn't save ${what} — you may not have permission to edit this.`);
@@ -442,6 +474,9 @@ export async function upsertProject(id, patch) {
   if ("lat" in patch) extraPatch.lat = patch.lat;
   if ("lng" in patch) extraPatch.lng = patch.lng;
   if ("address" in patch) extraPatch.address = patch.address;
+  if ("rfiRegister" in patch) extraPatch.rfi_register = patch.rfiRegister;
+  if ("variationRegister" in patch) extraPatch.variation_register = patch.variationRegister;
+  if ("registerSheets" in patch) extraPatch.register_sheets = patch.registerSheets;
   // `!== undefined`, not `in`: these may be unloaded (see extrasLoaded), and an
   // undefined value would serialize away and erase the stored data.
   if (patch.riskRegister !== undefined) extraPatch.risk_register = patch.riskRegister;
@@ -452,14 +487,9 @@ export async function upsertProject(id, patch) {
     extraPatch.budget_tbc = patch.budgetTbc;
     if (patch.budgetTbc) row.budget_amount = null;
   }
-  if (Object.keys(extraPatch).length > 0) {
-    // `extra` is a single jsonb column shared by key_risks/approvals/phases, so a plain
-    // column write would clobber whichever of those wasn't part of this patch — read the
-    // current value and merge instead of overwriting it wholesale.
-    const { data: cur, error: curErr } = await supabase.from("projects").select("extra").eq("id", id).single();
-    if (curErr) throw new PermissionError("Couldn't save the project — you may not have permission to edit this.");
-    row.extra = { ...(cur.extra ?? {}), ...extraPatch };
-  }
+  // `extra` is one jsonb column shared by many keys — only the keys in this
+  // patch are merged in (see patchProjectExtra), never the whole blob.
+  if (Object.keys(extraPatch).length > 0) await patchProjectExtra(id, extraPatch, "the project");
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("projects").update(row).eq("id", id).select("id"), "the project");
 }
@@ -1226,18 +1256,15 @@ function projectReportFromRow(row) {
 }
 
 async function readExtraReports(projectId) {
-  const { data, error } = await supabase.from("projects").select("extra").eq("id", projectId).single();
+  const { data, error } = await supabase.from("projects").select("psr_reports:extra->psr_reports").eq("id", projectId).single();
   if (error) throw new PermissionError(`Couldn't load reports: ${error.message}`);
-  return { extra: data.extra ?? {}, rows: Array.isArray(data.extra?.psr_reports) ? data.extra.psr_reports : [] };
+  return { rows: Array.isArray(data?.psr_reports) ? data.psr_reports : [] };
 }
 
 async function writeExtraReports(projectId, mutate) {
-  const { extra, rows } = await readExtraReports(projectId);
+  const { rows } = await readExtraReports(projectId);
   const next = mutate(rows.map((r) => ({ ...r })));
-  await assertWritten(
-    supabase.from("projects").update({ extra: { ...extra, psr_reports: next } }).eq("id", projectId).select("id"),
-    "the report",
-  );
+  await patchProjectExtra(projectId, { psr_reports: next }, "the report");
   return next;
 }
 
@@ -1256,9 +1283,7 @@ export async function listProjectReports(projectId, reportType = "psr") {
     if (!isMissingTable(error)) throw new PermissionError(`Couldn't load reports: ${error.message}`);
     reportBackend = "extra";
   }
-  const { data: one, error: oneErr } = await supabase.from("projects").select("psr_reports:extra->psr_reports").eq("id", projectId).single();
-  if (oneErr) throw new PermissionError(`Couldn't load reports: ${oneErr.message}`);
-  const rows = Array.isArray(one?.psr_reports) ? one.psr_reports : [];
+  const { rows } = await readExtraReports(projectId);
   return rows
     .filter((r) => r.report_type === reportType)
     .sort((a, b) => b.period.localeCompare(a.period))
@@ -1397,14 +1422,11 @@ export async function listReportTemplates(programId) {
 }
 
 async function writeExtraTemplates(projectId, mutate) {
-  const { data, error } = await supabase.from("projects").select("extra").eq("id", projectId).single();
+  const { data, error } = await supabase.from("projects").select("doc_templates:extra->doc_templates").eq("id", projectId).single();
   if (error) throw new PermissionError(`Couldn't load report templates: ${error.message}`);
-  const extra = data.extra ?? {};
-  const next = mutate(Array.isArray(extra.doc_templates) ? extra.doc_templates.map((t) => ({ ...t })) : []);
-  await assertWritten(
-    supabase.from("projects").update({ extra: { ...extra, doc_templates: next } }).eq("id", projectId).select("id"),
-    "the report template",
-  );
+  const cur = Array.isArray(data?.doc_templates) ? data.doc_templates : [];
+  const next = mutate(cur.map((t) => ({ ...t })));
+  await patchProjectExtra(projectId, { doc_templates: next }, "the report template");
 }
 
 /** Insert or replace (by id) a template on its owner project. */
@@ -1427,4 +1449,316 @@ export async function deleteReportTemplate(projectId, templateId) {
   if (removed?.basePath && !isInline(removed.basePath)) {
     await supabase.storage.from(REPORT_IMAGES_BUCKET).remove([removed.basePath]).catch(() => {});
   }
+}
+
+/* ---------- Reusable Register Table Templates (projects.extra.register_templates) ---------- */
+
+export async function listRegisterTemplates(programId) {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, name, register_templates:extra->register_templates")
+    .eq("program_id", programId);
+  if (error) throw new PermissionError(`Couldn't load register templates: ${error.message}`);
+  const out = [];
+  for (const p of data ?? []) {
+    for (const t of Array.isArray(p.register_templates) ? p.register_templates : []) {
+      out.push(templateFromStored(t, p.id, p.name));
+    }
+  }
+  return out.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+async function writeExtraRegisterTemplates(projectId, mutate) {
+  const { data, error } = await supabase
+    .from("projects")
+    .select("register_templates:extra->register_templates")
+    .eq("id", projectId)
+    .single();
+  if (error) throw new PermissionError(`Couldn't load register templates: ${error.message}`);
+  const cur = Array.isArray(data?.register_templates) ? data.register_templates : [];
+  const next = mutate(cur.map((t) => ({ ...t })));
+  await patchProjectExtra(projectId, { register_templates: next }, "the register template");
+}
+
+export async function saveRegisterTemplate(projectId, template) {
+  const { ownerProjectId, ownerProjectName, ...stored } = template;
+  void ownerProjectId; void ownerProjectName;
+  const row = { ...stored, updatedAt: new Date().toISOString() };
+  await writeExtraRegisterTemplates(projectId, (list) => {
+    const i = list.findIndex((t) => t.id === row.id);
+    if (i >= 0) list[i] = row;
+    else list.push(row);
+    return list;
+  });
+  return templateFromStored(row, projectId, template.ownerProjectName);
+}
+
+export async function deleteRegisterTemplate(projectId, templateId) {
+  await writeExtraRegisterTemplates(projectId, (list) => list.filter((t) => t.id !== templateId));
+}
+
+/* ---------- Product feedback ----------
+   Product-wide board shared across all programs (0023_product_feedback.sql).
+   All Supabase access & snake_case <-> camelCase mapping stays in db.js. */
+
+const FEEDBACK_IMAGES_BUCKET = "feedback-images";
+
+function isMissingFeedbackTable(error) {
+  return Boolean(
+    error && (
+      error.code === "42P01"
+      || error.code === "PGRST205"
+      || /feedback_items/.test(error.message ?? "")
+    ),
+  );
+}
+
+function feedbackItemFromRow(row, voteCount = 0, hasVoted = false, commentCount = 0) {
+  return normalizeFeedbackItem({ ...row, voteCount, hasVoted, commentCount });
+}
+
+function feedbackCommentFromRow(row) {
+  return {
+    id: row.id,
+    itemId: row.item_id,
+    body: row.body ?? "",
+    isOfficial: Boolean(row.is_official),
+    authorId: row.author_id ?? null,
+    authorName: row.author_name ?? "",
+    createdAt: row.created_at ?? null,
+  };
+}
+
+export async function loadFeedbackBoard(currentUserId) {
+  const [itemsRes, votesRes, commentsRes] = await Promise.all([
+    supabase.from("feedback_items").select("*").order("created_at", { ascending: false }),
+    supabase.from("feedback_votes").select("item_id, user_id"),
+    supabase.from("feedback_comments").select("id, item_id"),
+  ]);
+
+  if (itemsRes.error) {
+    if (isMissingFeedbackTable(itemsRes.error)) {
+      return { migrationMissing: true, items: [] };
+    }
+    throw new PermissionError(`Couldn't load feedback: ${itemsRes.error.message}`);
+  }
+  if (votesRes.error) {
+    if (isMissingFeedbackTable(votesRes.error)) {
+      return { migrationMissing: true, items: [] };
+    }
+    throw new PermissionError(`Couldn't load feedback votes: ${votesRes.error.message}`);
+  }
+  if (commentsRes.error) {
+    if (isMissingFeedbackTable(commentsRes.error)) {
+      return { migrationMissing: true, items: [] };
+    }
+    throw new PermissionError(`Couldn't load feedback comments: ${commentsRes.error.message}`);
+  }
+
+  const voteCounts = new Map();
+  const userVoted = new Set();
+  for (const v of votesRes.data ?? []) {
+    voteCounts.set(v.item_id, (voteCounts.get(v.item_id) ?? 0) + 1);
+    if (currentUserId && v.user_id === currentUserId) {
+      userVoted.add(v.item_id);
+    }
+  }
+
+  const commentCounts = new Map();
+  for (const c of commentsRes.data ?? []) {
+    commentCounts.set(c.item_id, (commentCounts.get(c.item_id) ?? 0) + 1);
+  }
+
+  const items = (itemsRes.data ?? []).map((row) =>
+    feedbackItemFromRow(
+      row,
+      voteCounts.get(row.id) ?? 0,
+      userVoted.has(row.id),
+      commentCounts.get(row.id) ?? 0,
+    ),
+  );
+
+  return { migrationMissing: false, items };
+}
+
+export async function createFeedbackItem({
+  title,
+  description = "",
+  category = "feature",
+  area = "general",
+  screenshotPath = null,
+  sourceProgramId = null,
+  sourceProgramName = null,
+  authorId,
+  authorName = "",
+}) {
+  const { data, error } = await supabase
+    .from("feedback_items")
+    .insert({
+      title,
+      description,
+      category,
+      area,
+      screenshot_path: screenshotPath || null,
+      source_program_id: sourceProgramId || null,
+      source_program_name: sourceProgramName || null,
+      author_id: authorId,
+      author_name: authorName || null,
+    })
+    .select("*")
+    .single();
+
+  if (error) {
+    throw new PermissionError(`Couldn't submit feedback: ${error.message}`);
+  }
+
+  let voted = false;
+  if (authorId) {
+    const { error: voteErr } = await supabase
+      .from("feedback_votes")
+      .insert({ item_id: data.id, user_id: authorId });
+    if (!voteErr || voteErr.code === "23505") {
+      voted = true;
+    }
+  }
+
+  return feedbackItemFromRow(data, voted ? 1 : 0, voted, 0);
+}
+
+const FEEDBACK_PATCH_FIELDS = {
+  title: "title",
+  description: "description",
+  category: "category",
+  area: "area",
+  screenshotPath: "screenshot_path",
+  status: "status",
+  statusNote: "status_note",
+  statusUpdatedBy: "status_updated_by",
+  statusUpdatedByName: "status_updated_by_name",
+  statusUpdatedAt: "status_updated_at",
+};
+
+export async function updateFeedbackItem(id, patch) {
+  const row = {};
+  for (const [camel, col] of Object.entries(FEEDBACK_PATCH_FIELDS)) {
+    if (camel in patch) row[col] = patch[camel];
+  }
+  if (Object.keys(row).length === 0) return {};
+  const data = await assertWritten(
+    supabase.from("feedback_items").update(row).eq("id", id).select("*"),
+    "the feedback item",
+  );
+  const updated = data?.[0];
+  if (!updated) return {};
+  return {
+    title: updated.title ?? "",
+    description: updated.description ?? "",
+    category: updated.category ?? "feature",
+    area: updated.area ?? "general",
+    screenshotPath: updated.screenshot_path ?? null,
+    status: updated.status ?? "new",
+    statusNote: updated.status_note ?? "",
+    statusUpdatedBy: updated.status_updated_by ?? null,
+    statusUpdatedByName: updated.status_updated_by_name ?? "",
+    statusUpdatedAt: updated.status_updated_at ?? null,
+    updatedAt: updated.updated_at ?? null,
+  };
+}
+
+export async function deleteFeedbackItem(id, screenshotPath = null) {
+  await assertWritten(
+    supabase.from("feedback_items").delete().eq("id", id).select("id"),
+    "the feedback item",
+  );
+  if (screenshotPath && !isInline(screenshotPath)) {
+    await supabase.storage.from(FEEDBACK_IMAGES_BUCKET).remove([screenshotPath]).catch(() => {});
+  }
+}
+
+export async function toggleFeedbackVote(itemId, userId, currentlyVoted) {
+  if (currentlyVoted) {
+    const { error } = await supabase
+      .from("feedback_votes")
+      .delete()
+      .eq("item_id", itemId)
+      .eq("user_id", userId);
+    if (error) throw new PermissionError(`Couldn't update vote: ${error.message}`);
+    return;
+  }
+  const { error } = await supabase
+    .from("feedback_votes")
+    .insert({ item_id: itemId, user_id: userId });
+  if (error && error.code !== "23505") {
+    throw new PermissionError(`Couldn't update vote: ${error.message}`);
+  }
+}
+
+export async function listFeedbackComments(itemId) {
+  const { data, error } = await supabase
+    .from("feedback_comments")
+    .select("*")
+    .eq("item_id", itemId)
+    .order("created_at", { ascending: true });
+  if (error) throw new PermissionError(`Couldn't load comments: ${error.message}`);
+  return (data ?? []).map(feedbackCommentFromRow);
+}
+
+export async function addFeedbackComment({
+  itemId,
+  body,
+  isOfficial = false,
+  authorId,
+  authorName = "",
+}) {
+  const { data, error } = await supabase
+    .from("feedback_comments")
+    .insert({
+      item_id: itemId,
+      body,
+      is_official: Boolean(isOfficial),
+      author_id: authorId,
+      author_name: authorName || null,
+    })
+    .select("*")
+    .single();
+  if (error) throw new PermissionError(`Couldn't post comment: ${error.message}`);
+  return feedbackCommentFromRow(data);
+}
+
+export async function deleteFeedbackComment(commentId) {
+  await assertWritten(
+    supabase.from("feedback_comments").delete().eq("id", commentId).select("id"),
+    "the comment",
+  );
+}
+
+export async function uploadFeedbackImage(userId, blob) {
+  if (userId) {
+    const path = `${userId}/${crypto.randomUUID()}.jpg`;
+    const { error } = await supabase.storage
+      .from(FEEDBACK_IMAGES_BUCKET)
+      .upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (!error) return path;
+  }
+  return blobToDataUrl(blob);
+}
+
+export async function signFeedbackImages(paths, expiresIn = 3600) {
+  const out = {};
+  const stored = [];
+  for (const p of new Set((paths ?? []).filter(Boolean))) {
+    if (isInline(p)) out[p] = p;
+    else stored.push(p);
+  }
+  if (stored.length) {
+    const { data, error } = await supabase.storage
+      .from(FEEDBACK_IMAGES_BUCKET)
+      .createSignedUrls(stored, expiresIn);
+    if (!error) {
+      for (const item of data ?? []) {
+        if (item.signedUrl && !item.error) out[item.path] = item.signedUrl;
+      }
+    }
+  }
+  return out;
 }

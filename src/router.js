@@ -31,10 +31,17 @@ export function programContactsPath(programId) {
 export function programCalendarPath(programId) {
   return `${programPath(programId)}/calendar`;
 }
-export const PROJECT_PAGES = ["overview", "actions", "program", "risks", "decisions", "reports", "team", "samples"];
+export function programFeedbackPath(programId) {
+  return `${programPath(programId)}/feedback`;
+}
+export const PROJECT_PAGES = ["overview", "actions", "program", "risks", "registers", "reports", "team", "samples"];
 export function projectPath(programId, projectId, page = "overview") {
   const suffix = page && page !== "overview" ? `/${page}` : "";
   return `${programPath(programId)}/project/${encodeURIComponent(projectId)}${suffix}`;
+}
+export function projectRegisterPath(programId, projectId, category = null) {
+  const base = projectPath(programId, projectId, "registers");
+  return category ? `${base}/${encodeURIComponent(category)}` : base;
 }
 // The "program" page's own sub-tab (PB-3): .../program with no suffix is the
 // Schedule builder (default); .../program/details is the Details page that

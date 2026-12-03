@@ -42,6 +42,7 @@ This is a Vite + React + Tailwind v4 app (`@tailwindcss/vite` plugin, no `tailwi
   - `0009_seed_mnh_phases.sql` — one-off data seed (not schema): backfills default `phases` onto existing projects for a specific program that predates the phases feature. Idempotent (only touches projects with zero phases); not something a new project needs to run.
   - `0021_action_urgency.sql` — `actions.urgency`
   - `0022_project_reports.sql` — `project_reports` table + private `report-images` storage bucket (PSRs)
+  - `0024_patch_project_extra.sql` — `patch_project_extra(project, patch)` RPC: merges keys into `projects.extra` server-side. `db.js` (`patchProjectExtra`) uses it for every `extra` write and falls back to read-modify-write of the whole blob until it's run.
   - **Gap:** `db.js` reads/writes `programs.allow_tbc_value` (the TBC budget toggle, see below) but no migration in this folder — and no definition in `schema.sql` — creates that column. It must have been added by hand in the live Supabase project. A fresh project needs `alter table programs add column allow_tbc_value boolean not null default false;` before that feature will work.
 - [supabase/members_admin.sql](supabase/members_admin.sql) — RPCs (`add_program_member`, `list_program_members`, `remove_program_member`, `set_project_pm`) backing the Team view.
 - [supabase/bootstrap.sql](supabase/bootstrap.sql) — one-time script to seed a program + 4 starter projects and make a given email its lead.

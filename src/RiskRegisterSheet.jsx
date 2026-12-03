@@ -1,14 +1,25 @@
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import {
   FileSpreadsheet, Upload, Download, Plus, Trash2, X, Search,
   Columns3, Rows3, Snowflake, Bold, Italic, Underline,
   AlignLeft, AlignCenter, AlignRight, WrapText,
   PaintBucket, Type, Undo2, Redo2, ArrowUpAZ, ArrowDownZA,
-  Replace, Eraser, AlertTriangle,
+  Replace, Eraser, AlertTriangle, LayoutTemplate, SlidersHorizontal, ArrowUpDown,
+  ZoomIn, ZoomOut,
 } from "lucide-react";
 import { evaluateCell, SUPPORTED_FORMULA_NAMES } from "./sheetFormulas.js";
 import { importExcelFile, downloadRegisterAsXlsx } from "./excelCodec.js";
 import { detectRiskSheet, getDistinctLevels, extractMatchingRisks } from "./riskExtraction.js";
+import {
+  DEFAULT_STATUS_PRESETS,
+  STATUS_PRESETS_BY_CATEGORY,
+  extractTemplateWorkbook,
+  getStatusPillStyle,
+  instantiateTemplateWorkbook,
+  isPersonHeader,
+  isStatusHeader,
+  summarizeRegisterSheet,
+} from "./registers/registerModel.js";
 import SyncHighRisksModal from "./SyncHighRisksModal.jsx";
 
 const ACCENT = "#92D050";
@@ -183,8 +194,34 @@ export function parseClipboardGrid(text) {
 }
 
 const MAX_HISTORY = 50;
+const ZOOM_LEVELS = [0.75, 0.85, 1, 1.15, 1.25, 1.5];
 
-export default function RiskRegisterSheet({ projectName, register, onChange, keyRisks = [], onSyncKeyRisks }) {
+function readSavedZoom() {
+  try {
+    const raw = Number(localStorage.getItem("xb-register-zoom"));
+    return ZOOM_LEVELS.includes(raw) ? raw : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export default function RiskRegisterSheet({
+  projectName,
+  register,
+  onChange,
+  keyRisks = [],
+  onSyncKeyRisks,
+  title = "Risk register",
+  emptyHeading = "Import an Excel risk register",
+  emptySubtext = null,
+  createBlank = createBlankRegister,
+  category = "risk",
+  templates = [],
+  onSaveTemplate,
+  onDeleteTemplate,
+  contacts = [],
+  className = "mt-5",
+}) {
   const fileInputRef = useRef(null);
   const gridContainerRef = useRef(null);
   const editInputRef = useRef(null);
@@ -199,6 +236,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
   const [anchor, setAnchor] = useState({ r: 0, c: 0 });
   const [focus, setFocus] = useState({ r: 0, c: 0 });
   const [editing, setEditing] = useState(null); // { r, c, value } | null
+  const [acCoords, setAcCoords] = useState(null);
 
   // Undo / redo stacks (stores previous register snapshots)
   const [undoStack, setUndoStack] = useState([]);
@@ -215,6 +253,22 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
   const [confirmClear, setConfirmClear] = useState(false);
   const [renamingTab, setRenamingTab] = useState(null); // { idx, name } | null
   const [showSyncModal, setShowSyncModal] = useState(false);
+  const [showTemplatesModal, setShowTemplatesModal] = useState(false);
+  const [showFormatBar, setShowFormatBar] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [zoom, setZoom] = useState(readSavedZoom);
+
+  const updateZoom = (next) => {
+    setZoom(next);
+    try { localStorage.setItem("xb-register-zoom", String(next)); } catch { /* ignore */ }
+  };
+  const stepZoom = (dir) => {
+    const idx = ZOOM_LEVELS.indexOf(zoom);
+    const curIdx = idx === -1 ? ZOOM_LEVELS.indexOf(1) : idx;
+    const nextIdx = Math.min(ZOOM_LEVELS.length - 1, Math.max(0, curIdx + dir));
+    updateZoom(ZOOM_LEVELS[nextIdx]);
+  };
+  const resetZoom = () => updateZoom(1);
 
   const sheets = register?.sheets ?? [];
   const activeIdx = Math.min(register?.activeSheet ?? 0, Math.max(0, sheets.length - 1));
@@ -226,14 +280,15 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
   const numRows = rows.length;
   const numCols = rows[0]?.length ?? 0;
 
-  // Build merge lookup maps (only active when no row filter is applied)
+  // Build merge lookup maps (only active when no row/status filter is applied,
+  // and clamped so header merges never span across <thead> into <tbody>).
   const mergeMap = useMemo(() => {
     const masters = new Map(); // "r,c" -> { rowSpan, colSpan }
     const covered = new Set(); // "r,c" slave cells to skip
-    if (filter.trim()) return { masters, covered };
+    if (filter.trim() || statusFilter) return { masters, covered };
     for (const m of merges) {
       if (!m || m.r1 < 0 || m.c1 < 0 || m.r1 >= numRows || m.c1 >= numCols) continue;
-      const r2 = Math.min(m.r2, numRows - 1);
+      const r2 = m.r1 === 0 ? 0 : Math.min(m.r2, numRows - 1);
       const c2 = Math.min(m.c2, numCols - 1);
       if (r2 === m.r1 && c2 === m.c1) continue;
       masters.set(`${m.r1},${m.c1}`, { rowSpan: r2 - m.r1 + 1, colSpan: c2 - m.c1 + 1 });
@@ -244,12 +299,22 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       }
     }
     return { masters, covered };
-  }, [merges, numRows, numCols, filter]);
+  }, [merges, numRows, numCols, filter, statusFilter]);
   const colWidths = useMemo(() => {
     if (!sheet) return [];
     const base = Array.isArray(sheet.colWidths) ? sheet.colWidths : [];
     return Array.from({ length: numCols }, (_, c) => base[c] ?? 140);
   }, [sheet, numCols]);
+  const gutterWidth = Math.round(32 * zoom);
+  const scaledColWidths = useMemo(
+    () => colWidths.map((w) => Math.max(48, Math.round(w * zoom))),
+    [colWidths, zoom],
+  );
+  const baseFontPx = Math.max(9, Math.round(12 * zoom));
+  const pillFontPx = Math.max(9, Math.round(11 * zoom));
+  const cellPadX = Math.max(6, Math.round(10 * zoom));
+  const cellPadY = Math.max(3, Math.round(5 * zoom));
+  const minRowH = Math.max(24, Math.round(30 * zoom));
 
   // Normalized selection rectangle
   const sel = useMemo(() => ({
@@ -304,6 +369,64 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
     }
   }, [editing?.r, editing?.c]);
 
+  const showContactAutocomplete = Boolean(
+    editing
+    && editing.r > 0
+    && contacts.length > 0
+    && isPersonHeader(rows[0]?.[editing.c])
+  );
+
+  const showStatusPicker = Boolean(
+    editing
+    && editing.r > 0
+    && isStatusHeader(rows[0]?.[editing.c])
+    && !(sheet?.statusColumns ?? []).includes(editing.c)
+  );
+
+  const statusPresets = STATUS_PRESETS_BY_CATEGORY[category] ?? DEFAULT_STATUS_PRESETS;
+
+  const contactMatches = useMemo(() => {
+    if (!showContactAutocomplete) return [];
+    const q = String(editing?.value ?? "").trim().toLowerCase();
+    const list = q
+      ? contacts.filter((c) =>
+          (c.name ?? "").toLowerCase().includes(q)
+          || (c.email ?? "").toLowerCase().includes(q)
+          || (c.organisation ?? "").toLowerCase().includes(q)
+        )
+      : contacts;
+    return list.slice(0, 12);
+  }, [showContactAutocomplete, contacts, editing?.value]);
+
+  useLayoutEffect(() => {
+    if ((!showContactAutocomplete && !showStatusPicker) || !editInputRef.current) {
+      setAcCoords(null);
+      return undefined;
+    }
+    const update = () => {
+      const el = editInputRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const width = Math.max(200, rect.width);
+      const left = Math.min(rect.left, Math.max(8, window.innerWidth - width - 8));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openAbove = spaceBelow < 180 && rect.top > spaceBelow;
+      setAcCoords({
+        left,
+        top: openAbove ? undefined : rect.bottom + 2,
+        bottom: openAbove ? window.innerHeight - rect.top + 2 : undefined,
+        width,
+      });
+    };
+    update();
+    window.addEventListener("scroll", update, true);
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update, true);
+      window.removeEventListener("resize", update);
+    };
+  }, [showContactAutocomplete, showStatusPicker, editing?.r, editing?.c]);
+
   const commitChange = (nextRegister, recordHistory = true) => {
     if (recordHistory && register) {
       setUndoStack((prev) => [...prev.slice(-(MAX_HISTORY - 1)), register]);
@@ -349,8 +472,8 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       const buf = await file.arrayBuffer();
       const next = await importExcelFile(buf, file.name);
       // Automatically open on the detected Risk Register sheet if present
-      const det = detectRiskSheet(next);
-      if (det.score > 0 && det.sheetIndex > 0) {
+      const det = category === "risk" ? detectRiskSheet(next) : null;
+      if (det && det.score > 0 && det.sheetIndex > 0) {
         next.activeSheet = det.sheetIndex;
       }
       commitChange(next, Boolean(register));
@@ -361,7 +484,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       setConfirmClear(false);
 
       // If High risks are detected, open the Sync High Risks review modal automatically
-      if (onSyncKeyRisks && det.columns.level >= 0 && det.columns.item >= 0) {
+      if (onSyncKeyRisks && det && det.columns.level >= 0 && det.columns.item >= 0) {
         const sheetRows = next.sheets[det.sheetIndex]?.rows ?? [];
         const highLevels = new Set(
           getDistinctLevels(sheetRows, det.headerRow, det.columns.level)
@@ -491,9 +614,10 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
     });
   };
 
-  const commitEdit = (moveDir) => {
+  const commitEdit = (moveDir, overrideValue) => {
     if (!editing) return;
-    const { r, c, value } = editing;
+    const { r, c } = editing;
+    const value = overrideValue !== undefined ? overrideValue : editing.value;
     if ((rows[r]?.[c] ?? "") !== value) {
       setCellValue(r, c, value);
     }
@@ -539,7 +663,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       const nextRows = norm.map((row) => [...row.slice(0, atIndex), "", ...row.slice(atIndex)]);
       const widths = Array.from({ length: norm[0]?.length ?? 1 }, (_, i) => s.colWidths?.[i] ?? 140);
       const nextWidths = [...widths.slice(0, atIndex), 140, ...widths.slice(atIndex)];
-      return { ...s, rows: nextRows, colWidths: nextWidths, styles: shiftStyles(s.styles, "col", atIndex, 1) };
+      return { ...s, rows: nextRows, colWidths: nextWidths, styles: shiftStyles(s.styles, "col", atIndex, 1), statusColumns: (s.statusColumns ?? []).map((c) => c >= atIndex ? c + 1 : c) };
     });
   };
 
@@ -550,7 +674,21 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       const nextRows = norm.map((row) => row.filter((_, i) => i !== atIndex));
       const widths = Array.from({ length: norm[0]?.length ?? 1 }, (_, i) => s.colWidths?.[i] ?? 140);
       const nextWidths = widths.filter((_, i) => i !== atIndex);
-      return { ...s, rows: nextRows, colWidths: nextWidths, styles: shiftStyles(s.styles, "col", atIndex, -1) };
+      return { ...s, rows: nextRows, colWidths: nextWidths, styles: shiftStyles(s.styles, "col", atIndex, -1), statusColumns: (s.statusColumns ?? []).filter((c) => c !== atIndex).map((c) => c > atIndex ? c - 1 : c) };
+    });
+  };
+
+  const addStatusColumn = () => {
+    updateActiveSheet((s) => {
+      const currentRows = normalizeRows(s.rows);
+      const index = currentRows[0].length;
+      const widths = Array.from({ length: index }, (_, i) => s.colWidths?.[i] ?? 140);
+      return {
+        ...s,
+        rows: currentRows.map((row, i) => [...row, i === 0 ? "Status" : ""]),
+        colWidths: [...widths, 140],
+        statusColumns: [...(s.statusColumns ?? []), index],
+      };
     });
   };
 
@@ -651,7 +789,8 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
     const startX = e.clientX;
     const startWidth = colWidths[colIdx] ?? 140;
     const onMove = (ev) => {
-      const nextW = Math.min(600, Math.max(60, Math.round(startWidth + (ev.clientX - startX))));
+      const delta = (ev.clientX - startX) / zoom;
+      const nextW = Math.min(600, Math.max(60, Math.round(startWidth + delta)));
       updateActiveSheet((s) => {
         const nextWidths = Array.from({ length: numCols }, (_, i) => s.colWidths?.[i] ?? 140);
         nextWidths[colIdx] = nextW;
@@ -681,7 +820,10 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
     if (mod && key === "b") { e.preventDefault(); applyRangeStyle({ bold: !anchorStyle.bold }); return; }
     if (mod && key === "i") { e.preventDefault(); applyRangeStyle({ italic: !anchorStyle.italic }); return; }
     if (mod && key === "u") { e.preventDefault(); applyRangeStyle({ underline: !anchorStyle.underline }); return; }
-    if (mod && key === "h") { e.preventDefault(); setShowFindReplace((v) => !v); return; }
+    if (mod && key === "h") { e.preventDefault(); setShowFormatBar(true); setShowFindReplace((v) => !v); return; }
+    if (mod && (key === "=" || key === "+")) { e.preventDefault(); stepZoom(1); return; }
+    if (mod && key === "-") { e.preventDefault(); stepZoom(-1); return; }
+    if (mod && key === "0") { e.preventDefault(); resetZoom(); return; }
     if (mod && key === "c") {
       e.preventDefault();
       const lines = [];
@@ -749,34 +891,55 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
     });
   };
 
-  // Filtered row indices (keep row 0 when frozenHeader is active)
-  const visibleRowIndices = useMemo(() => {
+  const sheetSummary = useMemo(() => summarizeRegisterSheet(register), [register]);
+
+  // Filtered body row indices (row 0 is rendered in <thead>)
+  const bodyRowIndices = useMemo(() => {
     const q = filter.trim().toLowerCase();
-    if (!q) return rows.map((_, i) => i);
+    const sf = statusFilter.trim().toLowerCase();
+    const statusCol = sheetSummary.statusCol;
     const out = [];
-    for (let i = 0; i < rows.length; i++) {
-      if (i === 0 && sheet?.frozenHeader) {
-        out.push(i);
+    for (let i = 1; i < rows.length; i++) {
+      if (sf && statusCol >= 0) {
+        const val = evaluateCell(rows[i]?.[statusCol] ?? "", rows).trim().toLowerCase();
+        if (val !== sf) continue;
+      }
+      if (q && !rows[i].some((cell) => evaluateCell(cell, rows).toLowerCase().includes(q) || cell.toLowerCase().includes(q))) {
         continue;
       }
-      if (rows[i].some((cell) => evaluateCell(cell, rows).toLowerCase().includes(q) || cell.toLowerCase().includes(q))) {
-        out.push(i);
-      }
+      out.push(i);
     }
     return out;
-  }, [rows, filter, sheet?.frozenHeader]);
+  }, [rows, filter, statusFilter, sheetSummary.statusCol]);
 
   const activeCellValue = rows[anchor.r]?.[anchor.c] ?? "";
   const activeCellRef = sel.r1 === sel.r2 && sel.c1 === sel.c2
     ? `${colIndexToLetter(sel.c1)}${sel.r1 + 1}`
     : `${colIndexToLetter(sel.c1)}${sel.r1 + 1}:${colIndexToLetter(sel.c2)}${sel.r2 + 1}`;
+  const showTools = showFormatBar || showFindReplace || String(activeCellValue).startsWith("=");
 
   const fmtBtnStyle = (active) => active
     ? { background: "#F1F8E6", borderColor: ACCENT, color: "#3F6B16" }
     : { background: "#fff", borderColor: "transparent", color: "#374151" };
 
+  const matchingTemplates = useMemo(
+    () => templates.filter((t) => t.category === category || t.category === "any"),
+    [templates, category],
+  );
+
+  const applyTemplate = (template) => {
+    const next = instantiateTemplateWorkbook(template, projectName);
+    commitChange(next, Boolean(register));
+    setAnchor({ r: 0, c: 0 });
+    setFocus({ r: 0, c: 0 });
+    setEditing(null);
+    setFilter("");
+    setConfirmClear(false);
+    setShowTemplatesModal(false);
+  };
+
   return (
-    <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
+    <div className={`${className} rounded-lg border border-gray-200 bg-white overflow-hidden`}>
       <input
         ref={fileInputRef}
         type="file"
@@ -786,13 +949,30 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
       />
 
       {/* Top Header / File Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-2.5 bg-gray-50/70">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-2.5 bg-white">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <FileSpreadsheet size={16} className="shrink-0" style={{ color: "#4F7A1F" }} />
-          <span className="xb-head text-sm text-black">Risk register</span>
-          {register && (
-            <span className="truncate rounded bg-gray-200/70 px-2 py-0.5 text-[11px] text-gray-600" title={register.fileName}>
-              {register.fileName} · {numRows}×{numCols}
+          <span className="xb-head text-sm text-black" title={register?.fileName}>{title}</span>
+          {register && sheetSummary.statusCounts.slice(0, 4).map((sc) => {
+            const active = statusFilter.toLowerCase() === sc.label.toLowerCase();
+            return (
+              <button
+                key={sc.label}
+                type="button"
+                onClick={() => setStatusFilter(active ? "" : sc.label)}
+                title={active ? "Clear status filter" : `Filter by ${sc.label}`}
+                className={`rounded-full px-2 py-0.5 text-[11px] xb-head transition-all ${
+                  active ? "ring-1 ring-black/30" : "hover:brightness-95"
+                }`}
+                style={{ background: sc.bg, color: sc.fg }}
+              >
+                {sc.count} {sc.label}
+              </button>
+            );
+          })}
+          {register && sheetSummary.overdueCount > 0 && (
+            <span className="rounded-full px-2 py-0.5 text-[11px] xb-head" style={{ background: "#FDECEC", color: "#C81E1E" }}>
+              {sheetSummary.overdueCount} overdue
             </span>
           )}
         </div>
@@ -805,7 +985,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                 type="text"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder="Filter rows…"
+                placeholder="Filter…"
                 className="w-36 rounded border border-gray-200 bg-white pl-7 pr-6 py-1 text-xs outline-none focus:border-gray-400"
               />
               {filter && (
@@ -824,7 +1004,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
               type="button"
               onClick={() => addRowAt(numRows)}
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
-              title="Add row at bottom"
+              title="Add row"
             >
               <Rows3 size={12} /> + Row
             </button>
@@ -832,20 +1012,9 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
               type="button"
               onClick={() => addColAt(numCols)}
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
-              title="Add column at right"
+              title="Add column"
             >
-              <Columns3 size={12} /> + Col
-            </button>
-            <button
-              type="button"
-              onClick={() => updateActiveSheet((s) => ({ ...s, frozenHeader: !s.frozenHeader }))}
-              className="flex items-center gap-1 rounded border px-2 py-1 text-xs"
-              style={sheet?.frozenHeader
-                ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16" }
-                : { borderColor: "#e5e7eb", background: "#fff", color: "#4b5563" }}
-              title="Freeze row 1 as header"
-            >
-              <Snowflake size={12} /> Freeze row 1
+              <Columns3 size={12} /> + Column
             </button>
             {onSyncKeyRisks && (
               <button
@@ -858,12 +1027,33 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                 <AlertTriangle size={12} /> Sync High Risks
               </button>
             )}
+            {onSaveTemplate && (
+              <button
+                type="button"
+                onClick={() => setShowTemplatesModal(true)}
+                className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
+                title="Save or apply a table template"
+              >
+                <LayoutTemplate size={12} /> Templates
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowFormatBar((v) => !v)}
+              className="flex items-center gap-1 rounded border px-2 py-1 text-xs"
+              style={showTools
+                ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16" }
+                : { borderColor: "#e5e7eb", background: "#fff", color: "#4b5563" }}
+              title="Formatting, formulas & find"
+            >
+              <SlidersHorizontal size={12} /> Format
+            </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
-              title="Import a new Excel or CSV file (replaces current register)"
+              title="Import Excel or CSV"
             >
               <Upload size={12} /> Import
             </button>
@@ -873,9 +1063,9 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
               onClick={handleExport}
               className="flex items-center gap-1 rounded px-2.5 py-1 text-xs xb-head disabled:opacity-50"
               style={{ background: ACCENT, color: "#000" }}
-              title="Download edited workbook as .xlsx"
+              title="Download as .xlsx"
             >
-              <Download size={12} /> Export .xlsx
+              <Download size={12} /> Export
             </button>
             {!confirmClear ? (
               <button
@@ -883,7 +1073,7 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                 onClick={() => setConfirmClear(true)}
                 className="rounded p-1 hover:bg-red-50"
                 style={{ color: "#9ca3af" }}
-                title="Remove risk register"
+                title={`Remove ${title.toLowerCase()}`}
               >
                 <Trash2 size={13} />
               </button>
@@ -935,371 +1125,471 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
           <div className="grid h-11 w-11 place-items-center rounded-lg mb-3" style={{ background: "#F1F8E6", color: "#4F7A1F" }}>
             <FileSpreadsheet size={22} />
           </div>
-          <p className="xb-head text-sm text-black">Import an Excel risk register</p>
+          <p className="xb-head text-sm text-black">{emptyHeading}</p>
           <p className="mt-1 max-w-md text-xs text-gray-500">
-            Drag and drop an <span className="font-medium">.xlsx</span>, <span className="font-medium">.xls</span>, or <span className="font-medium">.csv</span> file here.
-            All sheets, columns, and cell values are preserved and editable inline.
+            {emptySubtext ?? "Drop an Excel or CSV file here, or start a new table."}
           </p>
-          <div className="mt-4 flex items-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => commitChange(createBlank(projectName), false)}
+              className="flex items-center gap-1.5 rounded px-3.5 py-2 text-xs xb-head"
+              style={{ background: ACCENT, color: "#000" }}
+            >
+              <Plus size={13} /> Start table
+            </button>
             <button
               type="button"
               disabled={busy}
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-1.5 rounded px-3.5 py-2 text-xs xb-head disabled:opacity-50"
-              style={{ background: ACCENT, color: "#000" }}
+              className="flex items-center gap-1.5 rounded border border-gray-200 bg-white px-3.5 py-2 text-xs hover:bg-gray-50 disabled:opacity-50"
             >
-              <Upload size={13} /> {busy ? "Importing…" : "Import Excel file"}
-            </button>
-            <button
-              type="button"
-              onClick={() => commitChange(createBlankRegister(projectName), false)}
-              className="flex items-center gap-1.5 rounded border border-gray-200 bg-white px-3.5 py-2 text-xs hover:bg-gray-50"
-            >
-              <Plus size={13} /> Start blank sheet
+              <Upload size={13} /> {busy ? "Importing…" : "Import Excel"}
             </button>
           </div>
+          {matchingTemplates.length > 0 && (
+            <div className="mt-6 w-full max-w-xl border-t border-gray-100 pt-5 text-left">
+              <div className="xb-head text-xs text-gray-500 mb-2">From a template</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {matchingTemplates.map((t) => {
+                  const firstRows = t.workbook?.sheets?.[0]?.rows?.[0] ?? [];
+                  const headers = firstRows.filter((h) => String(h ?? "").trim() !== "");
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => applyTemplate(t)}
+                      title={headers.join(" · ")}
+                      className="flex items-center justify-between gap-2 rounded-md border border-gray-200 bg-gray-50/50 px-3 py-2 text-left transition-colors hover:border-[#92D050] hover:bg-white"
+                    >
+                      <span className="xb-head text-xs text-black truncate">{t.name}</span>
+                      <span className="shrink-0 text-[11px] text-gray-400">{headers.length} cols</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <>
-          {/* Excel Text Formatting Toolbar */}
-          <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 bg-white px-3 py-1.5 text-xs">
-            {/* Undo / Redo */}
-            <button
-              type="button"
-              disabled={!undoStack.length}
-              onClick={handleUndo}
-              title="Undo (Ctrl/Cmd+Z)"
-              className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
-              style={{ color: "#374151" }}
-            >
-              <Undo2 size={13} />
-            </button>
-            <button
-              type="button"
-              disabled={!redoStack.length}
-              onClick={handleRedo}
-              title="Redo (Ctrl/Cmd+Y)"
-              className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
-              style={{ color: "#374151" }}
-            >
-              <Redo2 size={13} />
-            </button>
+          {/* Collapsible Formatting & Formula Bar */}
+          {showTools && (
+            <>
+              <div className="flex flex-wrap items-center gap-1 border-b border-gray-100 bg-gray-50/60 px-3 py-1.5 text-xs">
+                {/* Undo / Redo */}
+                <button
+                  type="button"
+                  disabled={!undoStack.length}
+                  onClick={handleUndo}
+                  title="Undo (Ctrl/Cmd+Z)"
+                  className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
+                  style={{ color: "#374151" }}
+                >
+                  <Undo2 size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={!redoStack.length}
+                  onClick={handleRedo}
+                  title="Redo (Ctrl/Cmd+Y)"
+                  className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
+                  style={{ color: "#374151" }}
+                >
+                  <Redo2 size={13} />
+                </button>
 
-            <span className="mx-1 h-4 w-px bg-gray-200" />
+                <span className="mx-1 h-4 w-px bg-gray-200" />
 
-            {/* Bold / Italic / Underline */}
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ bold: !anchorStyle.bold })}
-              title="Bold (Ctrl/Cmd+B)"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(!!anchorStyle.bold)}
-            >
-              <Bold size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ italic: !anchorStyle.italic })}
-              title="Italic (Ctrl/Cmd+I)"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(!!anchorStyle.italic)}
-            >
-              <Italic size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ underline: !anchorStyle.underline })}
-              title="Underline (Ctrl/Cmd+U)"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(!!anchorStyle.underline)}
-            >
-              <Underline size={13} />
-            </button>
+                {/* Bold / Italic / Underline */}
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ bold: !anchorStyle.bold })}
+                  title="Bold (Ctrl/Cmd+B)"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(!!anchorStyle.bold)}
+                >
+                  <Bold size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ italic: !anchorStyle.italic })}
+                  title="Italic (Ctrl/Cmd+I)"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(!!anchorStyle.italic)}
+                >
+                  <Italic size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ underline: !anchorStyle.underline })}
+                  title="Underline (Ctrl/Cmd+U)"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(!!anchorStyle.underline)}
+                >
+                  <Underline size={13} />
+                </button>
 
-            <span className="mx-1 h-4 w-px bg-gray-200" />
+                <span className="mx-1 h-4 w-px bg-gray-200" />
 
-            {/* Alignment */}
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ align: "left" })}
-              title="Align left"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(!anchorStyle.align || anchorStyle.align === "left")}
-            >
-              <AlignLeft size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ align: "center" })}
-              title="Align center"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(anchorStyle.align === "center")}
-            >
-              <AlignCenter size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ align: "right" })}
-              title="Align right"
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(anchorStyle.align === "right")}
-            >
-              <AlignRight size={13} />
-            </button>
+                {/* Alignment */}
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ align: "left" })}
+                  title="Align left"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(!anchorStyle.align || anchorStyle.align === "left")}
+                >
+                  <AlignLeft size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ align: "center" })}
+                  title="Align center"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(anchorStyle.align === "center")}
+                >
+                  <AlignCenter size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ align: "right" })}
+                  title="Align right"
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(anchorStyle.align === "right")}
+                >
+                  <AlignRight size={13} />
+                </button>
 
-            {/* Wrap text */}
-            <button
-              type="button"
-              onClick={() => applyRangeStyle({ wrap: isWrapOn ? "nowrap" : "" })}
-              title={isWrapOn ? "Wrap text: ON (click for single-line)" : "Wrap text: OFF (click to wrap)"}
-              className="rounded border p-1.5 hover:bg-gray-100"
-              style={fmtBtnStyle(isWrapOn)}
-            >
-              <WrapText size={13} />
-            </button>
+                {/* Wrap text */}
+                <button
+                  type="button"
+                  onClick={() => applyRangeStyle({ wrap: isWrapOn ? "nowrap" : "" })}
+                  title={isWrapOn ? "Wrap text: ON (click for single-line)" : "Wrap text: OFF (click to wrap)"}
+                  className="rounded border p-1.5 hover:bg-gray-100"
+                  style={fmtBtnStyle(isWrapOn)}
+                >
+                  <WrapText size={13} />
+                </button>
 
-            <span className="mx-1 h-4 w-px bg-gray-200" />
+                {/* Freeze header */}
+                <button
+                  type="button"
+                  onClick={() => updateActiveSheet((s) => ({ ...s, frozenHeader: !s.frozenHeader }))}
+                  title={sheet?.frozenHeader ? "Header row frozen" : "Freeze row 1 as header"}
+                  className="flex items-center gap-1 rounded border px-1.5 py-1 hover:bg-gray-100"
+                  style={fmtBtnStyle(!!sheet?.frozenHeader)}
+                >
+                  <Snowflake size={12} /> Freeze
+                </button>
 
-            {/* Fill Color Picker */}
-            <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setOpenPicker(openPicker === "fill" ? null : "fill")}
-                title="Cell fill color"
-                className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
-                style={{ color: "#374151" }}
-              >
-                <PaintBucket size={13} />
-                <span
-                  className="h-2.5 w-2.5 rounded-xs border border-gray-300"
-                  style={{ background: anchorStyle.bg || "#ffffff" }}
-                />
-              </button>
-              {openPicker === "fill" && (
-                <div className="absolute left-0 top-full z-40 mt-1 flex items-center gap-1.5 rounded-md border border-gray-200 bg-white p-2 shadow-md">
-                  {FILL_SWATCHES.map((sw) => (
-                    <button
-                      key={sw.label}
-                      type="button"
-                      title={sw.label}
-                      onClick={() => { applyRangeStyle({ bg: sw.value }); setOpenPicker(null); }}
-                      className="h-5 w-5 rounded border border-gray-300 hover:scale-110 transition-transform"
-                      style={{ background: sw.value || "#ffffff" }}
+                <button
+                  type="button"
+                  onClick={addStatusColumn}
+                  title="Add Low/Medium/High/Critical status dropdown column"
+                  className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
+                  style={{ color: "#374151" }}
+                >
+                  <Columns3 size={12} /> + Status
+                </button>
+
+                <span className="mx-1 h-4 w-px bg-gray-200" />
+
+                {/* Fill Color Picker */}
+                <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPicker(openPicker === "fill" ? null : "fill")}
+                    title="Cell fill color"
+                    className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
+                    style={{ color: "#374151" }}
+                  >
+                    <PaintBucket size={13} />
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs border border-gray-300"
+                      style={{ background: anchorStyle.bg || "#ffffff" }}
                     />
-                  ))}
+                  </button>
+                  {openPicker === "fill" && (
+                    <div className="absolute left-0 top-full z-40 mt-1 flex items-center gap-1.5 rounded-md border border-gray-200 bg-white p-2 shadow-md">
+                      {FILL_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.label}
+                          type="button"
+                          title={sw.label}
+                          onClick={() => { applyRangeStyle({ bg: sw.value }); setOpenPicker(null); }}
+                          className="h-5 w-5 rounded border border-gray-300 hover:scale-110 transition-transform"
+                          style={{ background: sw.value || "#ffffff" }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Text Color Picker */}
+                <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenPicker(openPicker === "text" ? null : "text")}
+                    title="Text color"
+                    className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
+                    style={{ color: "#374151" }}
+                  >
+                    <Type size={13} />
+                    <span
+                      className="h-2.5 w-2.5 rounded-xs border border-gray-300"
+                      style={{ background: anchorStyle.color || "#1f2937" }}
+                    />
+                  </button>
+                  {openPicker === "text" && (
+                    <div className="absolute left-0 top-full z-40 mt-1 flex items-center gap-1.5 rounded-md border border-gray-200 bg-white p-2 shadow-md">
+                      {TEXT_SWATCHES.map((sw) => (
+                        <button
+                          key={sw.label}
+                          type="button"
+                          title={sw.label}
+                          onClick={() => { applyRangeStyle({ color: sw.value }); setOpenPicker(null); }}
+                          className="h-5 w-5 rounded border border-gray-300 hover:scale-110 transition-transform"
+                          style={{ background: sw.value || "#1f2937" }}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={clearRangeFormatting}
+                  title="Clear formatting in selection"
+                  className="rounded border border-transparent p-1.5 hover:bg-gray-100"
+                  style={{ color: "#6b7280" }}
+                >
+                  <Eraser size={13} />
+                </button>
+
+                <span className="mx-1 h-4 w-px bg-gray-200" />
+
+                {/* Sort active column */}
+                <button
+                  type="button"
+                  onClick={() => sortByColumn(anchor.c, "asc")}
+                  title="Sort A → Z"
+                  className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
+                  style={{ color: "#374151" }}
+                >
+                  <ArrowUpAZ size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sortByColumn(anchor.c, "desc")}
+                  title="Sort Z → A"
+                  className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
+                  style={{ color: "#374151" }}
+                >
+                  <ArrowDownZA size={13} />
+                </button>
+
+                <span className="mx-1 h-4 w-px bg-gray-200" />
+
+                {/* Find & Replace toggle */}
+                <button
+                  type="button"
+                  onClick={() => { setShowFindReplace((v) => !v); setFindStatus(""); }}
+                  title="Find & Replace (Ctrl/Cmd+H)"
+                  className="flex items-center gap-1 rounded border px-2 py-1"
+                  style={fmtBtnStyle(showFindReplace)}
+                >
+                  <Replace size={12} /> Find
+                </button>
+
+                {/* Inline cell / formula input */}
+                <div className="ml-auto flex items-center gap-1.5 min-w-[200px] flex-1 max-w-md">
+                  <span className="shrink-0 font-serif italic text-[11px] text-gray-400 select-none">fx</span>
+                  <input
+                    type="text"
+                    value={editing ? editing.value : activeCellValue}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      if (editing) setEditing({ ...editing, value: v });
+                      else setCellValue(anchor.r, anchor.c, v);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (editing) commitEdit("down");
+                        else selectSingle(Math.min(numRows - 1, anchor.r + 1), anchor.c);
+                      } else if (e.key === "Escape" && editing) {
+                        setEditing(null);
+                      }
+                    }}
+                    placeholder="Value or formula…"
+                    className="flex-1 min-w-0 rounded border border-gray-200 bg-white px-2 py-0.5 text-xs outline-none focus:border-gray-400"
+                  />
+                  <input
+                    type="date"
+                    aria-label="Insert date in selected cell"
+                    title="Insert date in selected cell"
+                    value={/^\d{4}-\d{2}-\d{2}$/.test(String(activeCellValue)) ? activeCellValue : ""}
+                    onChange={(event) => {
+                      if (!event.target.value) return;
+                      setEditing(null);
+                      setCellValue(anchor.r, anchor.c, event.target.value);
+                    }}
+                    className="max-w-[125px] min-w-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-600 focus:border-gray-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Find & Replace Bar */}
+              {showFindReplace && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs">
+                  <input
+                    type="text"
+                    value={findTerm}
+                    onChange={(e) => { setFindTerm(e.target.value); setFindStatus(""); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") jumpToNextMatch(); }}
+                    placeholder="Find…"
+                    className="w-40 rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none focus:border-gray-400"
+                  />
+                  <input
+                    type="text"
+                    value={replaceTerm}
+                    onChange={(e) => setReplaceTerm(e.target.value)}
+                    placeholder="Replace with…"
+                    className="w-40 rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none focus:border-gray-400"
+                  />
+                  <label className="flex items-center gap-1 text-[11px] text-gray-600 select-none">
+                    <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
+                    Match case
+                  </label>
+                  <button
+                    type="button"
+                    onClick={jumpToNextMatch}
+                    className="rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-100"
+                  >
+                    Next
+                  </button>
+                  <button
+                    type="button"
+                    onClick={replaceCurrentMatch}
+                    className="rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-100"
+                  >
+                    Replace
+                  </button>
+                  <button
+                    type="button"
+                    onClick={replaceAllMatches}
+                    className="rounded px-2 py-1 text-xs xb-head"
+                    style={{ background: ACCENT, color: "#000" }}
+                  >
+                    Replace all
+                  </button>
+                  {(findStatus || findTerm) && (
+                    <span className="text-[11px] text-gray-500">
+                      {findStatus || `${findMatches.length} match${findMatches.length === 1 ? "" : "es"}`}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowFindReplace(false)}
+                    className="ml-auto rounded p-1 hover:bg-gray-200"
+                    style={{ color: "#6b7280" }}
+                  >
+                    <X size={12} />
+                  </button>
                 </div>
               )}
-            </div>
-
-            {/* Text Color Picker */}
-            <div className="relative" onMouseDown={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                onClick={() => setOpenPicker(openPicker === "text" ? null : "text")}
-                title="Text color"
-                className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
-                style={{ color: "#374151" }}
-              >
-                <Type size={13} />
-                <span
-                  className="h-2.5 w-2.5 rounded-xs border border-gray-300"
-                  style={{ background: anchorStyle.color || "#1f2937" }}
-                />
-              </button>
-              {openPicker === "text" && (
-                <div className="absolute left-0 top-full z-40 mt-1 flex items-center gap-1.5 rounded-md border border-gray-200 bg-white p-2 shadow-md">
-                  {TEXT_SWATCHES.map((sw) => (
-                    <button
-                      key={sw.label}
-                      type="button"
-                      title={sw.label}
-                      onClick={() => { applyRangeStyle({ color: sw.value }); setOpenPicker(null); }}
-                      className="h-5 w-5 rounded border border-gray-300 hover:scale-110 transition-transform"
-                      style={{ background: sw.value || "#1f2937" }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={clearRangeFormatting}
-              title="Clear formatting in selection"
-              className="rounded border border-transparent p-1.5 hover:bg-gray-100"
-              style={{ color: "#6b7280" }}
-            >
-              <Eraser size={13} />
-            </button>
-
-            <span className="mx-1 h-4 w-px bg-gray-200" />
-
-            {/* Sort active column */}
-            <button
-              type="button"
-              onClick={() => sortByColumn(anchor.c, "asc")}
-              title={`Sort column ${colIndexToLetter(anchor.c)} A → Z`}
-              className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
-              style={{ color: "#374151" }}
-            >
-              <ArrowUpAZ size={13} />
-            </button>
-            <button
-              type="button"
-              onClick={() => sortByColumn(anchor.c, "desc")}
-              title={`Sort column ${colIndexToLetter(anchor.c)} Z → A`}
-              className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
-              style={{ color: "#374151" }}
-            >
-              <ArrowDownZA size={13} />
-            </button>
-
-            <span className="mx-1 h-4 w-px bg-gray-200" />
-
-            {/* Find & Replace toggle */}
-            <button
-              type="button"
-              onClick={() => { setShowFindReplace((v) => !v); setFindStatus(""); }}
-              title="Find & Replace (Ctrl/Cmd+H)"
-              className="flex items-center gap-1 rounded border px-2 py-1"
-              style={fmtBtnStyle(showFindReplace)}
-            >
-              <Replace size={12} /> Find &amp; Replace
-            </button>
-          </div>
-
-          {/* Find & Replace Bar */}
-          {showFindReplace && (
-            <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 py-1.5 text-xs">
-              <input
-                type="text"
-                value={findTerm}
-                onChange={(e) => { setFindTerm(e.target.value); setFindStatus(""); }}
-                onKeyDown={(e) => { if (e.key === "Enter") jumpToNextMatch(); }}
-                placeholder="Find…"
-                className="w-40 rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none focus:border-gray-400"
-              />
-              <input
-                type="text"
-                value={replaceTerm}
-                onChange={(e) => setReplaceTerm(e.target.value)}
-                placeholder="Replace with…"
-                className="w-40 rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none focus:border-gray-400"
-              />
-              <label className="flex items-center gap-1 text-[11px] text-gray-600 select-none">
-                <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
-                Match case
-              </label>
-              <button
-                type="button"
-                onClick={jumpToNextMatch}
-                className="rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-100"
-              >
-                Next
-              </button>
-              <button
-                type="button"
-                onClick={replaceCurrentMatch}
-                className="rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-100"
-              >
-                Replace
-              </button>
-              <button
-                type="button"
-                onClick={replaceAllMatches}
-                className="rounded px-2 py-1 text-xs xb-head"
-                style={{ background: ACCENT, color: "#000" }}
-              >
-                Replace all
-              </button>
-              {(findStatus || findTerm) && (
-                <span className="text-[11px] text-gray-500">
-                  {findStatus || `${findMatches.length} match${findMatches.length === 1 ? "" : "es"}`}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setShowFindReplace(false)}
-                className="ml-auto rounded p-1 hover:bg-gray-200"
-                style={{ color: "#6b7280" }}
-              >
-                <X size={12} />
-              </button>
-            </div>
+            </>
           )}
 
-          {/* Formula / Cell Bar */}
-          <div className="flex items-center gap-2 border-b border-gray-200 bg-white px-3 py-1.5">
-            <span className="min-w-[48px] shrink-0 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5 text-center font-mono text-xs text-gray-600">
-              {activeCellRef}
-            </span>
-            <span
-              className="shrink-0 font-serif italic text-xs text-gray-400 select-none"
-              title={`Supports text formulas starting with = : ${SUPPORTED_FORMULA_NAMES.join(", ")} and & concatenation. Press Alt+Enter for line breaks.`}
-            >
-              fx
-            </span>
-            <input
-              type="text"
-              value={editing ? editing.value : activeCellValue}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (editing) setEditing({ ...editing, value: v });
-                else setCellValue(anchor.r, anchor.c, v);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  if (editing) commitEdit("down");
-                  else selectSingle(Math.min(numRows - 1, anchor.r + 1), anchor.c);
-                } else if (e.key === "Escape" && editing) {
-                  setEditing(null);
-                }
-              }}
-              placeholder="Enter text or formula (e.g. =UPPER(A2), =CONCAT(A2, &quot; - &quot;, B2))…"
-              className="flex-1 min-w-0 rounded border border-transparent px-2 py-0.5 text-xs outline-none focus:border-gray-300 focus:bg-gray-50/50"
-            />
-          </div>
-
-          {/* Spreadsheet Grid */}
+          {/* Modern Table Grid */}
           <div
             ref={gridContainerRef}
             tabIndex={0}
             onKeyDown={handleGridKeyDown}
             onPaste={handleGridPaste}
             className="relative overflow-auto outline-none bg-white"
-            style={{ maxHeight: "62vh" }}
+            style={{ minHeight: "52vh", maxHeight: "calc(100vh - 180px)" }}
           >
-            <table className="border-collapse table-fixed" style={{ width: colWidths.reduce((a, b) => a + b, 48) }}>
+            <table className="w-full border-collapse table-fixed" style={{ minWidth: scaledColWidths.reduce((a, b) => a + b, gutterWidth) }}>
               <colgroup>
-                <col style={{ width: 48 }} />
-                {colWidths.map((w, c) => <col key={c} style={{ width: w }} />)}
+                <col style={{ width: gutterWidth }} />
+                {scaledColWidths.map((w, c) => <col key={c} style={{ width: w }} />)}
               </colgroup>
-              <thead className="sticky top-0 z-20">
-                <tr className="bg-gray-100 text-[11px] text-gray-500 select-none">
-                  <th className="sticky left-0 z-30 border-b border-r border-gray-300 bg-gray-100 p-0 text-center font-normal" />
-                  {colWidths.map((_, c) => {
+              <thead className={sheet?.frozenHeader ? "sticky top-0 z-20" : ""}>
+                <tr className="bg-gray-50/95 border-b border-gray-200 text-gray-600 select-none" style={{ fontSize: baseFontPx }}>
+                  <th
+                    className="sticky left-0 z-30 border-b border-r border-gray-100 bg-gray-50/95 p-0 text-center font-normal text-gray-300"
+                    style={{ fontSize: pillFontPx }}
+                  >
+                    #
+                  </th>
+                  {(rows[0] ?? []).map((headerCell, c) => {
+                    const cellKey = `0,${c}`;
+                    if (mergeMap.covered.has(cellKey)) return null;
+                    const span = mergeMap.masters.get(cellKey);
+                    const isEd = editing && editing.r === 0 && editing.c === c;
                     const colSelected = c >= sel.c1 && c <= sel.c2;
+                    const displayHeader = evaluateCell(headerCell, rows);
                     return (
                       <th
                         key={c}
-                        onClick={() => { setAnchor({ r: 0, c }); setFocus({ r: numRows - 1, c }); }}
-                        title={`Click to select column ${colIndexToLetter(c)}`}
-                        className={`group relative border-b border-r border-gray-300 px-2 py-1 text-center font-medium cursor-pointer ${
-                          colSelected ? "bg-[#EAF6DA] text-[#3F6B16]" : "bg-gray-100 text-gray-500"
+                        colSpan={span?.colSpan}
+                        onClick={() => {
+                          if (!isEd) selectSingle(0, c);
+                        }}
+                        onDoubleClick={() => {
+                          setAnchor({ r: 0, c });
+                          setFocus({ r: 0, c });
+                          setEditing({ r: 0, c, value: headerCell });
+                        }}
+                        title="Double-click to rename column"
+                        style={{ padding: `${cellPadY + 2}px ${cellPadX}px`, fontSize: baseFontPx }}
+                        className={`group relative border-b border-r border-gray-100 text-left xb-head font-semibold transition-colors ${
+                          colSelected ? "bg-[#EAF6DA]/50 text-[#3F6B16]" : "text-gray-600 hover:bg-gray-100/70"
                         }`}
                       >
-                        <span>{colIndexToLetter(c)}</span>
-                        {numCols > 1 && (
-                          <button
-                            type="button"
-                            onClick={(e) => { e.stopPropagation(); deleteColAt(c); }}
-                            title={`Delete column ${colIndexToLetter(c)}`}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 rounded p-0.5 hover:bg-red-100"
-                            style={{ color: "#9ca3af" }}
-                          >
-                            <X size={10} />
-                          </button>
+                        {isEd ? (
+                          <input
+                            ref={editInputRef}
+                            type="text"
+                            value={editing.value}
+                            onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+                            onBlur={() => commitEdit()}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") { e.preventDefault(); commitEdit("down"); }
+                              else if (e.key === "Tab") { e.preventDefault(); commitEdit(e.shiftKey ? "left" : "right"); }
+                              else if (e.key === "Escape") { e.preventDefault(); setEditing(null); }
+                            }}
+                            style={{ fontSize: baseFontPx }}
+                            className="w-full rounded bg-white px-1.5 py-0.5 text-black outline-none ring-2 ring-[#92D050]"
+                          />
+                        ) : (
+                          <div className="flex items-center gap-1 pr-8 min-w-0">
+                            <span className="truncate">{displayHeader || `Column ${c + 1}`}</span>
+                          </div>
+                        )}
+                        {!isEd && (
+                          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); sortByColumn(c, "asc"); }}
+                              title="Sort A → Z"
+                              className="rounded p-0.5 text-gray-400! hover:text-black! hover:bg-gray-200/70"
+                            >
+                              <ArrowUpDown size={11} />
+                            </button>
+                            {numCols > 1 && (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); deleteColAt(c); }}
+                                title="Delete column"
+                                className="rounded p-0.5 text-gray-400! hover:text-red-500! hover:bg-red-50"
+                              >
+                                <X size={11} />
+                              </button>
+                            )}
+                          </div>
                         )}
                         <div
                           onMouseDown={(e) => startColResize(c, e)}
@@ -1311,31 +1601,28 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                 </tr>
               </thead>
               <tbody>
-                {visibleRowIndices.map((r) => {
+                {bodyRowIndices.map((r, displayIdx) => {
                   const row = rows[r];
-                  const isFrozenHeader = r === 0 && sheet?.frozenHeader;
                   const rowSelected = r >= sel.r1 && r <= sel.r2;
                   const rowH = rowHeights[r];
                   return (
                     <tr
                       key={r}
-                      className={isFrozenHeader ? "sticky z-10 bg-gray-50 shadow-[0_1px_0_0_#d1d5db]" : ""}
-                      style={{
-                        ...(isFrozenHeader ? { top: 25 } : undefined),
-                        ...(rowH ? { height: rowH } : undefined),
-                      }}
+                      className="group/row hover:bg-gray-50/70 transition-colors"
+                      style={rowH ? { height: Math.round(rowH * zoom) } : undefined}
                     >
-                      {/* Row number gutter */}
+                      {/* Minimal row number gutter */}
                       <td
                         onClick={() => { setAnchor({ r, c: 0 }); setFocus({ r, c: numCols - 1 }); }}
-                        title={`Click to select row ${r + 1}`}
-                        className={`group sticky left-0 z-10 border-b border-r border-gray-300 px-1 py-0 text-center text-[11px] select-none cursor-pointer ${
-                          rowSelected ? "bg-[#EAF6DA] text-[#3F6B16] font-semibold" : "bg-gray-100 text-gray-500"
+                        title="Select row"
+                        style={{ fontSize: pillFontPx }}
+                        className={`group sticky left-0 z-10 border-b border-r border-gray-100 px-1 py-0 text-center select-none cursor-pointer ${
+                          rowSelected ? "bg-[#EAF6DA] text-[#3F6B16] font-semibold" : "bg-white text-gray-300"
                         }`}
                       >
-                        <div className="relative flex items-center justify-center h-full min-h-[28px]">
-                          <span className="group-hover:opacity-0">{r + 1}</span>
-                          <div className="absolute inset-0 hidden group-hover:flex items-center justify-center gap-0.5 bg-gray-100">
+                        <div className="relative flex items-center justify-center h-full" style={{ minHeight: minRowH }}>
+                          <span className="group-hover/row:opacity-0">{displayIdx + 1}</span>
+                          <div className="absolute inset-0 hidden group-hover/row:flex items-center justify-center gap-0.5 bg-gray-50">
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); addRowAt(r + 1); }}
@@ -1345,11 +1632,11 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                             >
                               <Plus size={10} />
                             </button>
-                            {numRows > 1 && (
+                            {numRows > 2 && (
                               <button
                                 type="button"
                                 onClick={(e) => { e.stopPropagation(); deleteRowAt(r); }}
-                                title={`Delete row ${r + 1}`}
+                                title="Delete row"
                                 className="rounded p-0.5 hover:bg-red-100"
                                 style={{ color: "#dc2626" }}
                               >
@@ -1373,18 +1660,23 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                         const isFindHit = findTerm && (matchCase
                           ? cell.includes(findTerm)
                           : cell.toLowerCase().includes(findTerm.toLowerCase()));
+                        const isStatusCol = isStatusHeader(rows[0]?.[c]);
+                        const pillStyle = isStatusCol && displayVal ? getStatusPillStyle(displayVal) : null;
 
                         const bg = cellStyle.bg
-                          || (isFindHit ? "#FEF9C3" : isFrozenHeader ? "#F9FAFB" : "#FFFFFF");
+                          || (isFindHit ? "#FEF9C3" : "transparent");
+                        const cellFontPx = cellStyle.fontSize
+                          ? Math.max(9, Math.round(cellStyle.fontSize * 1.15 * zoom))
+                          : baseFontPx;
                         const tdStyle = {
                           backgroundColor: inRange && !isAnchor && !cellStyle.bg ? "#F1F8E6" : bg,
                           color: cellStyle.color || "#1f2937",
-                          fontWeight: cellStyle.bold || isFrozenHeader ? 600 : undefined,
+                          fontWeight: cellStyle.bold ? 600 : undefined,
                           fontStyle: cellStyle.italic ? "italic" : undefined,
                           textDecoration: cellStyle.underline ? "underline" : undefined,
-                          fontSize: cellStyle.fontSize ? `${Math.round(cellStyle.fontSize * 1.15)}px` : undefined,
+                          fontSize: `${cellFontPx}px`,
                           textAlign: cellStyle.align || "left",
-                          verticalAlign: cellStyle.valign || "top",
+                          verticalAlign: cellStyle.valign || "middle",
                           boxShadow: isAnchor
                             ? `inset 0 0 0 2px ${ACCENT}`
                             : inRange
@@ -1418,10 +1710,24 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                               setFocus({ r, c });
                               setEditing({ r, c, value: cell });
                             }}
-                            className="relative border-b border-r border-gray-200 p-0 text-xs"
+                            className="relative border-b border-r border-gray-100 p-0"
                             style={tdStyle}
                           >
-                            {isEd ? (
+                            {(sheet.statusColumns ?? []).includes(c) ? (
+                              <select
+                                aria-label={`Status, row ${r + 1}`}
+                                value={cell}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onKeyDown={(event) => event.stopPropagation()}
+                                onChange={(event) => { selectSingle(r, c); setCellValue(r, c, event.target.value); }}
+                                style={{ minHeight: minRowH, padding: `${cellPadY}px ${cellPadX}px`, fontSize: `${cellFontPx}px` }}
+                                className="block w-full bg-transparent text-gray-800 outline-none focus:ring-2 focus:ring-[#92D050]"
+                              >
+                                <option value="">Select status</option>
+                                {cell && !["Low", "Medium", "High", "Critical"].includes(cell) && <option value={cell}>{cell}</option>}
+                                {["Low", "Medium", "High", "Critical"].map((status) => <option key={status} value={status}>{status}</option>)}
+                              </select>
+                            ) : isEd ? (
                               <textarea
                                 ref={editInputRef}
                                 rows={Math.max(1, (editing.value.match(/\n/g)?.length ?? 0) + 1)}
@@ -1449,11 +1755,25 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                                     requestAnimationFrame(() => gridContainerRef.current?.focus({ preventScroll: true }));
                                   }
                                 }}
-                                className="block w-full min-h-[28px] resize-none px-2 py-1 text-xs bg-white text-black outline-none"
+                                style={{ minHeight: minRowH, padding: `${cellPadY}px ${cellPadX}px`, fontSize: `${cellFontPx}px` }}
+                                className="block w-full resize-none bg-white text-black outline-none"
                               />
+                            ) : pillStyle ? (
+                              <div
+                                style={{ minHeight: minRowH, padding: `${cellPadY}px ${cellPadX}px` }}
+                                className="flex items-center cursor-cell"
+                              >
+                                <span
+                                  className="inline-flex items-center rounded-full px-2.5 py-0.5 xb-head truncate max-w-full"
+                                  style={{ background: pillStyle.bg, color: pillStyle.fg, fontSize: `${pillFontPx}px` }}
+                                >
+                                  {displayVal}
+                                </span>
+                              </div>
                             ) : (
                               <div
-                                className={`min-h-[28px] px-2 py-1 cursor-cell ${
+                                style={{ minHeight: minRowH, padding: `${cellPadY}px ${cellPadX}px` }}
+                                className={`cursor-cell ${
                                   cellStyle.wrap === "nowrap"
                                     ? "truncate whitespace-nowrap"
                                     : "whitespace-pre-wrap break-words"
@@ -1469,10 +1789,10 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
                     </tr>
                   );
                 })}
-                {visibleRowIndices.length === 0 && (
+                {bodyRowIndices.length === 0 && (
                   <tr>
-                    <td colSpan={numCols + 1} className="px-4 py-6 text-center text-xs text-gray-400">
-                      No rows match &ldquo;{filter}&rdquo;.
+                    <td colSpan={numCols + 1} className="px-4 py-8 text-center text-xs text-gray-400">
+                      {filter || statusFilter ? "No matching rows." : "No rows yet."}
                     </td>
                   </tr>
                 )}
@@ -1480,68 +1800,106 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
             </table>
           </div>
 
-          {/* Bottom Sheet Tabs Bar */}
-          <div className="flex items-center gap-1 border-t border-gray-200 bg-gray-100 px-2 py-1.5 overflow-x-auto">
-            {sheets.map((s, idx) => {
-              const isActive = idx === activeIdx;
-              const isRenaming = renamingTab?.idx === idx;
-              return (
-                <div
-                  key={`${s.name}-${idx}`}
-                  className={`flex items-center gap-1 rounded-t border px-2.5 py-1 text-xs ${
-                    isActive
-                      ? "bg-white border-gray-300 xb-head text-black shadow-2xs"
-                      : "bg-gray-100 border-transparent text-gray-600 hover:bg-gray-200/70"
-                  }`}
-                  style={isActive ? { borderBottomColor: ACCENT, borderBottomWidth: 2 } : undefined}
-                >
-                  {isRenaming ? (
-                    <input
-                      autoFocus
-                      type="text"
-                      value={renamingTab.name}
-                      onChange={(e) => setRenamingTab({ ...renamingTab, name: e.target.value })}
-                      onBlur={commitTabRename}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") commitTabRename();
-                        if (e.key === "Escape") setRenamingTab(null);
-                      }}
-                      className="w-24 bg-white px-1 text-xs outline-none border border-gray-300 rounded"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => updateRegister((reg) => ({ ...reg, activeSheet: idx }), false)}
-                      onDoubleClick={() => setRenamingTab({ idx, name: s.name })}
-                      title="Click to switch sheet, double-click to rename"
-                      className="max-w-[160px] truncate"
-                    >
-                      {s.name}
-                    </button>
-                  )}
-                  {isActive && sheets.length > 1 && !isRenaming && (
-                    <button
-                      type="button"
-                      onClick={() => deleteSheet(idx)}
-                      title={`Delete sheet "${s.name}"`}
-                      className="rounded p-0.5 hover:bg-gray-200"
-                      style={{ color: "#9ca3af" }}
-                    >
-                      <X size={11} />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+          {/* Minimal Footer / Sheet Tabs */}
+          <div className="flex items-center justify-between gap-2 border-t border-gray-100 bg-gray-50/40 px-3 py-1.5 overflow-x-auto">
             <button
               type="button"
-              onClick={addSheet}
-              title="Add sheet"
-              className="flex items-center justify-center rounded p-1 hover:bg-gray-200"
-              style={{ color: "#4b5563" }}
+              onClick={() => addRowAt(numRows)}
+              className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500! hover:bg-gray-100 hover:text-black! shrink-0"
             >
-              <Plus size={13} />
+              <Plus size={12} /> Add row
             </button>
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="flex items-center gap-1">
+                {sheets.map((s, idx) => {
+                  const isActive = idx === activeIdx;
+                  const isRenaming = renamingTab?.idx === idx;
+                  return (
+                    <div
+                      key={`${s.name}-${idx}`}
+                      className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs ${
+                        isActive
+                          ? "bg-white border border-gray-200 xb-head text-black shadow-2xs"
+                          : "text-gray-500 hover:bg-gray-100"
+                      }`}
+                    >
+                      {isRenaming ? (
+                        <input
+                          autoFocus
+                          type="text"
+                          value={renamingTab.name}
+                          onChange={(e) => setRenamingTab({ ...renamingTab, name: e.target.value })}
+                          onBlur={commitTabRename}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitTabRename();
+                            if (e.key === "Escape") setRenamingTab(null);
+                          }}
+                          className="w-24 bg-white px-1 text-xs outline-none border border-gray-300 rounded"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => updateRegister((reg) => ({ ...reg, activeSheet: idx }), false)}
+                          onDoubleClick={() => setRenamingTab({ idx, name: s.name })}
+                          title="Double-click to rename"
+                          className="max-w-[160px] truncate"
+                        >
+                          {s.name}
+                        </button>
+                      )}
+                      {isActive && sheets.length > 1 && !isRenaming && (
+                        <button
+                          type="button"
+                          onClick={() => deleteSheet(idx)}
+                          title={`Delete "${s.name}"`}
+                          className="rounded p-0.5 hover:bg-gray-200"
+                          style={{ color: "#9ca3af" }}
+                        >
+                          <X size={11} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={addSheet}
+                  title="Add tab"
+                  className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-gray-400! hover:bg-gray-100 hover:text-black!"
+                >
+                  <Plus size={12} />{sheets.length === 1 && <span>Tab</span>}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-0.5 border-l border-gray-200 pl-2.5">
+                <button
+                  type="button"
+                  onClick={() => stepZoom(-1)}
+                  disabled={zoom <= ZOOM_LEVELS[0]}
+                  title="Zoom out (Ctrl/Cmd+-)"
+                  className="rounded p-1 text-gray-500! hover:bg-gray-100 hover:text-black! disabled:opacity-35"
+                >
+                  <ZoomOut size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  title="Reset zoom to 100% (Ctrl/Cmd+0)"
+                  className="min-w-[40px] rounded px-1 py-0.5 text-center text-[11px] text-gray-600! hover:bg-gray-100 xb-head"
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => stepZoom(1)}
+                  disabled={zoom >= ZOOM_LEVELS[ZOOM_LEVELS.length - 1]}
+                  title="Zoom in (Ctrl/Cmd+=)"
+                  className="rounded p-1 text-gray-500! hover:bg-gray-100 hover:text-black! disabled:opacity-35"
+                >
+                  <ZoomIn size={12} />
+                </button>
+              </div>
+            </div>
           </div>
         </>
       )}
@@ -1554,6 +1912,260 @@ export default function RiskRegisterSheet({ projectName, register, onChange, key
           onClose={() => setShowSyncModal(false)}
         />
       )}
+
+      {showContactAutocomplete && acCoords && (
+        <div
+          style={{
+            position: "fixed",
+            left: acCoords.left,
+            top: acCoords.top,
+            bottom: acCoords.bottom,
+            width: acCoords.width,
+          }}
+          className="z-[60] rounded border border-gray-200 bg-white shadow-lg text-xs max-h-48 overflow-auto"
+        >
+          <div className="px-2 py-1 text-[10px] text-gray-400 border-b border-gray-100">
+            Contacts
+          </div>
+          {contactMatches.length === 0 ? (
+            <div className="px-2.5 py-2 text-gray-400">No matching contacts</div>
+          ) : (
+            contactMatches.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commitEdit(undefined, c.name);
+                }}
+                className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-gray-800! hover:bg-[#EAF6DA]/60"
+              >
+                <span className="min-w-0 flex-1 truncate">
+                  <span>{c.name}</span>
+                  {c.email && <span className="ml-1.5 text-[11px] text-gray-400">{c.email}</span>}
+                </span>
+                {c.organisation && (
+                  <span className="shrink-0 text-[11px] text-gray-400 truncate max-w-[90px]">{c.organisation}</span>
+                )}
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {showStatusPicker && acCoords && (
+        <div
+          style={{
+            position: "fixed",
+            left: acCoords.left,
+            top: acCoords.top,
+            bottom: acCoords.bottom,
+            width: Math.max(180, acCoords.width),
+          }}
+          className="z-[60] rounded-md border border-gray-200 bg-white p-1.5 shadow-lg text-xs"
+        >
+          <div className="flex flex-wrap gap-1.5">
+            {statusPresets.map((st) => {
+              const style = getStatusPillStyle(st);
+              return (
+                <button
+                  key={st}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    commitEdit(undefined, st);
+                  }}
+                  className="rounded-full px-2.5 py-0.5 text-[11px] xb-head hover:brightness-95"
+                  style={{ background: style.bg, color: style.fg }}
+                >
+                  {st}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {showTemplatesModal && (
+        <RegisterTemplatesModal
+          register={register}
+          category={category}
+          templates={templates}
+          onApply={applyTemplate}
+          onSave={onSaveTemplate}
+          onDelete={onDeleteTemplate}
+          onClose={() => setShowTemplatesModal(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function RegisterTemplatesModal({
+  register,
+  category,
+  templates,
+  onApply,
+  onSave,
+  onDelete,
+  onClose,
+}) {
+  const [name, setName] = useState("");
+  const [shareAll, setShareAll] = useState(false);
+  const [includeDataRows, setIncludeDataRows] = useState(false);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [savedFlag, setSavedFlag] = useState(false);
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed || !onSave || !register) return;
+    setBusy(true);
+    setErr("");
+    setSavedFlag(false);
+    try {
+      const workbook = extractTemplateWorkbook(register, { includeDataRows });
+      await onSave({
+        id: crypto.randomUUID(),
+        name: trimmed,
+        category: shareAll ? "any" : (category || "any"),
+        workbook,
+      });
+      setName("");
+      setSavedFlag(true);
+    } catch (e2) {
+      setErr(e2.message || "Couldn't save template.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const visibleTemplates = showAllCategories
+    ? templates
+    : templates.filter((t) => t.category === category || t.category === "any");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-lg bg-white shadow-xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="xb-head text-sm text-black">Templates</h3>
+          <button type="button" onClick={onClose} className="rounded p-1 text-gray-400! hover:text-black! hover:bg-gray-100">
+            <X size={14} />
+          </button>
+        </div>
+
+        {register && onSave && (
+          <form onSubmit={handleSave} className="rounded-md border border-gray-200 bg-gray-50/60 p-3 space-y-2.5">
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => { setName(e.target.value); setSavedFlag(false); }}
+                placeholder="Template name…"
+                required
+                className="flex-1 min-w-0 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-gray-400"
+              />
+              <button
+                type="submit"
+                disabled={busy || !name.trim()}
+                className="xb-head shrink-0 rounded px-3 py-1.5 text-xs text-black! disabled:opacity-50"
+                style={{ background: ACCENT }}
+              >
+                {busy ? "Saving…" : "Save"}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-xs text-gray-600">
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={!includeDataRows}
+                  onChange={(e) => setIncludeDataRows(!e.target.checked)}
+                />
+                Headers only
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={shareAll}
+                  onChange={(e) => setShareAll(e.target.checked)}
+                />
+                Share with all registers
+              </label>
+              {savedFlag && <span className="ml-auto text-xs text-[#4F7A1F] xb-head">Saved</span>}
+            </div>
+            {err && <div className="text-xs text-red-600">{err}</div>}
+          </form>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="xb-head text-xs text-gray-700">Saved ({visibleTemplates.length})</span>
+            {templates.length > visibleTemplates.length || showAllCategories ? (
+              <label className="flex items-center gap-1 text-[11px] text-gray-500 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAllCategories}
+                  onChange={(e) => setShowAllCategories(e.target.checked)}
+                />
+                All types
+              </label>
+            ) : null}
+          </div>
+
+          <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 rounded-md border border-gray-200">
+            {visibleTemplates.length === 0 ? (
+              <div className="px-3 py-5 text-center text-xs text-gray-400">
+                No templates saved yet.
+              </div>
+            ) : (
+              visibleTemplates.map((t) => {
+                const headerRow = t.workbook?.sheets?.[0]?.rows?.[0] ?? [];
+                const headers = headerRow.filter((h) => String(h ?? "").trim() !== "");
+                return (
+                  <div key={t.id} className="group flex items-center justify-between gap-3 px-3 py-2 text-xs hover:bg-gray-50/60">
+                    <div className="min-w-0 flex-1" title={headers.join(" · ")}>
+                      <div className="flex items-center gap-1.5">
+                        <span className="xb-head text-gray-900 truncate">{t.name}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 shrink-0">
+                          {t.category === "any" ? "All" : t.category}
+                        </span>
+                        <span className="text-[11px] text-gray-400 shrink-0">{headers.length} cols</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onApply(t)}
+                        className="rounded border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-700! hover:border-[#92D050] hover:text-black!"
+                      >
+                        Apply
+                      </button>
+                      {onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(t)}
+                          title="Delete template"
+                          className="rounded p-1 text-gray-300! hover:text-red-500! hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-opacity"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
