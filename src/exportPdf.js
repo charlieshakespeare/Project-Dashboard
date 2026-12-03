@@ -30,31 +30,108 @@ export const EXPORT_PRESETS = {
   hires:    { scale: 3,   jpegQuality: 0.92 },
 };
 
-// CSS properties that html2canvas parses and that Tailwind v4 may emit as oklch().
+// CSS properties that html2canvas parses and that Tailwind v4 may emit as oklch() / oklab() / color().
 const COLOR_PROPS = [
   "color", "backgroundColor",
   "borderTopColor", "borderBottomColor", "borderLeftColor", "borderRightColor",
+  "outlineColor", "textDecorationColor", "boxShadow", "textShadow",
+  "backgroundImage", "fill", "stroke", "caretColor", "columnRuleColor",
 ];
 
-// Reusable off-screen probe element — appended/removed once per export, reused across
-// all toRgb() calls so we don't thrash the DOM for every element × property.
-const _probe = document.createElement("span");
-_probe.style.cssText =
-  "position:fixed;left:-9999px;top:0;pointer-events:none;opacity:0;" +
-  "color:#000;background-color:transparent;border-color:transparent";
+const UNSUPPORTED_COLOR_FN_RE = /(?:oklch|oklab|lch|lab|color-mix|color)\(/i;
 
-// Ask the browser to resolve val (oklch / color(srgb ...) / etc.) to rgb(...) by
-// setting it on the probe and reading back the computed value.
-function toRgb(val) {
-  if (!val || (!val.includes("oklch") && !val.includes("color("))) return null;
-  _probe.style.backgroundColor = val;
-  const resolved = window.getComputedStyle(_probe).backgroundColor;
-  _probe.style.backgroundColor = "";
-  return resolved.startsWith("rgb") ? resolved : null;
+let _colorCtx = null;
+const _colorCache = new Map();
+
+function getColorCtx() {
+  if (_colorCtx) return _colorCtx;
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 1;
+  canvas.height = 1;
+  _colorCtx = canvas.getContext("2d", { willReadFrequently: true });
+  return _colorCtx;
+}
+
+// Convert any browser-supported CSS color expression (oklch, oklab, color(), color-mix(), etc.)
+// to an sRGB rgb()/rgba() string via a 1x1 2D canvas so html2canvas never sees modern CSS color functions.
+function resolveColorToRgba(colorExpr) {
+  if (_colorCache.has(colorExpr)) return _colorCache.get(colorExpr);
+  const ctx = getColorCtx();
+  if (!ctx) return null;
+
+  ctx.fillStyle = "#010203";
+  ctx.fillStyle = colorExpr;
+  if (ctx.fillStyle === "#010203") {
+    ctx.fillStyle = "#040506";
+    ctx.fillStyle = colorExpr;
+    if (ctx.fillStyle === "#040506") {
+      _colorCache.set(colorExpr, null);
+      return null;
+    }
+  }
+
+  ctx.clearRect(0, 0, 1, 1);
+  ctx.fillStyle = colorExpr;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+  const out = a === 255
+    ? `rgb(${r}, ${g}, ${b})`
+    : `rgba(${r}, ${g}, ${b}, ${+(a / 255).toFixed(4)})`;
+  _colorCache.set(colorExpr, out);
+  return out;
+}
+
+/**
+ * Replace unsupported CSS color functions (oklch, oklab, lch, lab, color, color-mix)
+ * in a CSS value or stylesheet string with resolved rgb()/rgba() values.
+ */
+export function replaceUnsupportedColorFuncs(value, resolver = resolveColorToRgba) {
+  if (!value || typeof value !== "string" || !UNSUPPORTED_COLOR_FN_RE.test(value)) {
+    return value;
+  }
+
+  const fnRe = /(?:oklch|oklab|lch|lab|color-mix|color)\(/gi;
+  let out = "";
+  let cursor = 0;
+  let match;
+
+  while ((match = fnRe.exec(value)) !== null) {
+    const start = match.index;
+    if (start < cursor) continue;
+    // Skip hyphenated/word-prefixed identifiers like "foo-color("
+    if (start > 0 && /[a-zA-Z0-9_-]/.test(value[start - 1])) continue;
+
+    let depth = 1;
+    let i = start + match[0].length;
+    while (i < value.length && depth > 0) {
+      const ch = value[i];
+      if (ch === "(") depth += 1;
+      else if (ch === ")") depth -= 1;
+      i += 1;
+    }
+    if (depth !== 0) break;
+
+    const expr = value.slice(start, i);
+    out += value.slice(cursor, start);
+
+    if (/\bvar\(/i.test(expr)) {
+      out += expr;
+    } else {
+      const resolved = resolver(expr);
+      out += resolved || expr;
+    }
+
+    cursor = i;
+    fnRe.lastIndex = i;
+  }
+
+  if (cursor === 0) return value;
+  return out + value.slice(cursor);
 }
 
 // Walk every element inside root, read its computed color properties, and inline any
-// oklch / color() values as resolved rgb so html2canvas never encounters them.
+// oklch / oklab / color() / color-mix() values as resolved rgb so html2canvas never encounters them.
 // Returns a cleanup function that restores the element's original inline styles.
 function preResolveColors(root) {
   const all = [root, ...root.querySelectorAll("*")];
@@ -66,10 +143,10 @@ function preResolveColors(root) {
     for (const prop of COLOR_PROPS) {
       const val = cs[prop];
       if (!val) continue;
-      const rgb = toRgb(val);
-      if (rgb) {
+      const resolved = replaceUnsupportedColorFuncs(val);
+      if (resolved !== val) {
         entry.prev[prop] = el.style[prop];
-        el.style[prop] = rgb;
+        el.style[prop] = resolved;
         dirty = true;
       }
     }
@@ -147,9 +224,39 @@ function outerHeight(el) {
 export function paginateReport(rootEl, contentHeightPx = CONTENT_H_PX) {
   const headerTemplate = rootEl.querySelector("[data-pdf-header-template]");
   const headerHtml = headerTemplate ? headerTemplate.innerHTML : "";
-  const sections = Array.from(rootEl.querySelectorAll(":scope > .pdf-page"));
-  for (const section of sections) paginateSection(section, headerHtml, contentHeightPx);
+  const footerTemplate = rootEl.querySelector("[data-pdf-footer-template]");
+  const footerHtml = footerTemplate ? footerTemplate.innerHTML : "";
+
+  let footerH = 0;
+  if (footerTemplate) {
+    const prevDisplay = footerTemplate.style.display;
+    footerTemplate.style.display = "block";
+    footerH = outerHeight(footerTemplate);
+    footerTemplate.style.display = prevDisplay;
+  }
+
+  const usableHeight = Math.max(200, contentHeightPx - footerH);
+  const sections = Array.from(rootEl.querySelectorAll(".pdf-page"));
+  for (const section of sections) paginateSection(section, headerHtml, usableHeight);
   if (headerTemplate) headerTemplate.remove();
+  if (footerTemplate) footerTemplate.remove();
+
+  // Stamp the fixed footer onto every paginated page at the exact bottom of the A4 frame
+  if (footerHtml) {
+    const allPages = Array.from(rootEl.querySelectorAll(".pdf-page"));
+    const total = allPages.length;
+    allPages.forEach((page, idx) => {
+      page.style.display = "flex";
+      page.style.flexDirection = "column";
+      page.style.minHeight = `${contentHeightPx}px`;
+      const foot = document.createElement("div");
+      foot.style.marginTop = "auto";
+      foot.innerHTML = footerHtml
+        .replace(/\{\{page\}\}/g, String(idx + 1))
+        .replace(/\{\{pages\}\}/g, String(total));
+      page.appendChild(foot);
+    });
+  }
 }
 
 function paginateSection(section, headerHtml, contentHeightPx) {
@@ -180,14 +287,35 @@ function paginateSection(section, headerHtml, contentHeightPx) {
     ctx.used += height;
   };
 
-  for (const block of blocks) {
-    const isGroup = block.dataset.pdfBlock === "group";
+  blocks.forEach((block, idx) => {
+    // data-pdf-keep-next: a small heading block that must not be stranded at the
+    // bottom of a page — start a fresh page unless the next block's first chunk
+    // (its label + first item/row, or the whole thing if atomic) also fits.
+    if (block.hasAttribute("data-pdf-keep-next") && ctx.used > 0) {
+      const next = blocks[idx + 1];
+      const nextMin = next ? minLeadHeight(next) : 0;
+      if (ctx.used + outerHeight(block) + nextMin > contentHeightPx) ctx.newPage();
+    }
+    placeBlock(block);
+  });
+
+  function placeBlock(block) {
+    const kind = block.dataset.pdfBlock;
+    if (kind === "page-break") {
+      block.remove();
+      if (ctx.used > 0) ctx.newPage();
+      return;
+    }
+    const isGroup = kind === "group";
+    const isFlow = kind === "flow";
     const height = outerHeight(block);
 
     if (ctx.used + height <= contentHeightPx) {
       place(block, height);
     } else if (isGroup) {
       splitGroup(ctx, block, contentHeightPx);
+    } else if (isFlow) {
+      splitFlow(ctx, block, contentHeightPx);
     } else if (height > contentHeightPx) {
       // Atomic block taller than a whole empty page by itself (e.g. an oversized
       // chart) — isolate it on its own page. buildPdf()'s canvas slicer is the
@@ -199,6 +327,76 @@ function paginateSection(section, headerHtml, contentHeightPx) {
       place(block, height);
     }
   }
+}
+
+// Smallest slice of a block that has to land on the same page as whatever
+// precedes it: a flow's label + first item, a group's label + header + first row.
+function minLeadHeight(block) {
+  const kind = block.dataset.pdfBlock;
+  if (kind === "flow") {
+    const label = block.querySelector("[data-pdf-flow-label]");
+    const first = block.querySelector("[data-pdf-flow-item]");
+    return (label ? outerHeight(label) : 0) + (first ? outerHeight(first) : 0);
+  }
+  if (kind === "group") {
+    const label = block.querySelector("[data-pdf-group-label]");
+    const thead = block.querySelector("thead");
+    const first = block.querySelector("[data-pdf-row]");
+    return (label ? outerHeight(label) : 0) + (thead ? outerHeight(thead) : 0) + (first ? outerHeight(first) : 0);
+  }
+  if (kind === "page-break") return 0;
+  return outerHeight(block);
+}
+
+// Split a flowing text/bullet section item-by-item across pages so long text never clips
+// or jumps as one giant block. Repeats the section heading with "(continued)" on overflow pages.
+function splitFlow(ctx, block, contentHeightPx) {
+  const label = block.querySelector("[data-pdf-flow-label]");
+  const listContainer = block.querySelector("[data-pdf-flow-list]") || block;
+  const items = Array.from(listContainer.querySelectorAll(":scope > [data-pdf-flow-item]"));
+  if (items.length === 0) {
+    if (ctx.used > 0) ctx.newPage();
+    if (block.parentNode !== ctx.page) ctx.page.appendChild(block);
+    ctx.used += outerHeight(block);
+    return;
+  }
+
+  const labelH = label ? outerHeight(label) : 0;
+  const itemHeights = items.map(outerHeight);
+
+  if (ctx.used > 0 && ctx.used + labelH + (itemHeights[0] ?? 0) > contentHeightPx) {
+    ctx.newPage();
+  }
+
+  let currentWrap = null;
+  const startContainer = (continued) => {
+    if (continued && label && !block.hasAttribute("data-pdf-no-continued")) {
+      const contLabel = label.cloneNode(true);
+      contLabel.textContent = `${label.textContent} (continued)`;
+      ctx.page.appendChild(contLabel);
+      ctx.used += outerHeight(contLabel);
+    }
+    currentWrap = listContainer.cloneNode(false);
+    ctx.page.appendChild(currentWrap);
+  };
+
+  if (label) {
+    ctx.page.appendChild(label);
+    ctx.used += labelH;
+  }
+  startContainer(false);
+
+  items.forEach((item, i) => {
+    const h = itemHeights[i];
+    if (currentWrap.children.length > 0 && ctx.used + h > contentHeightPx) {
+      ctx.newPage();
+      startContainer(true);
+    }
+    currentWrap.appendChild(item);
+    ctx.used += h;
+  });
+
+  block.remove();
 }
 
 // Move a labelled table's rows across as many pages as it takes, repeating the
@@ -243,7 +441,7 @@ function splitGroup(ctx, block, contentHeightPx) {
   let body = null;
 
   const startTable = (continued) => {
-    if (continued && label) {
+    if (continued && label && !block.hasAttribute("data-pdf-no-continued")) {
       // Continuation heading: same full label text (so the count keeps referring to
       // the whole set, not this page's subset) with a plain suffix appended.
       const node = label.cloneNode(true);
@@ -344,7 +542,37 @@ function buildPdf(canvases, quality) {
   return pdf;
 }
 
-export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.compact) {
+function sanitizeClonedDocument(clonedDoc) {
+  for (const styleEl of clonedDoc.querySelectorAll("style")) {
+    const css = styleEl.textContent;
+    if (css && UNSUPPORTED_COLOR_FN_RE.test(css)) {
+      styleEl.textContent = replaceUnsupportedColorFuncs(css);
+    }
+  }
+  const view = clonedDoc.defaultView || window;
+  const rootProps = [
+    "color", "backgroundColor",
+    "borderTopColor", "borderBottomColor", "borderLeftColor", "borderRightColor",
+    "outlineColor", "boxShadow",
+  ];
+  for (const el of [clonedDoc.documentElement, clonedDoc.body]) {
+    if (!el) continue;
+    const cs = view.getComputedStyle(el);
+    for (const prop of rootProps) {
+      const val = cs[prop];
+      if (!val) continue;
+      const resolved = replaceUnsupportedColorFuncs(val);
+      if (resolved !== val) el.style[prop] = resolved;
+    }
+  }
+}
+
+// `opts.returnBlob`: build the PDF and resolve with its Blob instead of
+// triggering a download (used by the top-bar Snapshot preview).
+export async function exportPdf(reportEl, fileName, presetArg = EXPORT_PRESETS.compact, opts = {}) {
+  const preset = typeof presetArg === "string"
+    ? (EXPORT_PRESETS[presetArg] ?? EXPORT_PRESETS.compact)
+    : (presetArg ?? EXPORT_PRESETS.compact);
   await document.fonts.ready;
 
   // Show off-screen at fixed A4 content width so html2canvas can measure and draw it.
@@ -362,8 +590,6 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
     top:      "0",
     width:    `${CONTENT_PX}px`,
   });
-
-  document.body.appendChild(_probe);
 
   let clone = null;
   const removeExportTextFixes = injectExportTextFixes();
@@ -420,6 +646,7 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
           windowHeight:    Math.ceil(pageRect.height) + 50,
           scrollX:         0,
           scrollY:         0,
+          onclone:         sanitizeClonedDocument,
         }));
       } catch (e) {
         throw new Error(`Export failed on page ${i + 1}: ${e.message}`);
@@ -446,13 +673,66 @@ export async function exportPdf(reportEl, fileName, preset = EXPORT_PRESETS.comp
         }
       }
 
+      if (opts.returnBlob) return pdf.output("blob");
       pdf.save(fileName);
       break;
     }
   } finally {
-    if (_probe.parentNode) _probe.parentNode.removeChild(_probe);
     if (clone && clone.parentNode) clone.parentNode.removeChild(clone);
     removeExportTextFixes();
     Object.assign(reportEl.style, prev);
   }
+}
+
+
+/* ---------- full-bleed page frames (client stationery) ----------
+ * exportPdf() above captures content inside fixed 14mm margins, which can't show
+ * a letterhead that runs to the paper edge. These two helpers paginate the same
+ * data-pdf-block markup against a caller-supplied content box, then hand each
+ * page to `frame(pageEl, index, total)`, which returns a complete 794x1123px A4
+ * page (header/footer images, absolute-positioned content). Used by the PSR
+ * export and its on-screen preview, so the preview is exactly what exports. */
+
+export const A4_PX = { w: 794, h: 1123 };
+
+export async function paginateIntoFrames(flowEl, { contentWidthPx, contentHeightPx, frame }) {
+  await document.fonts.ready;
+  const clone = flowEl.cloneNode(true);
+  Object.assign(clone.style, { display: "block", position: "fixed", left: "-99999px", top: "0", width: `${contentWidthPx}px` });
+  document.body.appendChild(clone);
+  try {
+    await waitForImages(clone);
+    paginateReport(clone, contentHeightPx - PAGE_SAFETY_MARGIN_PX);
+    const pages = Array.from(clone.querySelectorAll(".pdf-page"));
+    return pages.map((page, i) => frame(page, i, pages.length));
+  } finally {
+    clone.remove();
+  }
+}
+
+export async function exportFramesToPdf(frames, fileName, presetArg = EXPORT_PRESETS.standard) {
+  const preset = typeof presetArg === "string" ? (EXPORT_PRESETS[presetArg] ?? EXPORT_PRESETS.standard) : presetArg;
+  const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4", compress: true });
+  for (let i = 0; i < frames.length; i++) {
+    const host = document.createElement("div");
+    Object.assign(host.style, { position: "fixed", left: "-99999px", top: "0", width: `${A4_PX.w}px` });
+    host.appendChild(frames[i]);
+    document.body.appendChild(host);
+    const restoreColors = preResolveColors(frames[i]);
+    try {
+      await waitForImages(host);
+      const canvas = await html2canvas(frames[i], {
+        scale: preset.scale, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false,
+        windowWidth: A4_PX.w, windowHeight: A4_PX.h + 50, scrollX: 0, scrollY: 0, onclone: sanitizeClonedDocument,
+      });
+      if (i > 0) pdf.addPage();
+      pdf.addImage(canvas.toDataURL("image/jpeg", preset.jpegQuality), "JPEG", 0, 0, A4_W_MM, A4_H_MM);
+    } catch (e) {
+      throw new Error(`Export failed on page ${i + 1}: ${e.message}`);
+    } finally {
+      restoreColors();
+      host.remove();
+    }
+  }
+  pdf.save(fileName);
 }

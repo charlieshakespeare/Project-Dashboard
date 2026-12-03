@@ -2,18 +2,22 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Com
 import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
-  ChevronUp, ChevronDown, ChevronRight, FolderKanban, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
-  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2,
+  ChevronUp, ChevronDown, ChevronRight, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
+  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2, Camera,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import * as db from "./db.js";
 import { formatMoney, parseMoneyInput } from "./format.js";
-import { useRoute, navigate, programPath, programTeamPath, programContactsPath, projectPath, projectProgramDetailsPath, PROJECT_PAGES } from "./router.js";
+import { useRoute, navigate, programPath, programTeamPath, programContactsPath, programCalendarPath, projectPath, projectProgramDetailsPath, PROJECT_PAGES } from "./router.js";
 import { PageSearchContext } from "./searchProvider.js";
 import { canSeeScheduleBuilder } from "./scheduling/access.js";
 import { isProjectScheduleLinked } from "./scheduling/sync.js";
 import { resolveCommentCommit } from "./commentCell.js";
+import RiskRegisterSheet from "./RiskRegisterSheet.jsx";
+import ActionsCalendar, { UrgencySelect } from "./ActionsCalendar.jsx";
+import MasterReportStudio from "./MasterReportStudio.jsx";
+import ReportsHub from "./reports/ReportsHub.jsx";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -139,6 +143,7 @@ const CSS = `
 const PROJECT_PATH_RE = /^\/program\/[^/]+\/project\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/;
 const TEAM_ROUTE_RE = /^\/program\/[^/]+\/team\/?$/;
 const CONTACTS_ROUTE_RE = /^\/program\/[^/]+\/contacts\/?$/;
+const CALENDAR_ROUTE_RE = /^\/program\/[^/]+\/calendar\/?$/;
 
 // Single source of truth for sidebar nav — one array per context, each item
 // resolved (href/current) against the live route when rendered.
@@ -154,6 +159,7 @@ const PROJECT_NAV = [
 ];
 const PROGRAM_NAV = [
   { key: "overview", label: "Overview", icon: LayoutGrid, path: (id) => programPath(id) },
+  { key: "calendar", label: "Calendar", icon: CalendarDays, path: (id) => programCalendarPath(id) },
   { key: "team", label: "Team", icon: Users, path: (id) => programTeamPath(id) },
   { key: "contacts", label: "Contacts", icon: BookUser, path: (id) => programContactsPath(id) },
   { key: "all", label: "All programs", icon: ArrowLeft, path: () => "/" },
@@ -201,6 +207,9 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   const schedule = useRef(db.createPatchDebouncer(400)).current;
   const reportRef = useRef(null);
   const [exporting, setExporting] = useState(false);
+  // Top-bar Snapshot: { url, fileName } of a generated PDF blob shown in SnapshotPreview.
+  const [snapshot, setSnapshot] = useState(null);
+  const [snapshotting, setSnapshotting] = useState(false);
   const [exportPreset, setExportPreset] = useState(
     () => localStorage.getItem("xb-export-preset") ?? "compact"
   );
@@ -213,13 +222,14 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   const requestedProgramSubPage = projectRouteMatch?.[3] ?? null;
   const isTeamRoute = TEAM_ROUTE_RE.test(path);
   const isContactsRoute = CONTACTS_ROUTE_RE.test(path);
+  const isCalendarRoute = CALENDAR_ROUTE_RE.test(path);
   // Guarded on `state` (rather than skipping the hook call) so this and the
   // effect below stay unconditional every render — state briefly goes back to
   // null on a program switch, and conditionally calling a hook based on that
   // would violate the rules of hooks.
   const active = state?.projects.find((p) => p.id === requestedProjectId) ?? null;
   const page = PROJECT_PAGES.includes(requestedPage) ? requestedPage : "overview";
-  const view = isTeamRoute ? "team" : isContactsRoute ? "contacts" : active ? active.id : "overview";
+  const view = isTeamRoute ? "team" : isContactsRoute ? "contacts" : isCalendarRoute ? "calendar" : active ? active.id : "overview";
 
   // An unknown/removed project id (including an archived one — already excluded
   // from state.projects) has nowhere sane to render — bounce back to the program
@@ -374,10 +384,29 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
       db.upsertPriority(programId, i, merged.body).catch((e) => { notify(e.message); reload(); });
     });
   };
+  // State-only merge (no save) — for data fetched later, e.g. db.loadProjectExtras().
+  const mergeProject = (id, patch) => {
+    setState((s) => ({ ...s, projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+  };
   const setProject = (id, patch) => {
     setState((s) => ({ ...s, projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
     schedule(`project:${id}`, patch, (merged) => {
       db.upsertProject(id, merged).catch((e) => { notify(e.message); reload(); });
+    });
+  };
+
+  // Program-wide action edit (Calendar tab) — same optimistic-then-debounced
+  // shape as useProjectMutations.setAction, and the same `action:${id}` key, so
+  // edits from either screen coalesce into one write.
+  const setProgramAction = (projectId, id, patch) => {
+    setState((s) => ({
+      ...s,
+      projects: s.projects.map((p) => (p.id === projectId
+        ? { ...p, actions: p.actions.map((a) => (a.id === id ? { ...a, ...patch } : a)) }
+        : p)),
+    }));
+    schedule(`action:${id}`, patch, (merged) => {
+      db.updateAction(id, merged).catch((e) => { notify(e.message); reload(); });
     });
   };
 
@@ -436,16 +465,26 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     } catch (e) { notify(e.message); }
   };
 
-  // Preload the static map image so it's in the browser cache before print fires —
-  // otherwise the <img> in PrintReport renders blank when window.print() is called.
-  const handleSnapshot = () => {
-    const located = state.projects.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng));
-    const url = buildStaticMapUrl(located);
-    if (!url) { window.print(); return; }
-    const img = new window.Image();
-    img.onload = () => window.print();
-    img.onerror = () => window.print(); // print anyway if the API call fails
-    img.src = url;
+  // Renders the whole-program PrintReport to a PDF in memory and opens it in
+  // SnapshotPreview, rather than downloading it straight away like Export does.
+  const handleSnapshot = async () => {
+    if (!reportRef.current || snapshotting || exporting) return;
+    setSnapshotting(true);
+    try {
+      const weekEnding = state.program.weekEnding || new Date().toISOString().slice(0, 10);
+      const fileName = `WDRC-Program-${weekEnding}-snapshot.pdf`;
+      const { exportPdf, EXPORT_PRESETS } = await import("./exportPdf.js");
+      const blob = await exportPdf(reportRef.current, fileName, EXPORT_PRESETS.standard, { returnBlob: true });
+      setSnapshot({ url: URL.createObjectURL(blob), fileName });
+    } catch (e) {
+      notify(`Snapshot failed: ${e.message}`);
+    } finally {
+      setSnapshotting(false);
+    }
+  };
+  // Plain function, not useCallback: this runs after the component's loading early-return.
+  const closeSnapshot = () => {
+    setSnapshot((cur) => { if (cur) URL.revokeObjectURL(cur.url); return null; });
   };
 
   const selectExportPreset = (key) => {
@@ -474,36 +513,43 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   const userInitials = (session.user.email || "?").slice(0, 2).toUpperCase();
   const profileUser = { initials: userInitials, label: session.user.email };
 
-  const navItems = isProjectContext
-    ? PROJECT_NAV.map((item) => ({
-        key: item.key, label: item.label, icon: item.icon,
-        href: projectPath(programId, active.id, item.key),
-        current: page === item.key,
-      }))
-    : [
-        {
-          key: "overview", label: "Overview", icon: LayoutGrid,
-          href: programPath(programId),
-          current: !isTeamRoute && !isContactsRoute,
-        },
-        {
-          key: "projects", label: "Projects", icon: FolderKanban,
-          children: state.projects.map((p) => ({
-            key: p.id,
-            label: p.name || "Untitled project",
-            href: projectPath(programId, p.id, "overview"),
-            dotColor: (RAG[p.health] ?? RAG.green).dot,
-          })),
-          emptyLabel: "No projects",
-        },
-        ...PROGRAM_NAV.filter((item) => item.key !== "overview").map((item) => ({
-          key: item.key, label: item.label, icon: item.icon,
-          href: item.path(programId),
-          current: item.key === "team" ? isTeamRoute
-            : item.key === "contacts" ? isContactsRoute
-            : false,
-        })),
-      ];
+  const navItems = [
+    {
+      key: "overview", label: "Overview", icon: LayoutGrid,
+      href: programPath(programId),
+      current: !isProjectContext && !isTeamRoute && !isContactsRoute,
+      defaultOpen: true,
+      children: state.projects.map((p) => ({
+        key: p.id,
+        label: p.name || "Untitled project",
+        href: projectPath(programId, p.id, "overview"),
+        dotColor: (RAG[p.health] ?? RAG.green).dot,
+        selected: isProjectContext && active.id === p.id,
+        current: isProjectContext && active.id === p.id && page === "overview",
+      })),
+      emptyLabel: "No projects",
+    },
+    ...PROJECT_NAV.filter((item) => item.key !== "overview").map((item) => ({
+      key: `project:${item.key}`,
+      label: item.label,
+      icon: item.icon,
+      href: isProjectContext ? projectPath(programId, active.id, item.key) : null,
+      current: isProjectContext && page === item.key,
+      disabled: !isProjectContext,
+      disabledTitle: "Select a project under Overview",
+    })),
+    { key: "divider:program", divider: true, label: "Program" },
+    ...PROGRAM_NAV.filter((item) => item.key !== "overview").map((item) => ({
+      key: `program:${item.key}`,
+      label: item.label,
+      icon: item.icon,
+      href: item.path(programId),
+      current: item.key === "team" ? isTeamRoute
+        : item.key === "contacts" ? isContactsRoute
+        : item.key === "calendar" ? isCalendarRoute
+        : false,
+    })),
+  ];
 
   const profileMenuSections = [
     {
@@ -514,7 +560,6 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
         // it disabled, since a lead there has no path to make it do anything.
         { label: "Add project", icon: Plus, onClick: () => setShowAddProject(true), visible: isLead && !state.program.syncType },
         { label: "Roll to next week", icon: RotateCw, onClick: rollWeek, visible: isLead },
-        { label: "Snapshot", icon: Printer, onClick: handleSnapshot },
         {
           render: (closeMenu) => (
             <div className="px-3 py-2">
@@ -550,15 +595,20 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   ];
 
   const topBarContent = isProjectContext ? (
-    <div className="flex items-center gap-2 min-w-0">
-      <button onClick={() => navigate(programPath(programId))} className="xb-head text-[15px] text-gray-300 hover:text-white truncate shrink-0">
+    // Single-line on purpose: a wrapping textarea here collapsed to one character
+    // wide in narrow windows and stacked the project name letter by letter.
+    <div className="flex flex-1 items-center gap-2 min-w-0">
+      <button onClick={() => navigate(programPath(programId))} title={state.program.name}
+        className="xb-head text-[15px] text-gray-300 hover:text-white truncate min-w-0 max-w-[35%] hidden sm:block">
         {state.program.name}
       </button>
-      <span className="text-gray-500 shrink-0">›</span>
-      <AutoText value={active.name} onChange={(v) => setProject(active.id, { name: v })} placeholder="Project name"
-        className="xb-head text-[15px] text-white min-w-0" submitOnEnter={true} />
+      <span className="text-gray-500 shrink-0 hidden sm:inline">›</span>
+      <input value={active.name} onChange={(e) => setProject(active.id, { name: e.target.value })} placeholder="Project name"
+        title={active.name} aria-label="Project name"
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); } }}
+        className="xb-head text-[15px] text-white bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-800 min-w-[6rem] flex-1 truncate" />
       <Inp value={active.phase} onChange={(v) => setProject(active.id, { phase: v })} placeholder="phase"
-        className="shrink-0 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 w-28" />
+        className="shrink-0 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 w-28 hidden md:block" />
     </div>
   ) : (
     <span className="xb-head text-[15px]">{state.program.name}</span>
@@ -571,13 +621,16 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     </div>
   ) : null;
 
-  const mainContent = isTeamRoute
+  const mainContent = isCalendarRoute
+    ? <ActionsCalendar state={state} currentUser={session.user} setAction={setProgramAction}
+        onOpenProject={(id) => navigate(projectPath(programId, id, "actions"))} />
+    : isTeamRoute
     ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
     : isContactsRoute
     ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
     : active
     ? <ProjectPageSwitch active={active} page={page} programSubPage={requestedProgramSubPage} isAppAdmin={isAppAdmin} isProgramLead={isLead} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
-        setProject={setProject} schedule={schedule} notify={notify} reload={reload}
+        setProject={setProject} mergeProject={mergeProject} schedule={schedule} notify={notify} reload={reload}
         setClientPm={setClientPm} removeClientPm={removeClientPm}
         seededProjects={seededProjects} markSeeded={setSeededProjects} ensureSampleSeed={ensureSampleSeed}
         commentColumns={state.actionCommentColumns} currentUserEmail={session.user.email}
@@ -589,11 +642,21 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
   return (
     <>
       <AppShell navItems={navItems} topBarContent={topBarContent} banner={banner}
-        profileMenuSections={profileMenuSections} user={profileUser}>
+        profileMenuSections={profileMenuSections} user={profileUser}
+        topBarActions={
+          <button onClick={handleSnapshot} disabled={snapshotting || exporting}
+            title="Preview a PDF snapshot of the whole program"
+            className="flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs text-black! disabled:opacity-60"
+            style={{ background: ACCENT }}>
+            <Camera size={14} className="shrink-0" />
+            <span className="hidden sm:inline">{snapshotting ? "Building…" : "Snapshot"}</span>
+          </button>
+        }>
         {mainContent}
       </AppShell>
 
       <PrintReport state={state} openCount={openCount} reportRef={reportRef} />
+      {snapshot && <SnapshotPreview snapshot={snapshot} onClose={closeSnapshot} />}
 
       {showAddProject && (
         <AddProjectDialog onCancel={() => setShowAddProject(false)} onAdd={addProject} />
@@ -845,7 +908,7 @@ function SearchBox({ value, onChange, count, index, capped, onNext, onPrev, onCl
     <div className="flex items-center gap-1.5 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">
       <Search size={13} className="text-gray-500 shrink-0" />
       <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={handleKeyDown}
-        placeholder="Search this page… (/)" className="w-40 bg-transparent outline-none placeholder:text-gray-500" />
+        placeholder="Search this page… (/)" className="w-28 lg:w-40 bg-transparent outline-none placeholder:text-gray-500" />
       {label && <span aria-live="polite" className="shrink-0 text-gray-500 whitespace-nowrap">{label}</span>}
       {value && (
         <>
@@ -861,7 +924,7 @@ function SearchBox({ value, onChange, count, index, capped, onNext, onPrev, onCl
 /* ---------- app shell: shared top bar + sidebar + content slot ---------- */
 // Used by ProgramReviewDashboard's main render and by ProgramHub — NOT by
 // ShareView, which keeps its own separate <style>{CSS}</style> copy untouched.
-function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, children }) {
+function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuSections, user, children }) {
   const rootRef = useRef(null);
   const path = useRoute();
   const [rawTerm, setRawTerm] = useState("");
@@ -915,7 +978,8 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
   const clearSearch = () => { setRawTerm(""); setTerm(""); activeSearch.clear(); };
 
   const [openGroups, setOpenGroups] = useState({});
-  const toggleGroup = (key) => setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  const isGroupOpen = (item) => openGroups[item.key] ?? !!item.defaultOpen;
+  const toggleGroup = (item) => setOpenGroups((prev) => ({ ...prev, [item.key]: !(prev[item.key] ?? !!item.defaultOpen) }));
 
   return (
     <div className="xb-root min-h-screen bg-gray-100 text-black">
@@ -924,9 +988,10 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
         <header className="sticky top-0 z-10 bg-black text-white">
           <div className="flex items-center gap-4 px-5 py-3">
             {topBarContent}
-            <div className="ml-auto flex items-center gap-2">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
               <SearchBox value={rawTerm} onChange={setRawTerm} count={activeSearch.count} index={activeSearch.index}
                 capped={activeSearch.capped} onNext={activeSearch.next} onPrev={activeSearch.prev} onClear={clearSearch} />
+              {topBarActions}
             </div>
           </div>
         </header>
@@ -939,21 +1004,40 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
               <span className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</span>
             </button>
             <div className="flex-1 overflow-y-auto">
-              {navItems.map((item) => item.children ? (
+              {navItems.map((item) => item.divider ? (
+                <div key={item.key} className="mt-2 pt-2 border-t border-gray-200">
+                  {item.label && (
+                    <div className="px-4 pb-1 text-[10px] uppercase tracking-wider text-gray-400 xb-head">
+                      {item.label}
+                    </div>
+                  )}
+                </div>
+              ) : item.children ? (
                 <div key={item.key}>
-                  <button
-                    type="button"
-                    aria-expanded={!!openGroups[item.key]}
-                    onClick={() => toggleGroup(item.key)}
-                    className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent text-gray-600 hover:bg-gray-50">
-                    <item.icon size={16} className="shrink-0" />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    <span className="text-[11px] text-gray-400">{item.children.length}</span>
-                    {openGroups[item.key]
-                      ? <ChevronDown size={14} className="shrink-0 text-gray-400" />
-                      : <ChevronRight size={14} className="shrink-0 text-gray-400" />}
-                  </button>
-                  {openGroups[item.key] && (
+                  <div className={`flex w-full items-center border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.href && !item.current) navigate(item.href);
+                        else toggleGroup(item);
+                      }}
+                      className="flex flex-1 min-w-0 items-center gap-2.5 pl-4 pr-2 py-3 text-sm text-left">
+                      <item.icon size={16} className="shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-expanded={isGroupOpen(item)}
+                      aria-label={`Toggle ${item.label}`}
+                      onClick={() => toggleGroup(item)}
+                      className="flex items-center gap-1.5 pl-1 pr-4 py-3 text-gray-400 hover:text-black">
+                      <span className="text-[11px]">{item.children.length}</span>
+                      {isGroupOpen(item)
+                        ? <ChevronDown size={14} className="shrink-0" />
+                        : <ChevronRight size={14} className="shrink-0" />}
+                    </button>
+                  </div>
+                  {isGroupOpen(item) && (
                     <div className="bg-gray-50/60 py-1">
                       {item.children.length === 0 ? (
                         <div className="pl-10 pr-4 py-1.5 text-xs text-gray-400">{item.emptyLabel || "None"}</div>
@@ -963,7 +1047,13 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
                           type="button"
                           onClick={() => navigate(child.href)}
                           title={child.label}
-                          className="flex w-full items-center gap-2 pl-10 pr-4 py-2 text-xs text-left text-gray-600 hover:bg-gray-100 hover:text-black">
+                          className={`flex w-full items-center gap-2 pl-10 pr-4 py-2 text-xs text-left border-l-2 ${
+                            child.current
+                              ? "xb-navactive xb-head"
+                              : child.selected
+                                ? "border-transparent bg-gray-100 text-black xb-head"
+                                : "border-transparent text-gray-600 hover:bg-gray-100 hover:text-black"
+                          }`}>
                           {child.dotColor && (
                             <Circle size={7} fill={child.dotColor} stroke="none" className="shrink-0" />
                           )}
@@ -973,6 +1063,16 @@ function AppShell({ navItems, topBarContent, banner, profileMenuSections, user, 
                     </div>
                   )}
                 </div>
+              ) : item.disabled ? (
+                <button
+                  key={item.key}
+                  type="button"
+                  disabled
+                  title={item.disabledTitle}
+                  style={{ color: "#9ca3af" }}
+                  className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent opacity-60 cursor-not-allowed select-none">
+                  <item.icon size={16} /> {item.label}
+                </button>
               ) : (
                 <button key={item.key} onClick={() => navigate(item.href)}
                   className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
@@ -1936,6 +2036,38 @@ const MIN_PASSWORD_LEN = 12;
 // fields/validation/submit as App.jsx's blocking SetPasswordScreen (first-time
 // temporary-password flow), but as a non-blocking dialog here since the user
 // already has full access and isn't being forced into anything.
+// Modal preview of the top-bar Snapshot PDF (a blob: URL from exportPdf's
+// returnBlob mode). The browser's built-in PDF viewer handles zoom/print.
+function SnapshotPreview({ snapshot, onClose }) {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="xb-root fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden"
+      onClick={onClose}>
+      <div className="flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
+        onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Program snapshot">
+        <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-2.5">
+          <Camera size={16} className="shrink-0 text-gray-500" />
+          <span className="xb-head text-sm flex-1 truncate">{snapshot.fileName}</span>
+          <a href={snapshot.url} download={snapshot.fileName}
+            className="flex items-center gap-1.5 rounded px-3 py-1.5 text-xs text-black"
+            style={{ background: ACCENT }}>
+            <Download size={14} /> Download
+          </a>
+          <button onClick={onClose} aria-label="Close snapshot" className="rounded p-1.5 text-gray-400! hover:text-black! hover:bg-gray-100">
+            <X size={16} />
+          </button>
+        </div>
+        <iframe src={snapshot.url} title="Program snapshot PDF" className="flex-1 w-full bg-gray-100" />
+      </div>
+    </div>
+  );
+}
+
 function ChangePasswordDialog({ onCancel, onDone }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -2072,7 +2204,7 @@ function useProjectMutations(p, { setProject, schedule, notify, reload }) {
 // Owns the ProjectErrorBoundary and picks which of the 8 project pages to
 // render for the current route — the single place that mounts exactly one
 // page at a time, so useProjectMutations is called here, once.
-function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgramLead, programId, program, contacts, addContact, setProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed, commentColumns, currentUserEmail, addCommentColumn, setCommentColumn, moveCommentColumn }) {
+function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgramLead, programId, program, contacts, addContact, setProject, mergeProject, schedule, notify, reload, setClientPm, removeClientPm, seededProjects, markSeeded, ensureSampleSeed, commentColumns, currentUserEmail, addCommentColumn, setCommentColumn, moveCommentColumn }) {
   const mutations = useProjectMutations(active, { setProject, schedule, notify, reload });
   return (
     <ProjectErrorBoundary key={`${active.id}:${page}`}>
@@ -2090,14 +2222,16 @@ function ProjectPageSwitch({ active, page, programSubPage, isAppAdmin, isProgram
           setProject={setProject} setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow}
           reload={reload} onCancelPendingProjectWrites={() => schedule.cancel(`project:${active.id}`)} />
       ) : page === "risks" ? (
-        <RisksPage p={active} setProject={setProject} />
+        <ProjectExtrasGate p={active} mergeProject={mergeProject} notify={notify}>
+          <RisksPage p={active} setProject={setProject} />
+        </ProjectExtrasGate>
       ) : page === "decisions" ? (
         <DecisionsPage p={active}
           setRow={mutations.setRow} addRow={mutations.addRow} moveRow={mutations.moveRow} removeRow={mutations.removeRow} />
       ) : page === "team" ? (
         <ProjectTeamPage p={active} contacts={contacts} addContact={addContact} setClientPm={setClientPm} removeClientPm={removeClientPm} />
       ) : page === "reports" ? (
-        <ReportsPage />
+        <ReportsPage p={active} program={program} programId={programId} setProject={setProject} mergeProject={mergeProject} subPage={programSubPage} notify={notify} />
       ) : (
         <SamplesPage p={active} notify={notify} schedule={schedule} seededProjects={seededProjects} markSeeded={markSeeded} ensureSampleSeed={ensureSampleSeed} />
       )}
@@ -2400,7 +2534,7 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
   // fixed width too — a variable column count can't live in a fixed-fraction
   // grid-cols-12, so this switches to an explicit column template, wrapped in
   // a horizontally-scrolling container, matching the brief's own ask.
-  const gridTemplate = `minmax(280px,1fr) 140px 120px 110px ${activeColumns.map(() => "220px").join(" ")}`;
+  const gridTemplate = `minmax(280px,1fr) 140px 120px 96px 110px ${activeColumns.map(() => "220px").join(" ")}`;
 
   return (
     <div className="max-w-6xl">
@@ -2420,7 +2554,7 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <div style={{ minWidth: "fit-content" }}>
             <div className="xb-head grid gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100" style={{ gridTemplateColumns: gridTemplate }}>
-              <div>Action / decision</div><div>Owner</div><div>Due</div><div className="text-right pr-1">Status</div>
+              <div>Action / decision</div><div>Owner</div><div>Due</div><div>Urgency</div><div className="text-right pr-1">Status</div>
               {activeColumns.map((c) => <div key={c.id} className="truncate">{c.label}</div>)}
             </div>
             {groups.map((g) => (
@@ -2534,10 +2668,44 @@ function ProjectDetailsPage({ p, program, setProject, setRow, addRow, moveRow, r
   );
 }
 
+// The dashboard loads projects without their heavy extra fields (risk register,
+// custom report templates/drafts — see db.loadProjectExtras). Screens that use
+// those wrap themselves in this gate, which fetches them once per project and
+// holds off rendering until they arrive, so an editor never starts from an
+// empty value and saves it over real data.
+function ProjectExtrasGate({ p, mergeProject, notify, children }) {
+  const [failed, setFailed] = useState("");
+  const loaded = p.extrasLoaded !== false;
+  useEffect(() => {
+    if (loaded) return;
+    let cancelled = false;
+    setFailed("");
+    db.loadProjectExtras(p.id)
+      .then((extras) => { if (!cancelled) mergeProject(p.id, extras); })
+      .catch((e) => { if (!cancelled) { setFailed(e.message); notify?.(e.message); } });
+    return () => { cancelled = true; };
+  }, [p.id, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (loaded) return children;
+  return <div className="p-6 text-sm text-gray-400">{failed || "Loading…"}</div>;
+}
+
 function RisksPage({ p, setProject }) {
+  const handleSyncKeyRisks = (entries, mode) => {
+    const next = mode === "replace" ? entries : [...p.keyRisks, ...entries];
+    setProject(p.id, { keyRisks: next });
+  };
   return (
-    <div className="max-w-5xl">
-      <KeyRisksBlock p={p} setProject={setProject} />
+    <div>
+      <div className="max-w-5xl">
+        <KeyRisksBlock p={p} setProject={setProject} />
+      </div>
+      <RiskRegisterSheet
+        projectName={p.name}
+        register={p.riskRegister}
+        onChange={(riskRegister) => setProject(p.id, { riskRegister })}
+        keyRisks={p.keyRisks}
+        onSyncKeyRisks={handleSyncKeyRisks}
+      />
     </div>
   );
 }
@@ -2566,14 +2734,30 @@ function ProjectTeamPage({ p, contacts, addContact, setClientPm, removeClientPm 
   );
 }
 
-function ReportsPage() {
+// Reports tab: landing page of standard report types (ReportsHub). The URL's
+// third segment picks the screen — .../reports, .../reports/psr,
+// .../reports/psr-2026-11, .../reports/custom (the older template studio),
+// .../reports/import and .../reports/t-<templateId>[-YYYY-MM|-edit] (client Word templates).
+function ReportsPage({ p, program, programId, setProject, mergeProject, subPage, notify }) {
+  const base = projectPath(programId, p.id, "reports");
   return (
-    <div className="max-w-5xl">
-      <div className="rounded-lg border border-dashed border-gray-200 bg-white p-8 text-center">
-        <p className="text-sm text-gray-500">Reports</p>
-        <p className="mt-1 text-xs text-gray-400">Coming soon.</p>
-      </div>
-    </div>
+    <ReportsHub
+      project={p}
+      programId={programId}
+      subPage={subPage}
+      notify={notify}
+      onNavigate={(next) => navigate(next ? `${base}/${next}` : base)}
+      renderCustom={() => (
+        <ProjectExtrasGate p={p} mergeProject={mergeProject} notify={notify}>
+          <MasterReportStudio
+            project={p}
+            program={program}
+            onUpdateTemplates={(reportTemplates) => setProject(p.id, { reportTemplates })}
+            onUpdateDrafts={(reportDrafts) => setProject(p.id, { reportDrafts })}
+          />
+        </ProjectExtrasGate>
+      )}
+    />
   );
 }
 
@@ -2609,9 +2793,10 @@ function ActionRow({ a, contacts, addContact, setAction, removeAction, commentCo
           />
         </div>
         <div className="text-gray-600">
-          <DueField due={a.due} dueDate={a.dueDate}
-            onDueChange={(v) => setAction(a.id, { due: v })}
-            onDueDateChange={(v) => setAction(a.id, { dueDate: v })} />
+          <DueField due={a.due} dueDate={a.dueDate} onChange={(patch) => setAction(a.id, patch)} />
+        </div>
+        <div>
+          <UrgencySelect compact value={a.urgency} onChange={(v) => setAction(a.id, { urgency: v })} />
         </div>
         <div className="flex items-center justify-end gap-1">
           {isExternalAssignee && (
@@ -2828,7 +3013,7 @@ function ArchivedActionsDialog({ load, onClose }) {
                   <span>{ACTION_STATUS_LABELS[r.action.status] ?? r.action.status}</span>
                 </div>
                 <p className="mt-1 text-sm text-gray-700">{r.action.body || "—"}</p>
-                <p className="text-gray-400">{r.action.owner}{r.action.due ? ` · ${r.action.due}` : ""}</p>
+                <p className="text-gray-400">{r.action.owner}{actionDueLabel({ dueDate: r.action.due_date, due: r.action.due }) ? ` · ${actionDueLabel({ dueDate: r.action.due_date, due: r.action.due })}` : ""}</p>
                 {r.comments.length > 0 && (
                   <div className="mt-1.5 space-y-1 border-t border-gray-100 pt-1.5">
                     {r.comments.map((c) => (
@@ -3005,27 +3190,80 @@ function ClientPmField({ contact, contacts, onAssign, onUnassign, onCreateContac
   );
 }
 
-// due (free text — "TBC" etc.) stays directly editable exactly as before; due_date is
-// an additive picker next to it. formatDateLabel/parseISODate are declared later in
-// this file as plain function declarations, which are hoisted, so calling them here
-// (textually earlier) is safe.
-function DueField({ due, dueDate, onDueChange, onDueDateChange }) {
-  const [open, setOpen] = useState(false);
+// Due is date-only: typed as dd/mm/yyyy (digits only, slashes auto-inserted)
+// or picked from the native calendar. Writes the ISO `dueDate` and clears the
+// legacy free-text `due` in the same patch; old free-text values ("Monday",
+// "TBC") are shown as a hint until a real date replaces them.
+function isoToDmy(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+function dmyToIso(dmy) {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(dmy);
+  if (!m) return null;
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+function maskDmy(raw) {
+  // A typed "/" closes the current segment, so "3/12" pads to "03/12".
+  const parts = raw.replace(/[^\d/]/g, "").split("/");
+  let digits = "";
+  parts.forEach((part, i) => {
+    const seg = digits.length < 2 ? 0 : digits.length < 4 ? 1 : 2;
+    const closed = i < parts.length - 1;
+    if (closed && seg < 2 && part.length === 1 && digits.length === seg * 2) digits += "0" + part;
+    else digits += part;
+  });
+  digits = digits.slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+function DueField({ due, dueDate, onChange }) {
+  const [text, setText] = useState(isoToDmy(dueDate));
+  const [invalid, setInvalid] = useState(false);
+  const pickerRef = useRef(null);
+  useEffect(() => { setText(isoToDmy(dueDate)); setInvalid(false); }, [dueDate]);
+
+  const commit = (value) => {
+    if (value === "") { setInvalid(false); if (dueDate || due) onChange({ dueDate: null, due: "" }); return; }
+    const iso = dmyToIso(value);
+    if (!iso) { setInvalid(true); return; }
+    setInvalid(false);
+    if (iso !== dueDate || due) onChange({ dueDate: iso, due: "" });
+  };
+  const openPicker = () => {
+    const el = pickerRef.current;
+    if (!el) return;
+    try { el.showPicker(); } catch { el.focus(); el.click(); }
+  };
+
   return (
-    <div className="relative" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
-      <div className="flex items-center gap-1">
-        <Inp value={due} onChange={onDueChange} placeholder="DD Mon" className="flex-1 min-w-0" />
-        <button type="button" onClick={() => setOpen((v) => !v)} title="Pick a date" className="shrink-0 text-gray-300 hover:text-gray-600">
+    <div>
+      <div className="relative flex items-center gap-1">
+        <input
+          value={text} inputMode="numeric" placeholder="dd/mm/yyyy" maxLength={10}
+          onChange={(e) => {
+            const v = maskDmy(e.target.value);
+            setText(v);
+            if (v.length === 10 || v === "") commit(v); else setInvalid(false);
+          }}
+          onBlur={() => commit(text)}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          className={`flex-1 min-w-0 bg-transparent outline-none ${invalid ? "text-red-500" : ""}`}
+          title={invalid ? "Not a valid date — use dd/mm/yyyy" : undefined}
+        />
+        <button type="button" onClick={openPicker} title="Pick a date" className="shrink-0 text-gray-300 hover:text-gray-600">
           <CalendarDays size={13} />
         </button>
+        <input ref={pickerRef} type="date" tabIndex={-1} aria-hidden="true" value={dueDate ?? ""}
+          onChange={(e) => onChange({ dueDate: e.target.value || null, due: "" })}
+          className="absolute right-0 bottom-0 w-0 h-0 opacity-0 pointer-events-none" />
       </div>
-      {dueDate && <div className="text-[10px] text-gray-400 mt-0.5 truncate">{formatDateLabel(dueDate)}</div>}
-      {open && (
-        <div className="absolute z-10 mt-1 right-0 rounded border border-gray-200 bg-white shadow-lg p-2 text-xs">
-          <input type="date" value={dueDate ?? ""} onChange={(e) => onDueDateChange(e.target.value || null)} className="outline-none" />
-          {dueDate && <button type="button" onClick={() => onDueDateChange(null)} className="block mt-1 text-gray-400 hover:text-red-500">Clear date</button>}
-        </div>
-      )}
+      {invalid && <div className="text-[10px] text-red-500 mt-0.5">Use dd/mm/yyyy</div>}
+      {!invalid && !dueDate && due && <div className="text-[10px] text-gray-400 mt-0.5 truncate" title="Old free-text due — set a date to replace it">was “{due}”</div>}
     </div>
   );
 }
@@ -4717,6 +4955,13 @@ function parseDueDate(due) {
   const withYear = Date.parse(`${due} ${new Date().getFullYear()}`);
   return Number.isNaN(withYear) ? null : withYear;
 }
+// Prefer the structured dueDate; fall back to legacy free-text `due`.
+function actionDueLabel(a) {
+  return a.dueDate ? formatDateLabel(a.dueDate) : (a.due ?? "");
+}
+function isActionOverdue(a) {
+  return a.dueDate ? isOverdueByDate(a.dueDate) : isOverdue(a.due);
+}
 function isOverdue(due) {
   const t = parseDueDate(due);
   if (t == null) return false;
@@ -4755,13 +5000,13 @@ function KeyActionsSummary({ projects }) {
             </tr></thead>
             <tbody>
               {rows.map((a) => {
-                const overdue = isOverdue(a.due);
+                const overdue = isActionOverdue(a);
                 return (
                   <tr key={a.id} data-pdf-row style={{ borderBottom: "1px solid #F3F4F6" }}>
                     <td className="py-1 pr-2">{a.text}</td>
                     <td className="py-1 px-2 whitespace-nowrap" style={{ color: "#6B7280" }}>{a.owner}</td>
                     <td className="py-1 px-2 whitespace-nowrap" style={{ color: overdue ? "#C81E1E" : "#000" }}>
-                      {a.due}
+                      {actionDueLabel(a)}
                       {overdue && (
                         <span className="xb-head ml-1 rounded px-1 py-0.5 text-[9px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Overdue</span>
                       )}
@@ -5048,13 +5293,13 @@ function PrintReport({ state, openCount, reportRef }) {
                   </tr></thead>
                   <tbody>
                     {openActions.map((a) => {
-                      const overdue = isOverdue(a.due);
+                      const overdue = isActionOverdue(a);
                       return (
                         <tr key={a.id} data-pdf-row style={AVOID}>
                           <td style={TD}>{a.text}</td>
                           <td style={{ ...TD, color: "#6B7280", whiteSpace: "nowrap" }}>{a.owner}</td>
                           <td style={{ ...TD, whiteSpace: "nowrap", ...(overdue ? { color: "#C81E1E" } : { color: "#6B7280" }) }}>
-                            {a.due}
+                            {actionDueLabel(a)}
                             {overdue && (
                               <span className="xb-head" style={{ marginLeft: 4, background: "#FDECEC", color: "#C81E1E", borderRadius: 3, padding: "0 4px", fontSize: 9 }}>Overdue</span>
                             )}

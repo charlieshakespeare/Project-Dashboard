@@ -91,7 +91,37 @@ function migrateKeyRisks(row) {
   ));
 }
 
+// projects.extra also holds bulky report data (risk register, custom report
+// templates/drafts, the old monthly report, test-mode PSRs) with images inlined
+// as data URLs — several MB per program. The dashboard list only fetches the
+// small keys below (as `x_<key>` aliases); the heavy ones are fetched per
+// project by loadProjectExtras() when a screen that needs them opens.
+const LIGHT_EXTRA_KEYS = ["key_risks", "approvals", "phases", "lat", "lng", "address", "budget_tbc"];
+const HEAVY_EXTRA_KEYS = { risk_register: "riskRegister", monthly_report: "monthlyReport", report_templates: "reportTemplates", report_drafts: "reportDrafts" };
+const PROJECT_LIST_SELECT = [
+  "id", "program_id", "pm_id", "sort", "active", "updated_at",
+  ...Object.values(PROJECT_FIELDS),
+  ...LIGHT_EXTRA_KEYS.map((k) => `x_${k}:extra->${k}`),
+].join(",");
+
+function heavyExtrasFromExtra(extra) {
+  return {
+    riskRegister: extra?.risk_register ?? null,
+    monthlyReport: extra?.monthly_report ?? null,
+    reportTemplates: Array.isArray(extra?.report_templates) ? extra.report_templates : null,
+    reportDrafts: extra?.report_drafts ?? {},
+  };
+}
+
 function projectFromRow(row) {
+  // A row from PROJECT_LIST_SELECT has no `extra`, just the x_ aliases —
+  // rebuild a partial extra from them and leave the heavy fields unloaded.
+  const light = row.extra === undefined;
+  if (light) {
+    const extra = {};
+    for (const k of LIGHT_EXTRA_KEYS) if (row[`x_${k}`] != null) extra[k] = row[`x_${k}`];
+    row = { ...row, extra };
+  }
   const keyRisks = migrateKeyRisks(row);
   return {
     id: row.id,
@@ -124,6 +154,11 @@ function projectFromRow(row) {
     lng: row.extra?.lng ?? null,
     address: row.extra?.address ?? null,
     budgetTbc: row.extra?.budget_tbc ?? false,
+    // extrasLoaded=false means riskRegister/monthlyReport/reportTemplates/
+    // reportDrafts haven't been fetched yet (undefined, not empty) — screens
+    // that use them must call loadProjectExtras() before rendering.
+    extrasLoaded: !light,
+    ...(light ? {} : heavyExtrasFromExtra(row.extra)),
     actions: [],
     milestones: [],
     decisions: [],
@@ -138,6 +173,8 @@ function actionFromRow(row) {
   return {
     id: row.id, text: row.body ?? "", owner: row.owner ?? "", due: row.due ?? "", status: row.status, closed: row.closed,
     assigneeId: row.assignee_id ?? null, dueDate: row.due_date ?? null, externalNote: row.external_note ?? "",
+    // 0021_action_urgency.sql — "low" | "medium" | "high" | "critical".
+    urgency: row.urgency ?? "medium",
     // A-1: keyed by comment column id -> { id, body, authorName, createdAt }. Filled
     // in by loadProgramData from action_comments_current, not by this mapper alone.
     comments: {},
@@ -149,6 +186,9 @@ function contactFromRow(row) {
   return {
     id: row.id, name: row.name ?? "", email: row.email ?? "", organisation: row.organisation ?? "",
     isExternal: row.is_external, receivesReminders: row.receives_reminders,
+    // Links a contact to a signed-in user — the Calendar's "My actions" filter
+    // matches on this (falling back to email).
+    userId: row.user_id ?? null,
   };
 }
 
@@ -219,13 +259,31 @@ export async function loadHubPrograms() {
   }));
 }
 
+// Light project list for the dashboard (see PROJECT_LIST_SELECT). Falls back to
+// select("*") if a listed column doesn't exist in this database (e.g. an older
+// schema without project_number), so a schema gap costs speed, not the app.
+async function selectProjectList(programId) {
+  const q = (cols) => supabase.from("projects").select(cols).eq("program_id", programId).eq("active", true).order("sort");
+  const res = await q(PROJECT_LIST_SELECT);
+  if (res.error && (res.error.code === "42703" || res.error.code === "PGRST100" || res.error.code === "PGRST204")) return q("*");
+  return res;
+}
+
+/** The heavy projects.extra fields left out of loadProgramData(), for one project. */
+export async function loadProjectExtras(projectId) {
+  const cols = Object.keys(HEAVY_EXTRA_KEYS).map((k) => `${k}:extra->${k}`).join(",");
+  const { data, error } = await supabase.from("projects").select(cols).eq("id", projectId).single();
+  if (error) throw new PermissionError(`Couldn't load this project's reports: ${error.message}`);
+  return { ...heavyExtrasFromExtra(data), extrasLoaded: true };
+}
+
 export async function loadProgramData(programId) {
   const [{ data: program, error: pErr }, { data: projectRows, error: prErr }, { data: priorityRows, error: prioErr }, { data: contactRows, error: cErr }, { data: commentColumnRows, error: ccErr }] =
     await Promise.all([
       supabase.from("programs").select("*").eq("id", programId).single(),
       // active=true by default — archived projects are fetched separately via
       // fetchArchivedProjects(), never mixed into the main dashboard list.
-      supabase.from("projects").select("*").eq("program_id", programId).eq("active", true).order("sort"),
+      selectProjectList(programId),
       supabase.from("priorities").select("*").eq("program_id", programId).order("position"),
       // contacts is a single shared table, not scoped per-program — same list everywhere.
       supabase.from("contacts").select("*").order("name"),
@@ -384,6 +442,12 @@ export async function upsertProject(id, patch) {
   if ("lat" in patch) extraPatch.lat = patch.lat;
   if ("lng" in patch) extraPatch.lng = patch.lng;
   if ("address" in patch) extraPatch.address = patch.address;
+  // `!== undefined`, not `in`: these may be unloaded (see extrasLoaded), and an
+  // undefined value would serialize away and erase the stored data.
+  if (patch.riskRegister !== undefined) extraPatch.risk_register = patch.riskRegister;
+  if (patch.monthlyReport !== undefined) extraPatch.monthly_report = patch.monthlyReport;
+  if (patch.reportTemplates !== undefined) extraPatch.report_templates = patch.reportTemplates;
+  if (patch.reportDrafts !== undefined) extraPatch.report_drafts = patch.reportDrafts;
   if ("budgetTbc" in patch) {
     extraPatch.budget_tbc = patch.budgetTbc;
     if (patch.budgetTbc) row.budget_amount = null;
@@ -505,6 +569,7 @@ export async function updateAction(id, patch) {
   if ("assigneeId" in patch) row.assignee_id = patch.assigneeId;
   if ("dueDate" in patch) row.due_date = patch.dueDate || null;
   if ("externalNote" in patch) row.external_note = patch.externalNote;
+  if ("urgency" in patch) row.urgency = patch.urgency;
   if (Object.keys(row).length === 0) return;
   await assertWritten(supabase.from("actions").update(row).eq("id", id).select("id"), "that action");
 }
@@ -1125,4 +1190,241 @@ export function createPatchDebouncer(delay = 400) {
     for (const k of Array.from(timers.keys())) run(k);
   };
   return schedule;
+}
+
+/* ---------- Standard project reports ----------
+   One report per project + report type + reporting month. `content` is the
+   report's JSON (see src/reports/psrModel.js).
+
+   Two backends, picked automatically on first use:
+   - "table": the project_reports table + private report-images bucket from
+     0022_project_reports.sql — the intended setup.
+   - "extra": no migration needed, for testing before 0022 is run. Reports live
+     in projects.extra.psr_reports and images are stored inline as data: URLs
+     (the image "path" *is* the data URL). Heavier — every save rewrites the
+     project's whole extra blob — so it's a stopgap, not the long-term home.
+     Reports saved this way stay there; they aren't moved when 0022 is run. */
+
+let reportBackend = null; // null (not yet probed) | "table" | "extra"
+const reportProject = new Map(); // report id -> project id (needed by the extra backend)
+
+export function reportStorageMode() {
+  return reportBackend;
+}
+
+function isMissingTable(error) {
+  return error && (error.code === "42P01" || error.code === "PGRST205" || /project_reports/.test(error.message ?? ""));
+}
+
+function projectReportFromRow(row) {
+  reportProject.set(row.id, row.project_id);
+  return {
+    id: row.id, projectId: row.project_id, reportType: row.report_type,
+    period: row.period, status: row.status, content: row.content ?? {},
+    createdAt: row.created_at, updatedAt: row.updated_at, issuedAt: row.issued_at ?? null,
+  };
+}
+
+async function readExtraReports(projectId) {
+  const { data, error } = await supabase.from("projects").select("extra").eq("id", projectId).single();
+  if (error) throw new PermissionError(`Couldn't load reports: ${error.message}`);
+  return { extra: data.extra ?? {}, rows: Array.isArray(data.extra?.psr_reports) ? data.extra.psr_reports : [] };
+}
+
+async function writeExtraReports(projectId, mutate) {
+  const { extra, rows } = await readExtraReports(projectId);
+  const next = mutate(rows.map((r) => ({ ...r })));
+  await assertWritten(
+    supabase.from("projects").update({ extra: { ...extra, psr_reports: next } }).eq("id", projectId).select("id"),
+    "the report",
+  );
+  return next;
+}
+
+export async function listProjectReports(projectId, reportType = "psr") {
+  if (reportBackend !== "extra") {
+    const { data, error } = await supabase
+      .from("project_reports")
+      .select("*")
+      .eq("project_id", projectId)
+      .eq("report_type", reportType)
+      .order("period", { ascending: false });
+    if (!error) {
+      reportBackend = "table";
+      return (data ?? []).map(projectReportFromRow);
+    }
+    if (!isMissingTable(error)) throw new PermissionError(`Couldn't load reports: ${error.message}`);
+    reportBackend = "extra";
+  }
+  const { data: one, error: oneErr } = await supabase.from("projects").select("psr_reports:extra->psr_reports").eq("id", projectId).single();
+  if (oneErr) throw new PermissionError(`Couldn't load reports: ${oneErr.message}`);
+  const rows = Array.isArray(one?.psr_reports) ? one.psr_reports : [];
+  return rows
+    .filter((r) => r.report_type === reportType)
+    .sort((a, b) => b.period.localeCompare(a.period))
+    .map(projectReportFromRow);
+}
+
+export async function insertProjectReport(projectId, reportType, period, content) {
+  if (reportBackend === "extra") {
+    const now = new Date().toISOString();
+    const row = {
+      id: crypto.randomUUID(), project_id: projectId, report_type: reportType, period, status: "draft",
+      content, created_at: now, updated_at: now, issued_at: null,
+    };
+    await writeExtraReports(projectId, (rows) => {
+      if (rows.some((r) => r.report_type === reportType && r.period === period)) {
+        throw new PermissionError("A report for that month already exists.");
+      }
+      return [...rows, row];
+    });
+    return projectReportFromRow(row);
+  }
+  const { data, error } = await supabase
+    .from("project_reports")
+    .insert({ project_id: projectId, report_type: reportType, period, content })
+    .select()
+    .single();
+  if (error) {
+    if (error.code === "23505") throw new PermissionError("A report for that month already exists.");
+    throw new PermissionError("Couldn't create the report — you may not have permission to edit this project.");
+  }
+  return projectReportFromRow(data);
+}
+
+export async function updateProjectReport(id, patch) {
+  const row = {};
+  if ("content" in patch) row.content = patch.content;
+  if ("status" in patch) {
+    row.status = patch.status;
+    row.issued_at = patch.status === "issued" ? new Date().toISOString() : null;
+  }
+  if (Object.keys(row).length === 0) return;
+  if (reportBackend === "extra") {
+    const projectId = reportProject.get(id);
+    if (!projectId) throw new PermissionError("Couldn't save the report — reload the page and try again.");
+    await writeExtraReports(projectId, (rows) => rows.map((r) => (r.id === id ? { ...r, ...row, updated_at: new Date().toISOString() } : r)));
+    return;
+  }
+  await assertWritten(supabase.from("project_reports").update(row).eq("id", id).select("id"), "the report");
+}
+
+export async function deleteProjectReport(id) {
+  if (reportBackend === "extra") {
+    const projectId = reportProject.get(id);
+    if (!projectId) throw new PermissionError("Couldn't delete the report — reload the page and try again.");
+    await writeExtraReports(projectId, (rows) => rows.filter((r) => r.id !== id));
+    return;
+  }
+  const { error } = await supabase.from("project_reports").delete().eq("id", id);
+  if (error) throw new PermissionError("Couldn't delete the report.");
+}
+
+const REPORT_IMAGES_BUCKET = "report-images";
+const isInline = (path) => typeof path === "string" && path.startsWith("data:");
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(new Error("Couldn't read the image."));
+    r.readAsDataURL(blob);
+  });
+}
+
+/** Store an already-compressed image Blob; returns its path (a storage path,
+ *  or the data URL itself when the report-images bucket isn't available). */
+export async function uploadReportImage(projectId, blob) {
+  if (reportBackend !== "extra") {
+    const path = `${projectId}/${crypto.randomUUID()}.jpg`;
+    const { error } = await supabase.storage.from(REPORT_IMAGES_BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: false });
+    if (!error) return path;
+    if (reportBackend === "table") throw new PermissionError(`Couldn't upload the image: ${error.message}`);
+  }
+  return blobToDataUrl(blob);
+}
+
+/** Display URLs keyed by path. Inline (data:) paths map to themselves. */
+export async function signReportImages(paths, expiresIn = 3600) {
+  const out = {};
+  const stored = [];
+  for (const p of new Set(paths.filter(Boolean))) {
+    if (isInline(p)) out[p] = p;
+    else stored.push(p);
+  }
+  if (stored.length) {
+    const { data, error } = await supabase.storage.from(REPORT_IMAGES_BUCKET).createSignedUrls(stored, expiresIn);
+    if (!error) for (const item of data ?? []) if (item.signedUrl && !item.error) out[item.path] = item.signedUrl;
+  }
+  return out;
+}
+
+export async function downloadReportImage(path) {
+  if (isInline(path)) return (await fetch(path)).blob();
+  const { data, error } = await supabase.storage.from(REPORT_IMAGES_BUCKET).download(path);
+  if (error) throw new Error(`Couldn't download an image (${path}).`);
+  return data; // Blob
+}
+
+/** Store any report file (e.g. a client template's base .docx); returns its path
+ *  — a storage path, or the data URL itself without the report-images bucket. */
+export async function uploadReportFile(projectId, blob, ext, contentType) {
+  const path = `${projectId}/files/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage.from(REPORT_IMAGES_BUCKET).upload(path, blob, { contentType, upsert: false });
+  if (!error) return path;
+  return blobToDataUrl(new Blob([blob], { type: contentType }));
+}
+
+/* ---------- client report templates (imported .docx) ----------
+   No table needed: each template is kept in the `extra.doc_templates` array of
+   the project it was imported on (so editing it needs edit rights on that
+   project), and listed for the whole program — any project in the program can
+   produce reports from it. The base .docx lives in report-images (or inline). */
+
+function templateFromStored(t, projectId, projectName) {
+  return { ...t, ownerProjectId: projectId, ownerProjectName: projectName };
+}
+
+export async function listReportTemplates(programId) {
+  // Only the doc_templates key — the rest of extra can be several MB.
+  const { data, error } = await supabase.from("projects").select("id, name, doc_templates:extra->doc_templates").eq("program_id", programId);
+  if (error) throw new PermissionError(`Couldn't load report templates: ${error.message}`);
+  const out = [];
+  for (const p of data ?? []) {
+    for (const t of Array.isArray(p.doc_templates) ? p.doc_templates : []) out.push(templateFromStored(t, p.id, p.name));
+  }
+  return out.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+}
+
+async function writeExtraTemplates(projectId, mutate) {
+  const { data, error } = await supabase.from("projects").select("extra").eq("id", projectId).single();
+  if (error) throw new PermissionError(`Couldn't load report templates: ${error.message}`);
+  const extra = data.extra ?? {};
+  const next = mutate(Array.isArray(extra.doc_templates) ? extra.doc_templates.map((t) => ({ ...t })) : []);
+  await assertWritten(
+    supabase.from("projects").update({ extra: { ...extra, doc_templates: next } }).eq("id", projectId).select("id"),
+    "the report template",
+  );
+}
+
+/** Insert or replace (by id) a template on its owner project. */
+export async function saveReportTemplate(projectId, template) {
+  const { ownerProjectId, ownerProjectName, ...stored } = template;
+  void ownerProjectId; void ownerProjectName;
+  const row = { ...stored, updatedAt: new Date().toISOString() };
+  await writeExtraTemplates(projectId, (list) => {
+    const i = list.findIndex((t) => t.id === row.id);
+    if (i >= 0) list[i] = row;
+    else list.push(row);
+    return list;
+  });
+  return templateFromStored(row, projectId, template.ownerProjectName);
+}
+
+export async function deleteReportTemplate(projectId, templateId) {
+  let removed = null;
+  await writeExtraTemplates(projectId, (list) => list.filter((t) => (t.id === templateId ? ((removed = t), false) : true)));
+  if (removed?.basePath && !isInline(removed.basePath)) {
+    await supabase.storage.from(REPORT_IMAGES_BUCKET).remove([removed.basePath]).catch(() => {});
+  }
 }

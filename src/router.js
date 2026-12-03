@@ -28,6 +28,9 @@ export function programTeamPath(programId) {
 export function programContactsPath(programId) {
   return `${programPath(programId)}/contacts`;
 }
+export function programCalendarPath(programId) {
+  return `${programPath(programId)}/calendar`;
+}
 export const PROJECT_PAGES = ["overview", "actions", "program", "risks", "decisions", "reports", "team", "samples"];
 export function projectPath(programId, projectId, page = "overview") {
   const suffix = page && page !== "overview" ? `/${page}` : "";
