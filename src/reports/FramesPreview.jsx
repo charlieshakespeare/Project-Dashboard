@@ -33,7 +33,7 @@ export default function FramesPreview({ render, deps, pageW = 794, pageH = 1123,
   }, deps);
   return (
     <div>
-      <div className="mb-2 text-[11px] text-gray-400">{error ? <span className="text-red-500">{error}</span> : `${pages} page${pages === 1 ? "" : "s"}${note ? ` · ${note}` : ""}`}</div>
+      <div className="mb-2 text-[0.6875rem] text-gray-400">{error ? <span className="text-red-500">{error}</span> : `${pages} page${pages === 1 ? "" : "s"}${note ? ` · ${note}` : ""}`}</div>
       <div ref={hostRef} />
     </div>
   );

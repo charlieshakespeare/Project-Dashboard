@@ -22,13 +22,60 @@ import {
 } from "../registers/registerModel.js";
 
 describe("register categories", () => {
-  it("exposes RFI, Variation, and Decisions & approvals categories", () => {
-    expect(REGISTER_CATEGORIES.map((c) => c.key)).toEqual(["rfi", "variations", "decisions"]);
+  it("exposes RFI, Variation, Decisions & approvals, and Shop drawing categories", () => {
+    expect(REGISTER_CATEGORIES.map((c) => c.key)).toEqual(["rfi", "variations", "decisions", "shop-drawings"]);
     expect(isValidRegisterCategory("rfi")).toBe(true);
     expect(isValidRegisterCategory("variations")).toBe(true);
     expect(isValidRegisterCategory("decisions")).toBe(true);
+    expect(isValidRegisterCategory("shop-drawings")).toBe(true);
     expect(isValidRegisterCategory("unknown")).toBe(false);
     expect(isValidRegisterCategory(null)).toBe(false);
+  });
+});
+
+describe("shop drawing register", () => {
+  const category = "shop-drawings";
+
+  it("starts with a blank drawing register and submission log", () => {
+    const workbook = createStarterWorkbook(category, "Test Project");
+    expect(workbook.fileName).toBe("Test Project-Shop-Drawing-Register.xlsx");
+    expect(workbook.sheets.map((sheet) => sheet.name)).toEqual(["Shop Drawing Register", "Submission Log"]);
+    expect(workbook.sheets[0].rows[0]).toContain("Next Action Due");
+    expect(workbook.sheets[1].rows[0]).toContain("Review Outcome");
+    expect(summarizeAllRegisters({ registerSheets: { [category]: workbook } }).shopDrawings.total).toBe(0);
+  });
+
+  it("uses the drawing table below an imported preamble even while the submission log is open", () => {
+    const workbook = {
+      activeSheet: 0,
+      sheets: [
+        { name: "Submission Log", rows: [["Submission Log"], ["Ref", "Package", "Item", "Review Outcome"], ["SD-01", "Steel", "Frame", "Approved"]] },
+        {
+          name: "SD Register",
+          rows: [
+            ["Project title"],
+            ["Report date", "2026-12-04"],
+            ["Ref", "Package", "Item", "Next Action Due", "Status"],
+            ["SD-01", "Steel", "Frame", "2026-12-03", "Overdue – In Review"],
+            ["SD-02", "Steel", "Stairs", "2026-12-03", "Approved with Comments"],
+          ],
+          styles: { "2,0": { bold: true } },
+        },
+      ],
+    };
+    const nowMs = new Date(2026, 11, 4, 12).getTime();
+    const summary = summarizeAllRegisters({ registerSheets: { [category]: workbook } }, nowMs);
+    expect(summary.byCategory[category]).toMatchObject({ total: 2, open: 1, overdue: 1 });
+
+    const calendarRows = extractSheetCalendarRows(workbook, { category, projectId: "p1", nowMs });
+    expect(calendarRows).toMatchObject([
+      { kind: "shop-drawing", title: "SD-01: Frame", dueDate: "2026-12-03", closed: false, urgency: "high", destination: { subPage: category } },
+      { kind: "shop-drawing", title: "SD-02: Stairs", closed: true },
+    ]);
+
+    const template = extractTemplateWorkbook(workbook, { category, blankRowCount: 1 });
+    expect(template.sheets[1].rows).toEqual([["Ref", "Package", "Item", "Next Action Due", "Status"], ["", "", "", "", ""]]);
+    expect(template.sheets[1].styles).toEqual({ "0,0": { bold: true } });
   });
 });
 

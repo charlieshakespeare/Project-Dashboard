@@ -450,7 +450,7 @@ export default function ScheduleBuilderPage({ project, programId, isAppAdmin, is
   const taskInfoLinks = taskInfoId ? buildTaskInfoLinks(effectiveState, orderInfo, taskInfoId) : null;
 
   return (
-    <div ref={containerRef} className="flex h-[calc(100vh-180px)] min-h-[420px] flex-col rounded-lg border border-gray-200 bg-white" tabIndex={-1}>
+    <div ref={containerRef} className="flex h-[calc(100vh-11.25rem)] min-h-[26.25rem] flex-col rounded-lg border border-gray-200 bg-white" tabIndex={-1}>
       <ScheduleToolbar
         schedules={schedules} activeScheduleId={activeScheduleId} onSelectSchedule={setActiveScheduleId} onSetPrimary={handleSetPrimary}
         canEdit={true} isEditing={isEditing} lockedByOther={lockedByOther} onToggleEdit={handleToggleEdit}

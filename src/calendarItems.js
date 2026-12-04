@@ -12,10 +12,11 @@ export const CALENDAR_ITEM_KINDS = {
   rfi: { key: "rfi", label: "RFI", short: "RFI" },
   variation: { key: "variation", label: "Variation", short: "VAR" },
   approval: { key: "approval", label: "Approval", short: "Approval" },
+  "shop-drawing": { key: "shop-drawing", label: "Shop drawing", short: "Drawing" },
   risk: { key: "risk", label: "Key risk", short: "Risk" },
 };
 
-export const CALENDAR_KIND_ORDER = ["action", "rfi", "variation", "approval", "risk"];
+export const CALENDAR_KIND_ORDER = ["action", "rfi", "variation", "approval", "shop-drawing", "risk"];
 
 const APPROVAL_STATUS_LABELS = {
   not_started: "Not started",
@@ -53,8 +54,8 @@ export function getMyContactMatcher(contacts = [], currentUser = null) {
 }
 
 /**
- * Collects all assignable items across projects (actions, RFIs, variations,
- * approvals, and assigned key risks) into a uniform calendar/priority shape.
+ * Collects actions, register entries, approvals, and assigned key risks
+ * into a uniform calendar/priority shape across projects.
  */
 export function collectCalendarItems(projects = [], nowMs = Date.now()) {
   const items = [];

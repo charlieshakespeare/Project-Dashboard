@@ -6,7 +6,8 @@ import { templateReportType, startTemplateReport } from "./templateModel.js";
 import PsrEditor, { TestModeNotice } from "./PsrEditor.jsx";
 import TemplateReportEditor from "./TemplateReportEditor.jsx";
 import TemplateBuilder from "./TemplateBuilder.jsx";
-import { PrimaryBtn, SmallBtn, LinkBtn, BackLink, StatusPill, MonthStrip } from "./editorParts.jsx";
+import { AI_TEMPLATE_PROVIDERS, reportTemplateAiSections, applyTemplateSuggestions } from "./aiTemplateImport.js";
+import { inputCls, PrimaryBtn, SmallBtn, LinkBtn, BackLink, StatusPill, MonthStrip } from "./editorParts.jsx";
 
 const TPL_EDIT_RE = /^t-(.+)-edit$/;
 const TPL_RE = /^t-(.+?)(?:-(\d{4}-\d{2}))?$/;
@@ -85,7 +86,7 @@ export default function ReportsHub({ project, programId, subPage, onNavigate, no
 
   if (subPage === "import") {
     return (
-      <TemplateImport project={project} notify={notify} onCancel={() => onNavigate(null)}
+      <TemplateImport key={project.id} project={project} notify={notify} onCancel={() => onNavigate(null)}
         onSaved={async (t) => { await loadTemplates(); onNavigate(`t-${t.id}`); }} />
     );
   }
@@ -130,7 +131,7 @@ export default function ReportsHub({ project, programId, subPage, onNavigate, no
         reports={tplReports.reports} loadError={tplReports.error} notify={notify} reload={tplReports.load}
         onBack={() => onNavigate(null)}
         onOpen={(r) => onNavigate(`t-${activeTemplate.id}-${r.period.slice(0, 7)}`)}
-        extra={<SmallBtn onClick={() => onNavigate(`t-${activeTemplate.id}-edit`)}><Settings2 size={13} /> Edit template</SmallBtn>}
+        extra={<SmallBtn onClick={() => onNavigate(`t-${activeTemplate.id}-edit`)}><Settings2 size="0.8125rem" /> Edit template</SmallBtn>}
         create={async (chosen, prev) => {
           const content = startTemplateReport(activeTemplate, project, chosen, prev);
           await db.insertProjectReport(project.id, templateReportType(activeTemplate.id), chosen, content);
@@ -194,23 +195,23 @@ export default function ReportsHub({ project, programId, subPage, onNavigate, no
           return (
             <div key={t.key} role="button" tabIndex={0} onClick={t.go} onKeyDown={(e) => { if (e.key === "Enter") t.go(); }}
               className="group flex cursor-pointer flex-wrap items-center gap-x-6 gap-y-3 px-5 py-4 hover:bg-gray-50/70 focus-visible:outline-2 focus-visible:outline-gray-400">
-              <div className="min-w-[220px] flex-1">
+              <div className="min-w-[13.75rem] flex-1">
                 <div className="xb-head text-sm text-gray-900">{t.title}</div>
                 <div className="mt-0.5 text-xs text-gray-500">
                   {t.detail}
                   {t.reports == null ? "" : latest ? <> — latest {periodLabel(latest.period)} <StatusPill issued={latest.status === "issued"} /></> : " — no reports yet"}
                 </div>
               </div>
-              {t.reports == null ? <Loader2 size={14} className="animate-spin text-gray-300" />
+              {t.reports == null ? <Loader2 size="0.875rem" className="animate-spin text-gray-300" />
                 : <MonthStrip reports={t.reports} through={next > thisMonth ? next : thisMonth} onOpen={t.open} />}
-              <ChevronRight size={16} className="text-gray-300 group-hover:text-gray-600" />
+              <ChevronRight size="1rem" className="text-gray-300 group-hover:text-gray-600" />
             </div>
           );
         })}
       </div>
       {psr.error && <p className="mt-2 text-xs text-red-600">{psr.error}</p>}
       {tplError && <p className="mt-2 text-xs text-red-600">{tplError}</p>}
-      <p className="mt-2 flex items-center gap-3 text-[11px] text-gray-400">
+      <p className="mt-2 flex items-center gap-3 text-[0.6875rem] text-gray-400">
         <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: "#92D050" }} /> Issued</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm border border-gray-400 bg-white" /> Draft</span>
         <span className="inline-flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-sm border border-gray-200 bg-gray-50" /> Not started</span>
@@ -231,7 +232,7 @@ function AddOption({ icon: Icon, title, desc, onClick }) {
   return (
     <button type="button" onClick={onClick}
       className="flex items-start gap-3 rounded-lg border border-dashed border-gray-300 px-4 py-3.5 text-left hover:border-gray-400 hover:bg-white focus-visible:outline-2 focus-visible:outline-gray-400">
-      <Icon size={18} className="mt-0.5 shrink-0 text-gray-400" />
+      <Icon size="1.125rem" className="mt-0.5 shrink-0 text-gray-400" />
       <span>
         <span className="xb-head block text-sm text-gray-800">{title}</span>
         <span className="mt-0.5 block text-xs leading-relaxed text-gray-500">{desc}</span>
@@ -241,7 +242,7 @@ function AddOption({ icon: Icon, title, desc, onClick }) {
 }
 
 function Loading() {
-  return <div className="flex items-center gap-2 py-6 text-sm text-gray-400"><Loader2 size={15} className="animate-spin" /> Loading reports…</div>;
+  return <div className="flex items-center gap-2 py-6 text-sm text-gray-400"><Loader2 size="0.9375rem" className="animate-spin" /> Loading reports…</div>;
 }
 
 function Missing({ what, onBack }) {
@@ -307,11 +308,11 @@ function ReportList({ title, subtitle, reports, loadError, notify, reload, onBac
             <div className="flex flex-col items-end gap-1.5">
               {taken ? (
                 <PrimaryBtn onClick={() => onOpen(reports.find((r) => r.period.slice(0, 7) === chosen.slice(0, 7)))}>
-                  <PenLine size={13} /> Open {periodLabel(chosen)}
+                  <PenLine size="0.8125rem" /> Open {periodLabel(chosen)}
                 </PrimaryBtn>
               ) : (
                 <PrimaryBtn onClick={start} busy={creating}>
-                  {!creating && <CalendarDays size={13} />} Start {periodLabel(chosen)} report
+                  {!creating && <CalendarDays size="0.8125rem" />} Start {periodLabel(chosen)} report
                 </PrimaryBtn>
               )}
               {picking ? (
@@ -342,15 +343,15 @@ function ReportList({ title, subtitle, reports, loadError, notify, reload, onBac
         {reports.map((r) => (
           <div key={r.id} className="group flex items-center gap-3 px-5 py-3 hover:bg-gray-50/70">
             <button type="button" onClick={() => onOpen(r)} className="flex flex-1 items-center gap-3 text-left focus-visible:outline-2 focus-visible:outline-gray-400">
-              <span className="min-w-[140px] text-sm text-gray-900">{periodLabel(r.period)}</span>
+              <span className="min-w-[8.75rem] text-sm text-gray-900">{periodLabel(r.period)}</span>
               <StatusPill issued={r.status === "issued"} />
               <span className="text-xs text-gray-400">Edited {new Date(r.updatedAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })}</span>
             </button>
             {r.status !== "issued" && (
               <button type="button" onClick={() => remove(r)} title="Delete this draft" aria-label={`Delete the ${periodLabel(r.period)} draft`}
-                className="rounded p-1 text-gray-300! opacity-0 hover:text-red-600! focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size={14} /></button>
+                className="rounded p-1 text-gray-300! opacity-0 hover:text-red-600! focus-visible:opacity-100 group-hover:opacity-100"><Trash2 size="0.875rem" /></button>
             )}
-            <ChevronRight size={15} className="text-gray-300" />
+            <ChevronRight size="0.9375rem" className="text-gray-300" />
           </div>
         ))}
       </div>
@@ -361,35 +362,69 @@ function ReportList({ title, subtitle, reports, loadError, notify, reload, onBac
 /** Pick a .docx, run the importer, then hand over to the builder to review and save. */
 function TemplateImport({ project, notify, onCancel, onSaved }) {
   const [draft, setDraft] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [file, setFile] = useState(null);
+  const [provider, setProvider] = useState("openai");
+  const [apiKey, setApiKey] = useState("");
+  const [progress, setProgress] = useState("");
   const [over, setOver] = useState(false);
   const [error, setError] = useState("");
   const input = useRef(null);
+  const busy = Boolean(progress);
+  const selectedProvider = AI_TEMPLATE_PROVIDERS[provider];
 
-  const pick = async (file) => {
-    if (!file) return;
-    if (!/\.docx$/i.test(file.name)) { setError("That isn't a .docx file. Older .doc files need to be saved as .docx in Word first."); return; }
-    setBusy(true);
+  const pick = (selected) => {
+    if (!selected || busy) return;
+    setFile(null);
+    if (!/\.docx$/i.test(selected.name)) { setError("Choose a .docx file. Older .doc files can be saved as .docx in Word."); return; }
+    setFile(selected);
     setError("");
+  };
+
+  const importDocument = async (useAi) => {
+    if (!file || busy || (useAi && !apiKey.trim())) return;
+    setProgress("Reading the Word document…");
+    setError("");
+    let imported;
     try {
       const { importDocxTemplate } = await import("./docxTemplateImport.js");
-      setDraft(await importDocxTemplate(await file.arrayBuffer(), { projectId: project.id }));
+      imported = await importDocxTemplate(await file.arrayBuffer(), { projectId: project.id });
+      if (useAi) {
+        const sections = reportTemplateAiSections(imported.template);
+        if (!sections.length) {
+          imported.importNote = "There were no sections with monthly settings to analyse. Review the imported template below.";
+        } else {
+          if (sections.length > 60) throw new Error("AI import supports up to 60 editable sections per document. You can import this document without AI.");
+          setProgress(`Getting suggestions from ${selectedProvider.label}…`);
+          const suggestions = await db.suggestReportTemplate({ projectId: project.id, provider, apiKey: apiKey.trim(), sections });
+          const { template, suggestedSettings } = applyTemplateSuggestions(imported.template, sections, suggestions);
+          const changed = Object.keys(suggestedSettings).length;
+          imported = {
+            ...imported, template, suggestedSettings,
+            importNote: changed
+              ? `${selectedProvider.label} suggested monthly settings for ${changed} ${changed === 1 ? "section" : "sections"}. Review them before saving.`
+              : `${selectedProvider.label} reviewed the monthly settings. Check them before saving.`,
+          };
+        }
+      }
+      setApiKey("");
+      setDraft(imported);
     } catch (e) {
-      setError(`Couldn't read ${file.name}: ${e.message}`);
+      setError(imported ? e.message : `Couldn't read ${file.name}: ${e.message}`);
     } finally {
-      setBusy(false);
+      setProgress("");
     }
   };
 
   if (draft) {
     return <TemplateBuilder template={draft.template} base={draft.base} seedImages={draft.seedImages} warnings={draft.warnings}
+      importNote={draft.importNote} suggestedSettings={draft.suggestedSettings}
       project={project} notify={notify} onCancel={() => setDraft(null)} onSaved={onSaved} />;
   }
 
   const steps = [
     [Upload, "Upload a recent report", "A finished one in the client's format works best — its text and photos become the starting point."],
     [ListChecks, "Check the sections", "Rename, reorder or remove sections, and choose what each one starts with each month."],
-    [PenLine, "Write reports from it", "Every project in the program can use it. Export to Word in the client's exact format, or to PDF."],
+    [PenLine, "Write reports from it", "Every project in the program can use it. Export to Word or PDF."],
   ];
 
   return (
@@ -398,33 +433,57 @@ function TemplateImport({ project, notify, onCancel, onSaved }) {
       <h1 className="xb-head text-lg text-gray-900">Use a client's Word template</h1>
       <p className="mt-0.5 mb-5 text-sm text-gray-500">Turn a report the client already uses into a monthly report you can fill in from the dashboard.</p>
 
-      <div
-        role="button" tabIndex={0}
-        onKeyDown={(e) => { if ((e.key === "Enter" || e.key === " ") && !busy) { e.preventDefault(); input.current?.click(); } }}
-        onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      <button type="button" disabled={busy}
+        onDragOver={(e) => { e.preventDefault(); if (!busy) setOver(true); }} onDragLeave={() => setOver(false)}
         onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files?.[0]); }}
-        onClick={() => !busy && input.current?.click()}
-        className={`flex cursor-pointer flex-col items-center rounded-lg border-2 border-dashed px-6 py-12 text-center focus-visible:outline-2 focus-visible:outline-gray-400 ${over ? "border-gray-500 bg-gray-50" : "border-gray-300 bg-white hover:border-gray-400"}`}>
-        {busy ? <Loader2 size={22} className="mb-2 animate-spin text-gray-400" /> : <FileUp size={22} className="mb-2 text-gray-400" />}
-        <span className="xb-head text-sm text-gray-800">{busy ? "Reading the document…" : "Drop a Word document here"}</span>
-        {!busy && <span className="mt-1 text-xs text-gray-500">or click to choose a .docx file</span>}
-        <input ref={input} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; pick(f); }} />
+        onClick={() => input.current?.click()}
+        className={`flex w-full min-w-0 cursor-pointer flex-col items-center rounded-lg border-2 border-dashed px-6 py-8 text-center focus-visible:outline-2 focus-visible:outline-gray-400 disabled:cursor-default ${over ? "border-gray-500 bg-gray-50" : "border-gray-300 bg-white hover:border-gray-400"}`}>
+        <FileUp size="1.375rem" className="mb-2 text-gray-400" />
+        <span className="xb-head max-w-full break-all text-sm text-gray-800">{file?.name || "Drop a Word document here"}</span>
+        <span className="mt-1 text-xs text-gray-500">{file ? "Click to choose a different file" : "or click to choose a .docx file"}</span>
+      </button>
+      <input ref={input} type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="hidden"
+        onChange={(e) => { const selected = e.target.files?.[0]; e.target.value = ""; pick(selected); }} />
+
+      <div className="mt-4 rounded-lg border border-gray-200 bg-white p-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-gray-700">
+            AI provider
+            <select className={`${inputCls} mt-1`} value={provider} disabled={busy}
+              onChange={(e) => { setProvider(e.target.value); setApiKey(""); setError(""); }}>
+              {Object.entries(AI_TEMPLATE_PROVIDERS).map(([id, option]) => <option key={id} value={id}>{option.label}</option>)}
+            </select>
+          </label>
+          <label className="text-xs font-semibold text-gray-700">
+            API key
+            <input type="password" className={`${inputCls} mt-1`} value={apiKey}
+              onChange={(e) => { setApiKey(e.target.value); setError(""); }} aria-describedby="report-ai-details"
+              autoComplete="off" spellCheck={false} maxLength={1024} disabled={busy} />
+          </label>
+        </div>
+        <p id="report-ai-details" className="mt-2 text-xs text-gray-500">
+          AI import sends section headings and table column names to your selected provider. The dashboard does not save the key. {" "}
+          <a className="underline" href={selectedProvider.keyUrl} target="_blank" rel="noreferrer">Get an API key</a>
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <PrimaryBtn onClick={() => importDocument(true)} busy={busy} disabled={!file || !apiKey.trim()}>Import with AI</PrimaryBtn>
+          <SmallBtn onClick={() => importDocument(false)} disabled={!file || busy}>Import without AI</SmallBtn>
+          {progress && <span role="status" className="text-xs text-gray-600">{progress}</span>}
+        </div>
       </div>
-      {error && <p className="mt-3 rounded-md border border-red-100 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+      {error && <p role="alert" className="mt-3 rounded-md border border-red-100 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
 
       <ol className="mt-6 grid gap-4 sm:grid-cols-3">
         {steps.map(([, title, desc], i) => (
           <li key={title} className="text-xs leading-relaxed text-gray-500">
             <span className="mb-1.5 flex items-center gap-1.5 text-gray-800">
-              <span className="xb-head flex h-5 w-5 items-center justify-center rounded-full bg-gray-100 text-[11px] text-gray-600">{i + 1}</span>
+              <span className="xb-head flex h-5 w-5 items-center justify-center rounded-full bg-gray-100 text-[0.6875rem] text-gray-600">{i + 1}</span>
               <span className="xb-head">{title}</span>
             </span>
             {desc}
           </li>
         ))}
       </ol>
-      <p className="mt-6 text-[11px] text-gray-400">The document is read in your browser and isn't sent to any outside service.</p>
     </div>
   );
 }

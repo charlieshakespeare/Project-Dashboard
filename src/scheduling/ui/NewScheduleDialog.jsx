@@ -27,12 +27,12 @@ export function NewScheduleDialog({ onCancel, onCreate }) {
         <div className="xb-head text-sm text-black mb-3">New schedule</div>
         <div className="space-y-3">
           <label className="block">
-            <span className="text-[11px] text-gray-400">Name</span>
+            <span className="text-[0.6875rem] text-gray-400">Name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Untitled schedule"
               className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:border-gray-400" />
           </label>
           <label className="block">
-            <span className="text-[11px] text-gray-400">Kind</span>
+            <span className="text-[0.6875rem] text-gray-400">Kind</span>
             <select value={kind} onChange={(e) => setKind(e.target.value)}
               className="mt-1 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-sm outline-none">
               <option value="xburo">XBuro</option>
@@ -40,11 +40,11 @@ export function NewScheduleDialog({ onCancel, onCreate }) {
             </select>
           </label>
           <label className="block">
-            <span className="text-[11px] text-gray-400">Start date</span>
+            <span className="text-[0.6875rem] text-gray-400">Start date</span>
             <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)}
               className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none" />
           </label>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[0.6875rem] text-gray-400">
             Starts with the built-in Mon–Fri, 8–12 &amp; 1–5 calendar — set up a real one from the toolbar's Calendars button once the schedule is created.
           </p>
           {error && <p className="text-xs text-red-500">{error}</p>}

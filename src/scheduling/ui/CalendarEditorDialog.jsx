@@ -38,7 +38,7 @@ function WeeklyPatternEditor({ week, onSetWeek, disabled }) {
       <div className="mb-2 flex flex-wrap gap-1.5">
         {Object.entries(PRESET_LABELS).map(([key, label]) => (
           <button key={key} disabled={disabled} onClick={() => { setError(""); onSetWeek(WEEK_PRESETS[key]); }}
-            className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+            className="rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50 disabled:opacity-40">
             {label}
           </button>
         ))}
@@ -54,29 +54,29 @@ function WeeklyPatternEditor({ week, onSetWeek, disabled }) {
                   <span key={i} className="flex items-center gap-1 rounded border border-gray-200 bg-gray-50 px-1.5 py-0.5">
                     <input type="time" disabled={disabled} value={minToTime(iv.from)}
                       onChange={(e) => commit(n, intervals.map((x, xi) => xi === i ? { ...x, from: timeToMin(e.target.value) } : x))}
-                      className="w-[76px] bg-transparent text-[11px] outline-none disabled:text-gray-400" />
+                      className="w-[4.75rem] bg-transparent text-[0.6875rem] outline-none disabled:text-gray-400" />
                     <span className="text-gray-300">–</span>
                     <input type="time" disabled={disabled} value={minToTime(iv.to)}
                       onChange={(e) => commit(n, intervals.map((x, xi) => xi === i ? { ...x, to: timeToMin(e.target.value) } : x))}
-                      className="w-[76px] bg-transparent text-[11px] outline-none disabled:text-gray-400" />
+                      className="w-[4.75rem] bg-transparent text-[0.6875rem] outline-none disabled:text-gray-400" />
                     {!disabled && (
-                      <button onClick={() => commit(n, intervals.filter((_, xi) => xi !== i))} className="text-gray-400 hover:text-red-500"><X size={11} /></button>
+                      <button onClick={() => commit(n, intervals.filter((_, xi) => xi !== i))} className="text-gray-400 hover:text-red-500"><X size="0.6875rem" /></button>
                     )}
                   </span>
                 ))}
                 {!disabled && (
                   <button onClick={() => commit(n, [...intervals, { from: 9 * 60, to: 17 * 60 }])}
-                    className="rounded border border-dashed border-gray-300 px-1.5 py-0.5 text-[11px] text-gray-400 hover:border-gray-400 hover:text-gray-600">
-                    <Plus size={10} className="inline" /> Interval
+                    className="rounded border border-dashed border-gray-300 px-1.5 py-0.5 text-[0.6875rem] text-gray-400 hover:border-gray-400 hover:text-gray-600">
+                    <Plus size="0.625rem" className="inline" /> Interval
                   </button>
                 )}
-                {intervals.length === 0 && <span className="text-[11px] text-gray-300">Non-working</span>}
+                {intervals.length === 0 && <span className="text-[0.6875rem] text-gray-300">Non-working</span>}
               </div>
             </div>
           );
         })}
       </div>
-      {error && <p className="mt-1.5 text-[11px] text-red-500">{error}</p>}
+      {error && <p className="mt-1.5 text-[0.6875rem] text-red-500">{error}</p>}
     </div>
   );
 }
@@ -108,40 +108,40 @@ function ExceptionsEditor({ exceptions, onAdd, onUpdate, onDelete, disabled }) {
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded border border-gray-200 bg-white px-1.5 py-1 text-[11px] text-gray-600 outline-none">
+        <select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded border border-gray-200 bg-white px-1.5 py-1 text-[0.6875rem] text-gray-600 outline-none">
           <option value="all">All years</option>
           {years.map((y) => <option key={y} value={y}>{y}</option>)}
         </select>
-        {!disabled && !draft && <button onClick={startAdd} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50"><Plus size={11} /> Add exception</button>}
+        {!disabled && !draft && <button onClick={startAdd} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50"><Plus size="0.6875rem" /> Add exception</button>}
       </div>
 
       {draft && (
         <div className="mb-2 rounded border border-gray-200 bg-gray-50 p-2">
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+          <div className="grid grid-cols-2 gap-1.5 text-[0.6875rem]">
             <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Name" className="col-span-2 rounded border border-gray-200 px-1.5 py-1 outline-none" />
             <input type="date" value={draft.startDate} onChange={(e) => setDraft({ ...draft, startDate: e.target.value })} className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
             <input type="date" value={draft.endDate} onChange={(e) => setDraft({ ...draft, endDate: e.target.value })} className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
             <label className="col-span-2 flex items-center gap-1.5 text-gray-600"><input type="checkbox" checked={draft.working} onChange={(e) => setDraft({ ...draft, working: e.target.checked })} /> Working day (override)</label>
           </div>
-          {error && <p className="mt-1 text-[11px] text-red-500">{error}</p>}
+          {error && <p className="mt-1 text-[0.6875rem] text-red-500">{error}</p>}
           <div className="mt-1.5 flex justify-end gap-1.5">
-            <button onClick={() => setDraft(null)} className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 hover:bg-white">Cancel</button>
-            <button onClick={save} className="xb-head rounded px-2 py-0.5 text-[11px] text-black" style={{ background: ACCENT }}>Save</button>
+            <button onClick={() => setDraft(null)} className="rounded border border-gray-200 px-2 py-0.5 text-[0.6875rem] text-gray-600 hover:bg-white">Cancel</button>
+            <button onClick={save} className="xb-head rounded px-2 py-0.5 text-[0.6875rem] text-black" style={{ background: ACCENT }}>Save</button>
           </div>
         </div>
       )}
 
       <div className="max-h-48 overflow-y-auto rounded border border-gray-200">
         {visible.length === 0 ? (
-          <div className="px-2 py-3 text-center text-[11px] text-gray-300">No exceptions{yearFilter !== "all" ? ` in ${yearFilter}` : ""}.</div>
+          <div className="px-2 py-3 text-center text-[0.6875rem] text-gray-300">No exceptions{yearFilter !== "all" ? ` in ${yearFilter}` : ""}.</div>
         ) : visible.map((e) => (
-          <div key={e.id} className="flex items-center justify-between border-b border-gray-100 px-2 py-1 text-[11px] last:border-b-0">
+          <div key={e.id} className="flex items-center justify-between border-b border-gray-100 px-2 py-1 text-[0.6875rem] last:border-b-0">
             <button disabled={disabled} onClick={() => startEdit(e)} className="flex-1 truncate text-left hover:underline disabled:no-underline">
               <span className={e.working ? "text-gray-700" : "text-gray-500"}>{e.name || "(unnamed)"}</span>
               <span className="ml-2 text-gray-300">{e.start_date === e.end_date ? e.start_date : `${e.start_date} – ${e.end_date}`}</span>
-              {e.working && <span className="ml-1.5 rounded bg-green-50 px-1 text-[10px] text-green-700">working</span>}
+              {e.working && <span className="ml-1.5 rounded bg-green-50 px-1 text-[0.625rem] text-green-700">working</span>}
             </button>
-            {!disabled && <button onClick={() => onDelete(e.id)} className="ml-2 text-gray-300 hover:text-red-500"><Trash2 size={12} /></button>}
+            {!disabled && <button onClick={() => onDelete(e.id)} className="ml-2 text-gray-300 hover:text-red-500"><Trash2 size="0.75rem" /></button>}
           </div>
         ))}
       </div>
@@ -174,8 +174,8 @@ function HolidayPicker({ existingExceptions, onAddMany, disabled }) {
 
   return (
     <div className="rounded border border-gray-200 p-2">
-      <div className="mb-1.5 text-[11px] font-medium text-gray-600">Add Queensland public holidays</div>
-      <div className="mb-1.5 flex flex-wrap gap-2 text-[11px] text-gray-600">
+      <div className="mb-1.5 text-[0.6875rem] font-medium text-gray-600">Add Queensland public holidays</div>
+      <div className="mb-1.5 flex flex-wrap gap-2 text-[0.6875rem] text-gray-600">
         {HOLIDAY_YEARS.map((y) => (
           <label key={y} className="flex items-center gap-1">
             <input type="checkbox" disabled={disabled} checked={years.has(y)}
@@ -183,20 +183,20 @@ function HolidayPicker({ existingExceptions, onAddMany, disabled }) {
           </label>
         ))}
       </div>
-      <select value={locality} disabled={disabled} onChange={(e) => setLocality(e.target.value)} className="mb-1.5 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-[11px] outline-none">
+      <select value={locality} disabled={disabled} onChange={(e) => setLocality(e.target.value)} className="mb-1.5 w-full rounded border border-gray-200 bg-white px-1.5 py-1 text-[0.6875rem] outline-none">
         <option value="">No show day</option>
         {showDayLocalities().map((l) => <option key={l} value={l}>{l === "ekka" ? "Brisbane Ekka" : "Dalby/Chinchilla"}</option>)}
       </select>
-      <p className="mb-1.5 text-[10px] text-gray-400">Source: {source.source} (retrieved {source.retrievedAt}). 2030 isn't gazetted yet. Show-day dates aren't loaded yet — the locality list is ready for when they are.</p>
+      <p className="mb-1.5 text-[0.625rem] text-gray-400">Source: {source.source} (retrieved {source.retrievedAt}). 2030 isn't gazetted yet. Show-day dates aren't loaded yet — the locality list is ready for when they are.</p>
 
       {!preview ? (
-        <button disabled={disabled || years.size === 0} onClick={doPreview} className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Preview</button>
+        <button disabled={disabled || years.size === 0} onClick={doPreview} className="rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Preview</button>
       ) : (
         <div>
-          <p className="text-[11px] text-gray-600">{preview.toAdd.length} to add, {preview.duplicates.length} already present (skipped).</p>
+          <p className="text-[0.6875rem] text-gray-600">{preview.toAdd.length} to add, {preview.duplicates.length} already present (skipped).</p>
           <div className="mt-1 flex gap-1.5">
-            <button onClick={() => setPreview(null)} className="rounded border border-gray-200 px-2 py-0.5 text-[11px] text-gray-600 hover:bg-white">Cancel</button>
-            <button disabled={preview.toAdd.length === 0} onClick={confirm} className="xb-head rounded px-2 py-0.5 text-[11px] text-black disabled:opacity-40" style={{ background: ACCENT }}>Confirm add</button>
+            <button onClick={() => setPreview(null)} className="rounded border border-gray-200 px-2 py-0.5 text-[0.6875rem] text-gray-600 hover:bg-white">Cancel</button>
+            <button disabled={preview.toAdd.length === 0} onClick={confirm} className="xb-head rounded px-2 py-0.5 text-[0.6875rem] text-black disabled:opacity-40" style={{ background: ACCENT }}>Confirm add</button>
           </div>
         </div>
       )}
@@ -216,13 +216,13 @@ function ShutdownAdder({ onAdd, disabled }) {
   const [endDate, setEndDate] = useState(def.endDate);
   return (
     <div className="rounded border border-gray-200 p-2">
-      <div className="mb-1.5 text-[11px] font-medium text-gray-600">Add shutdown</div>
-      <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+      <div className="mb-1.5 text-[0.6875rem] font-medium text-gray-600">Add shutdown</div>
+      <div className="grid grid-cols-3 gap-1.5 text-[0.6875rem]">
         <input value={name} disabled={disabled} onChange={(e) => setName(e.target.value)} className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
         <input type="date" value={startDate} disabled={disabled} onChange={(e) => setStartDate(e.target.value)} className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
         <input type="date" value={endDate} disabled={disabled} onChange={(e) => setEndDate(e.target.value)} className="rounded border border-gray-200 px-1.5 py-1 outline-none" />
       </div>
-      <button disabled={disabled} onClick={() => onAdd({ startDate, endDate, name })} className="mt-1.5 rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Add</button>
+      <button disabled={disabled} onClick={() => onAdd({ startDate, endDate, name })} className="mt-1.5 rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Add</button>
     </div>
   );
 }
@@ -236,10 +236,10 @@ function RdoAdder({ onAddDates, disabled }) {
   }
   return (
     <div className="rounded border border-gray-200 p-2">
-      <div className="mb-1.5 text-[11px] font-medium text-gray-600">Add RDO calendar</div>
+      <div className="mb-1.5 text-[0.6875rem] font-medium text-gray-600">Add RDO calendar</div>
       <textarea value={text} disabled={disabled} onChange={(e) => setText(e.target.value)} rows={2} placeholder="Paste dates, one per line or comma-separated (YYYY-MM-DD)"
-        className="w-full rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none" />
-      <button disabled={disabled || !text.trim()} onClick={add} className="mt-1.5 rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Add</button>
+        className="w-full rounded border border-gray-200 px-1.5 py-1 text-[0.6875rem] outline-none" />
+      <button disabled={disabled || !text.trim()} onClick={add} className="mt-1.5 rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50 disabled:opacity-40">Add</button>
     </div>
   );
 }
@@ -251,10 +251,10 @@ function MonthNav({ calendar }) {
   }
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between text-[11px] text-gray-500">
-        <button onClick={() => shift(-1)} className="hover:text-gray-800"><ChevronLeft size={14} /></button>
+      <div className="mb-1 flex items-center justify-between text-[0.6875rem] text-gray-500">
+        <button onClick={() => shift(-1)} className="hover:text-gray-800"><ChevronLeft size="0.875rem" /></button>
         <span>{cursor.year}-{String(cursor.month).padStart(2, "0")}</span>
-        <button onClick={() => shift(1)} className="hover:text-gray-800"><ChevronRight size={14} /></button>
+        <button onClick={() => shift(1)} className="hover:text-gray-800"><ChevronRight size="0.875rem" /></button>
       </div>
       <MonthPreview calendar={calendar} year={cursor.year} month={cursor.month} />
     </div>
@@ -277,11 +277,11 @@ function ScheduleCalendarTab({ state, dispatch, canEdit, onToast }) {
   if (!calendar) {
     return (
       <div className="rounded border border-dashed border-gray-300 p-4 text-center">
-        <p className="mb-2 text-[11px] text-gray-400">This schedule has no calendar yet — pick a starting pattern (editable afterwards).</p>
+        <p className="mb-2 text-[0.6875rem] text-gray-400">This schedule has no calendar yet — pick a starting pattern (editable afterwards).</p>
         <div className="flex justify-center gap-1.5">
           {Object.entries(PRESET_LABELS).map(([key, label]) => (
             <button key={key} disabled={!canEdit} onClick={() => run(makeSetWeekPatternCommand(state, WEEK_PRESETS[key]))}
-              className="xb-head rounded px-2.5 py-1.5 text-[11px] text-black disabled:opacity-40" style={{ background: ACCENT }}>
+              className="xb-head rounded px-2.5 py-1.5 text-[0.6875rem] text-black disabled:opacity-40" style={{ background: ACCENT }}>
               {label}
             </button>
           ))}
@@ -295,13 +295,13 @@ function ScheduleCalendarTab({ state, dispatch, canEdit, onToast }) {
   return (
     <div className="space-y-4">
       <section>
-        <div className="mb-1 text-[11px] font-medium text-gray-500">Weekly pattern</div>
+        <div className="mb-1 text-[0.6875rem] font-medium text-gray-500">Weekly pattern</div>
         <WeeklyPatternEditor week={calendar.week} disabled={!canEdit}
           onSetWeek={(week) => run(makeSetWeekPatternCommand(state, week, { name: calendar.name }))} />
       </section>
       <div className="grid grid-cols-2 gap-4">
         <section>
-          <div className="mb-1 text-[11px] font-medium text-gray-500">Exceptions</div>
+          <div className="mb-1 text-[0.6875rem] font-medium text-gray-500">Exceptions</div>
           <ExceptionsEditor exceptions={exceptions} disabled={!canEdit}
             onAdd={(patch) => run(makeAddExceptionCommand(state, calendarId, patch))}
             onUpdate={(id, patch) => run(makeUpdateExceptionCommand(state, id, patch))}
@@ -309,7 +309,7 @@ function ScheduleCalendarTab({ state, dispatch, canEdit, onToast }) {
           />
         </section>
         <section>
-          <div className="mb-1 text-[11px] font-medium text-gray-500">Preview</div>
+          <div className="mb-1 text-[0.6875rem] font-medium text-gray-500">Preview</div>
           <MonthNav calendar={engineCalendar} />
         </section>
       </div>
@@ -405,12 +405,12 @@ function TemplatesTab({ state, dispatch, canEdit, programId, isAppAdmin, isProgr
     return map;
   }, [state.calendars]);
 
-  if (templates === null) return <div className="p-3 text-[11px] text-gray-400">Loading templates…</div>;
+  if (templates === null) return <div className="p-3 text-[0.6875rem] text-gray-400">Loading templates…</div>;
 
   return (
     <div className="space-y-3">
       {diffPreview && (
-        <div className="rounded border border-amber-200 bg-amber-50 p-2 text-[11px]">
+        <div className="rounded border border-amber-200 bg-amber-50 p-2 text-[0.6875rem]">
           <p className="mb-1 font-medium text-amber-800">Update from "{diffPreview.template.name}"</p>
           {diffPreview.toAdd.length > 0 && <p className="text-amber-700">+ Add: {diffPreview.toAdd.map((e) => e.name).join(", ")}</p>}
           {diffPreview.toRemove.length > 0 && <p className="text-amber-700">− Remove: {diffPreview.toRemove.map((e) => e.name).join(", ")}</p>}
@@ -422,34 +422,34 @@ function TemplatesTab({ state, dispatch, canEdit, programId, isAppAdmin, isProgr
       )}
 
       <div className="flex gap-1.5">
-        {isAppAdmin && <button onClick={() => setCreatingScope("global")} className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50">New global template</button>}
-        {(isAppAdmin || isProgramLead) && <button onClick={() => setCreatingScope("program")} className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-gray-50">New program template</button>}
+        {isAppAdmin && <button onClick={() => setCreatingScope("global")} className="rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50">New global template</button>}
+        {(isAppAdmin || isProgramLead) && <button onClick={() => setCreatingScope("program")} className="rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-gray-50">New program template</button>}
       </div>
       {creatingScope && (
         <div className="flex gap-1.5">
           <input autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Template name"
-            className="flex-1 rounded border border-gray-200 px-1.5 py-1 text-[11px] outline-none" />
-          <button onClick={createTemplate} className="xb-head rounded px-2 py-1 text-[11px] text-black" style={{ background: ACCENT }}>Create</button>
-          <button onClick={() => setCreatingScope(null)} className="rounded border border-gray-200 px-2 py-1 text-[11px] text-gray-600 hover:bg-white">Cancel</button>
+            className="flex-1 rounded border border-gray-200 px-1.5 py-1 text-[0.6875rem] outline-none" />
+          <button onClick={createTemplate} className="xb-head rounded px-2 py-1 text-[0.6875rem] text-black" style={{ background: ACCENT }}>Create</button>
+          <button onClick={() => setCreatingScope(null)} className="rounded border border-gray-200 px-2 py-1 text-[0.6875rem] text-gray-600 hover:bg-white">Cancel</button>
         </div>
       )}
 
       <div className="rounded border border-gray-200">
         {templates.length === 0 ? (
-          <div className="px-2 py-3 text-center text-[11px] text-gray-300">No templates yet.</div>
+          <div className="px-2 py-3 text-center text-[0.6875rem] text-gray-300">No templates yet.</div>
         ) : templates.map((t) => {
           const assignedCalendarId = assignedCalendarsByTemplate.get(t.id);
           const canEditTemplate = t.program_id == null ? isAppAdmin : (isAppAdmin || isProgramLead);
           return (
             <div key={t.id} className="border-b border-gray-100 last:border-b-0">
-              <div className="flex items-center justify-between px-2 py-1.5 text-[11px]">
+              <div className="flex items-center justify-between px-2 py-1.5 text-[0.6875rem]">
                 <button onClick={() => setEditingId(editingId === t.id ? null : t.id)} className="flex-1 text-left hover:underline">
-                  {t.name} <span className="ml-1.5 rounded bg-gray-100 px-1 text-[10px] text-gray-500">{t.program_id == null ? "Global" : "Program"}</span>
+                  {t.name} <span className="ml-1.5 rounded bg-gray-100 px-1 text-[0.625rem] text-gray-500">{t.program_id == null ? "Global" : "Program"}</span>
                 </button>
                 <div className="flex gap-1.5">
                   <button disabled={!canEdit} onClick={() => useTemplate(t)} className="rounded border border-gray-200 px-1.5 py-0.5 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Use for this schedule</button>
                   {assignedCalendarId && <button disabled={!canEdit} onClick={() => startUpdateCheck(assignedCalendarId, t)} className="rounded border border-gray-200 px-1.5 py-0.5 text-gray-600 hover:bg-gray-50 disabled:opacity-40">Update from template…</button>}
-                  {canEditTemplate && <button onClick={() => { if (window.confirm(`Delete template "${t.name}"?`)) templateDb.deleteTemplate(t.id).then(refresh).catch((e) => onToast(e.message)); }} className="text-gray-300 hover:text-red-500"><Trash2 size={12} /></button>}
+                  {canEditTemplate && <button onClick={() => { if (window.confirm(`Delete template "${t.name}"?`)) templateDb.deleteTemplate(t.id).then(refresh).catch((e) => onToast(e.message)); }} className="text-gray-300 hover:text-red-500"><Trash2 size="0.75rem" /></button>}
                 </div>
               </div>
               {editingId === t.id && (
@@ -492,7 +492,7 @@ function TemplateEditor({ template, disabled, exceptions, onLoadExceptions, onTo
     try { await templateDb.deleteTemplateException(id); onChanged(); } catch (e) { onToast(e.message); }
   }
 
-  if (!exceptions) return <div className="px-3 py-2 text-[11px] text-gray-400">Loading…</div>;
+  if (!exceptions) return <div className="px-3 py-2 text-[0.6875rem] text-gray-400">Loading…</div>;
 
   return (
     <div className="space-y-3 border-t border-gray-100 bg-gray-50 px-3 py-2">
@@ -510,7 +510,7 @@ export function CalendarEditorDialog({ state, dispatch, canEdit, programId, isAp
       <div className="w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl max-h-[88vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Calendars</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
 
         <div className="mb-3 flex gap-1 border-b border-gray-200">

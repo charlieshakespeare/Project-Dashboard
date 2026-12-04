@@ -49,6 +49,14 @@ gets them nothing — they won't see any program until they're explicitly added:
    `projects.pm_id`) is what actually controls who can see or edit data, so
    step 2 is the real gate, not the sign-in step.
 
+## AI-assisted Word template import
+
+The AI endpoint runs on the local Vite server and deploys with the dashboard on Vercel. It uses the existing Supabase URL and publishable key to verify the dashboard user and project edit access. No separate Supabase deployment is needed.
+
+In **Reports → Import**, choose a `.docx`, select OpenAI, Claude, or Gemini, enter the provider's API key, and select **Import with AI**. Review the suggested monthly settings in the template builder before saving. Project editors can use AI for up to 60 editable sections per document. **Import without AI** uses the local Word importer.
+
+The dashboard server uses the key for the selected request without saving it. AI requests include the headings, column labels, and available monthly settings. Word files, images, and report body text stay out of the provider request.
+
 ## Deploy (Vercel)
 
 1. Push this repo to GitHub.

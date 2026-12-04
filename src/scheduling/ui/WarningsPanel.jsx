@@ -30,9 +30,9 @@ export function WarningsPanel({ warnings, tasksById, onSelectTask }) {
   return (
     <div className="border-t border-amber-200 bg-amber-50">
       <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-amber-800">
-        <AlertTriangle size={13} />
+        <AlertTriangle size="0.8125rem" />
         <span className="xb-head">{warnings.length} warning{warnings.length === 1 ? "" : "s"}</span>
-        <span className="ml-auto">{open ? <ChevronUp size={13} /> : <ChevronDown size={13} />}</span>
+        <span className="ml-auto">{open ? <ChevronUp size="0.8125rem" /> : <ChevronDown size="0.8125rem" />}</span>
       </button>
       {open && (
         <div className="max-h-32 overflow-y-auto px-3 pb-2">

@@ -12,11 +12,15 @@ import { importExcelFile, downloadRegisterAsXlsx } from "./excelCodec.js";
 import { detectRiskSheet, getDistinctLevels, extractMatchingRisks } from "./riskExtraction.js";
 import {
   DEFAULT_STATUS_PRESETS,
+  SHOP_DRAWING_OUTCOMES,
   STATUS_PRESETS_BY_CATEGORY,
   extractTemplateWorkbook,
+  getRegisterHeaderIndex,
+  getShopDrawingSheetIndex,
   getStatusPillStyle,
   instantiateTemplateWorkbook,
   isPersonHeader,
+  isShopDrawingOutcomeHeader,
   isStatusHeader,
   summarizeRegisterSheet,
 } from "./registers/registerModel.js";
@@ -274,6 +278,8 @@ export default function RiskRegisterSheet({
   const activeIdx = Math.min(register?.activeSheet ?? 0, Math.max(0, sheets.length - 1));
   const sheet = sheets[activeIdx] ?? null;
   const rows = useMemo(() => (sheet ? normalizeRows(sheet.rows) : []), [sheet]);
+  const headerIndex = getRegisterHeaderIndex(rows, category);
+  const headers = rows[headerIndex];
   const styles = sheet?.styles ?? {};
   const rowHeights = sheet?.rowHeights ?? {};
   const merges = sheet?.merges ?? [];
@@ -371,19 +377,23 @@ export default function RiskRegisterSheet({
 
   const showContactAutocomplete = Boolean(
     editing
-    && editing.r > 0
+    && editing.r > headerIndex
     && contacts.length > 0
-    && isPersonHeader(rows[0]?.[editing.c])
+    && isPersonHeader(headers?.[editing.c])
   );
 
+  const isOutcomeColumn = (c) => category === "shop-drawings" && isShopDrawingOutcomeHeader(headers?.[c]);
+  const isStatusColumn = (c) => isStatusHeader(headers?.[c]) || isOutcomeColumn(c);
   const showStatusPicker = Boolean(
     editing
-    && editing.r > 0
-    && isStatusHeader(rows[0]?.[editing.c])
+    && editing.r > headerIndex
+    && isStatusColumn(editing.c)
     && !(sheet?.statusColumns ?? []).includes(editing.c)
   );
 
-  const statusPresets = STATUS_PRESETS_BY_CATEGORY[category] ?? DEFAULT_STATUS_PRESETS;
+  const statusPresets = editing && isOutcomeColumn(editing.c)
+    ? SHOP_DRAWING_OUTCOMES
+    : (STATUS_PRESETS_BY_CATEGORY[category] ?? DEFAULT_STATUS_PRESETS);
 
   const contactMatches = useMemo(() => {
     if (!showContactAutocomplete) return [];
@@ -476,11 +486,13 @@ export default function RiskRegisterSheet({
       if (det && det.score > 0 && det.sheetIndex > 0) {
         next.activeSheet = det.sheetIndex;
       }
+      if (category === "shop-drawings") next.activeSheet = getShopDrawingSheetIndex(next);
       commitChange(next, Boolean(register));
       setAnchor({ r: 0, c: 0 });
       setFocus({ r: 0, c: 0 });
       setEditing(null);
       setFilter("");
+      setStatusFilter("");
       setConfirmClear(false);
 
       // If High risks are detected, open the Sync High Risks review modal automatically
@@ -891,7 +903,7 @@ export default function RiskRegisterSheet({
     });
   };
 
-  const sheetSummary = useMemo(() => summarizeRegisterSheet(register), [register]);
+  const sheetSummary = useMemo(() => summarizeRegisterSheet(register, Date.now(), category), [register, category]);
 
   // Filtered body row indices (row 0 is rendered in <thead>)
   const bodyRowIndices = useMemo(() => {
@@ -900,6 +912,10 @@ export default function RiskRegisterSheet({
     const statusCol = sheetSummary.statusCol;
     const out = [];
     for (let i = 1; i < rows.length; i++) {
+      if (i <= headerIndex) {
+        out.push(i);
+        continue;
+      }
       if (sf && statusCol >= 0) {
         const val = evaluateCell(rows[i]?.[statusCol] ?? "", rows).trim().toLowerCase();
         if (val !== sf) continue;
@@ -910,7 +926,7 @@ export default function RiskRegisterSheet({
       out.push(i);
     }
     return out;
-  }, [rows, filter, statusFilter, sheetSummary.statusCol]);
+  }, [rows, filter, statusFilter, sheetSummary.statusCol, headerIndex]);
 
   const activeCellValue = rows[anchor.r]?.[anchor.c] ?? "";
   const activeCellRef = sel.r1 === sel.r2 && sel.c1 === sel.c2
@@ -951,7 +967,7 @@ export default function RiskRegisterSheet({
       {/* Top Header / File Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-2.5 bg-white">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <FileSpreadsheet size={16} className="shrink-0" style={{ color: "#4F7A1F" }} />
+          <FileSpreadsheet size="1rem" className="shrink-0" style={{ color: "#4F7A1F" }} />
           <span className="xb-head text-sm text-black" title={register?.fileName}>{title}</span>
           {register && sheetSummary.statusCounts.slice(0, 4).map((sc) => {
             const active = statusFilter.toLowerCase() === sc.label.toLowerCase();
@@ -961,7 +977,7 @@ export default function RiskRegisterSheet({
                 type="button"
                 onClick={() => setStatusFilter(active ? "" : sc.label)}
                 title={active ? "Clear status filter" : `Filter by ${sc.label}`}
-                className={`rounded-full px-2 py-0.5 text-[11px] xb-head transition-all ${
+                className={`rounded-full px-2 py-0.5 text-[0.6875rem] xb-head transition-all ${
                   active ? "ring-1 ring-black/30" : "hover:brightness-95"
                 }`}
                 style={{ background: sc.bg, color: sc.fg }}
@@ -971,7 +987,7 @@ export default function RiskRegisterSheet({
             );
           })}
           {register && sheetSummary.overdueCount > 0 && (
-            <span className="rounded-full px-2 py-0.5 text-[11px] xb-head" style={{ background: "#FDECEC", color: "#C81E1E" }}>
+            <span className="rounded-full px-2 py-0.5 text-[0.6875rem] xb-head" style={{ background: "#FDECEC", color: "#C81E1E" }}>
               {sheetSummary.overdueCount} overdue
             </span>
           )}
@@ -980,7 +996,7 @@ export default function RiskRegisterSheet({
         {register && (
           <div className="flex flex-wrap items-center gap-1.5">
             <div className="relative flex items-center">
-              <Search size={13} className="pointer-events-none absolute left-2 text-gray-400" />
+              <Search size="0.8125rem" className="pointer-events-none absolute left-2 text-gray-400" />
               <input
                 type="text"
                 value={filter}
@@ -995,7 +1011,7 @@ export default function RiskRegisterSheet({
                   className="absolute right-1.5"
                   style={{ color: "#9ca3af" }}
                 >
-                  <X size={12} />
+                  <X size="0.75rem" />
                 </button>
               )}
             </div>
@@ -1006,7 +1022,7 @@ export default function RiskRegisterSheet({
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
               title="Add row"
             >
-              <Rows3 size={12} /> + Row
+              <Rows3 size="0.75rem" /> + Row
             </button>
             <button
               type="button"
@@ -1014,7 +1030,7 @@ export default function RiskRegisterSheet({
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
               title="Add column"
             >
-              <Columns3 size={12} /> + Column
+              <Columns3 size="0.75rem" /> + Column
             </button>
             {onSyncKeyRisks && (
               <button
@@ -1024,7 +1040,7 @@ export default function RiskRegisterSheet({
                 style={{ borderColor: "#fca5a5", background: "#FEF2F2", color: "#b91c1c" }}
                 title="Detect High risks in this workbook and add them to Key risks / issues"
               >
-                <AlertTriangle size={12} /> Sync High Risks
+                <AlertTriangle size="0.75rem" /> Sync High Risks
               </button>
             )}
             {onSaveTemplate && (
@@ -1034,7 +1050,7 @@ export default function RiskRegisterSheet({
                 className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50"
                 title="Save or apply a table template"
               >
-                <LayoutTemplate size={12} /> Templates
+                <LayoutTemplate size="0.75rem" /> Templates
               </button>
             )}
             <button
@@ -1046,7 +1062,7 @@ export default function RiskRegisterSheet({
                 : { borderColor: "#e5e7eb", background: "#fff", color: "#4b5563" }}
               title="Formatting, formulas & find"
             >
-              <SlidersHorizontal size={12} /> Format
+              <SlidersHorizontal size="0.75rem" /> Format
             </button>
             <button
               type="button"
@@ -1055,7 +1071,7 @@ export default function RiskRegisterSheet({
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:bg-gray-50 disabled:opacity-50"
               title="Import Excel or CSV"
             >
-              <Upload size={12} /> Import
+              <Upload size="0.75rem" /> Import
             </button>
             <button
               type="button"
@@ -1065,7 +1081,7 @@ export default function RiskRegisterSheet({
               style={{ background: ACCENT, color: "#000" }}
               title="Download as .xlsx"
             >
-              <Download size={12} /> Export
+              <Download size="0.75rem" /> Export
             </button>
             {!confirmClear ? (
               <button
@@ -1075,7 +1091,7 @@ export default function RiskRegisterSheet({
                 style={{ color: "#9ca3af" }}
                 title={`Remove ${title.toLowerCase()}`}
               >
-                <Trash2 size={13} />
+                <Trash2 size="0.8125rem" />
               </button>
             ) : (
               <span className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-0.5 text-xs">
@@ -1103,7 +1119,7 @@ export default function RiskRegisterSheet({
       {error && (
         <div className="flex items-center justify-between border-b border-red-200 bg-red-50 px-4 py-2 text-xs text-red-700">
           <span>{error}</span>
-          <button type="button" onClick={() => setError("")}><X size={13} /></button>
+          <button type="button" onClick={() => setError("")}><X size="0.8125rem" /></button>
         </div>
       )}
 
@@ -1123,7 +1139,7 @@ export default function RiskRegisterSheet({
           }`}
         >
           <div className="grid h-11 w-11 place-items-center rounded-lg mb-3" style={{ background: "#F1F8E6", color: "#4F7A1F" }}>
-            <FileSpreadsheet size={22} />
+            <FileSpreadsheet size="1.375rem" />
           </div>
           <p className="xb-head text-sm text-black">{emptyHeading}</p>
           <p className="mt-1 max-w-md text-xs text-gray-500">
@@ -1136,7 +1152,7 @@ export default function RiskRegisterSheet({
               className="flex items-center gap-1.5 rounded px-3.5 py-2 text-xs xb-head"
               style={{ background: ACCENT, color: "#000" }}
             >
-              <Plus size={13} /> Start table
+              <Plus size="0.8125rem" /> Start table
             </button>
             <button
               type="button"
@@ -1144,7 +1160,7 @@ export default function RiskRegisterSheet({
               onClick={() => fileInputRef.current?.click()}
               className="flex items-center gap-1.5 rounded border border-gray-200 bg-white px-3.5 py-2 text-xs hover:bg-gray-50 disabled:opacity-50"
             >
-              <Upload size={13} /> {busy ? "Importing…" : "Import Excel"}
+              <Upload size="0.8125rem" /> {busy ? "Importing…" : "Import Excel"}
             </button>
           </div>
           {matchingTemplates.length > 0 && (
@@ -1163,7 +1179,7 @@ export default function RiskRegisterSheet({
                       className="flex items-center justify-between gap-2 rounded-md border border-gray-200 bg-gray-50/50 px-3 py-2 text-left transition-colors hover:border-[#92D050] hover:bg-white"
                     >
                       <span className="xb-head text-xs text-black truncate">{t.name}</span>
-                      <span className="shrink-0 text-[11px] text-gray-400">{headers.length} cols</span>
+                      <span className="shrink-0 text-[0.6875rem] text-gray-400">{headers.length} cols</span>
                     </button>
                   );
                 })}
@@ -1186,7 +1202,7 @@ export default function RiskRegisterSheet({
                   className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
                   style={{ color: "#374151" }}
                 >
-                  <Undo2 size={13} />
+                  <Undo2 size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1196,7 +1212,7 @@ export default function RiskRegisterSheet({
                   className="rounded border border-transparent p-1.5 hover:bg-gray-100 disabled:opacity-35"
                   style={{ color: "#374151" }}
                 >
-                  <Redo2 size={13} />
+                  <Redo2 size="0.8125rem" />
                 </button>
 
                 <span className="mx-1 h-4 w-px bg-gray-200" />
@@ -1209,7 +1225,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(!!anchorStyle.bold)}
                 >
-                  <Bold size={13} />
+                  <Bold size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1218,7 +1234,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(!!anchorStyle.italic)}
                 >
-                  <Italic size={13} />
+                  <Italic size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1227,7 +1243,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(!!anchorStyle.underline)}
                 >
-                  <Underline size={13} />
+                  <Underline size="0.8125rem" />
                 </button>
 
                 <span className="mx-1 h-4 w-px bg-gray-200" />
@@ -1240,7 +1256,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(!anchorStyle.align || anchorStyle.align === "left")}
                 >
-                  <AlignLeft size={13} />
+                  <AlignLeft size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1249,7 +1265,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(anchorStyle.align === "center")}
                 >
-                  <AlignCenter size={13} />
+                  <AlignCenter size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1258,7 +1274,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(anchorStyle.align === "right")}
                 >
-                  <AlignRight size={13} />
+                  <AlignRight size="0.8125rem" />
                 </button>
 
                 {/* Wrap text */}
@@ -1269,7 +1285,7 @@ export default function RiskRegisterSheet({
                   className="rounded border p-1.5 hover:bg-gray-100"
                   style={fmtBtnStyle(isWrapOn)}
                 >
-                  <WrapText size={13} />
+                  <WrapText size="0.8125rem" />
                 </button>
 
                 {/* Freeze header */}
@@ -1280,7 +1296,7 @@ export default function RiskRegisterSheet({
                   className="flex items-center gap-1 rounded border px-1.5 py-1 hover:bg-gray-100"
                   style={fmtBtnStyle(!!sheet?.frozenHeader)}
                 >
-                  <Snowflake size={12} /> Freeze
+                  <Snowflake size="0.75rem" /> Freeze
                 </button>
 
                 <button
@@ -1290,7 +1306,7 @@ export default function RiskRegisterSheet({
                   className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
                   style={{ color: "#374151" }}
                 >
-                  <Columns3 size={12} /> + Status
+                  <Columns3 size="0.75rem" /> + Status
                 </button>
 
                 <span className="mx-1 h-4 w-px bg-gray-200" />
@@ -1304,7 +1320,7 @@ export default function RiskRegisterSheet({
                     className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
                     style={{ color: "#374151" }}
                   >
-                    <PaintBucket size={13} />
+                    <PaintBucket size="0.8125rem" />
                     <span
                       className="h-2.5 w-2.5 rounded-xs border border-gray-300"
                       style={{ background: anchorStyle.bg || "#ffffff" }}
@@ -1335,7 +1351,7 @@ export default function RiskRegisterSheet({
                     className="flex items-center gap-1 rounded border border-transparent p-1.5 hover:bg-gray-100"
                     style={{ color: "#374151" }}
                   >
-                    <Type size={13} />
+                    <Type size="0.8125rem" />
                     <span
                       className="h-2.5 w-2.5 rounded-xs border border-gray-300"
                       style={{ background: anchorStyle.color || "#1f2937" }}
@@ -1364,7 +1380,7 @@ export default function RiskRegisterSheet({
                   className="rounded border border-transparent p-1.5 hover:bg-gray-100"
                   style={{ color: "#6b7280" }}
                 >
-                  <Eraser size={13} />
+                  <Eraser size="0.8125rem" />
                 </button>
 
                 <span className="mx-1 h-4 w-px bg-gray-200" />
@@ -1377,7 +1393,7 @@ export default function RiskRegisterSheet({
                   className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
                   style={{ color: "#374151" }}
                 >
-                  <ArrowUpAZ size={13} />
+                  <ArrowUpAZ size="0.8125rem" />
                 </button>
                 <button
                   type="button"
@@ -1386,7 +1402,7 @@ export default function RiskRegisterSheet({
                   className="flex items-center gap-1 rounded border border-transparent px-1.5 py-1 hover:bg-gray-100"
                   style={{ color: "#374151" }}
                 >
-                  <ArrowDownZA size={13} />
+                  <ArrowDownZA size="0.8125rem" />
                 </button>
 
                 <span className="mx-1 h-4 w-px bg-gray-200" />
@@ -1399,12 +1415,12 @@ export default function RiskRegisterSheet({
                   className="flex items-center gap-1 rounded border px-2 py-1"
                   style={fmtBtnStyle(showFindReplace)}
                 >
-                  <Replace size={12} /> Find
+                  <Replace size="0.75rem" /> Find
                 </button>
 
                 {/* Inline cell / formula input */}
-                <div className="ml-auto flex items-center gap-1.5 min-w-[200px] flex-1 max-w-md">
-                  <span className="shrink-0 font-serif italic text-[11px] text-gray-400 select-none">fx</span>
+                <div className="ml-auto flex items-center gap-1.5 min-w-[12.5rem] flex-1 max-w-md">
+                  <span className="shrink-0 font-serif italic text-[0.6875rem] text-gray-400 select-none">fx</span>
                   <input
                     type="text"
                     value={editing ? editing.value : activeCellValue}
@@ -1435,7 +1451,7 @@ export default function RiskRegisterSheet({
                       setEditing(null);
                       setCellValue(anchor.r, anchor.c, event.target.value);
                     }}
-                    className="max-w-[125px] min-w-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-600 focus:border-gray-400 focus:outline-none"
+                    className="max-w-[7.8125rem] min-w-0 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-xs text-gray-600 focus:border-gray-400 focus:outline-none"
                   />
                 </div>
               </div>
@@ -1458,7 +1474,7 @@ export default function RiskRegisterSheet({
                     placeholder="Replace with…"
                     className="w-40 rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none focus:border-gray-400"
                   />
-                  <label className="flex items-center gap-1 text-[11px] text-gray-600 select-none">
+                  <label className="flex items-center gap-1 text-[0.6875rem] text-gray-600 select-none">
                     <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} />
                     Match case
                   </label>
@@ -1485,7 +1501,7 @@ export default function RiskRegisterSheet({
                     Replace all
                   </button>
                   {(findStatus || findTerm) && (
-                    <span className="text-[11px] text-gray-500">
+                    <span className="text-[0.6875rem] text-gray-500">
                       {findStatus || `${findMatches.length} match${findMatches.length === 1 ? "" : "es"}`}
                     </span>
                   )}
@@ -1495,7 +1511,7 @@ export default function RiskRegisterSheet({
                     className="ml-auto rounded p-1 hover:bg-gray-200"
                     style={{ color: "#6b7280" }}
                   >
-                    <X size={12} />
+                    <X size="0.75rem" />
                   </button>
                 </div>
               )}
@@ -1530,7 +1546,7 @@ export default function RiskRegisterSheet({
                     const span = mergeMap.masters.get(cellKey);
                     const isEd = editing && editing.r === 0 && editing.c === c;
                     const colSelected = c >= sel.c1 && c <= sel.c2;
-                    const displayHeader = evaluateCell(headerCell, rows);
+                    const displayHeader = evaluateCell(headerCell, rows) || `Column ${c + 1}`;
                     return (
                       <th
                         key={c}
@@ -1543,7 +1559,7 @@ export default function RiskRegisterSheet({
                           setFocus({ r: 0, c });
                           setEditing({ r: 0, c, value: headerCell });
                         }}
-                        title="Double-click to rename column"
+                        title={`${displayHeader} · Double-click to rename column`}
                         style={{ padding: `${cellPadY + 2}px ${cellPadX}px`, fontSize: baseFontPx }}
                         className={`group relative border-b border-r border-gray-100 text-left xb-head font-semibold transition-colors ${
                           colSelected ? "bg-[#EAF6DA]/50 text-[#3F6B16]" : "text-gray-600 hover:bg-gray-100/70"
@@ -1565,19 +1581,17 @@ export default function RiskRegisterSheet({
                             className="w-full rounded bg-white px-1.5 py-0.5 text-black outline-none ring-2 ring-[#92D050]"
                           />
                         ) : (
-                          <div className="flex items-center gap-1 pr-8 min-w-0">
-                            <span className="truncate">{displayHeader || `Column ${c + 1}`}</span>
-                          </div>
+                          <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{displayHeader}</div>
                         )}
                         {!isEd && (
-                          <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <div className="pointer-events-none absolute top-full right-1 z-10 flex items-center gap-0.5 rounded-b border border-gray-200 bg-white px-1 py-0.5 opacity-0 shadow-sm transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); sortByColumn(c, "asc"); }}
                               title="Sort A → Z"
                               className="rounded p-0.5 text-gray-400! hover:text-black! hover:bg-gray-200/70"
                             >
-                              <ArrowUpDown size={11} />
+                              <ArrowUpDown size="0.6875rem" />
                             </button>
                             {numCols > 1 && (
                               <button
@@ -1586,7 +1600,7 @@ export default function RiskRegisterSheet({
                                 title="Delete column"
                                 className="rounded p-0.5 text-gray-400! hover:text-red-500! hover:bg-red-50"
                               >
-                                <X size={11} />
+                                <X size="0.6875rem" />
                               </button>
                             )}
                           </div>
@@ -1630,7 +1644,7 @@ export default function RiskRegisterSheet({
                               className="rounded p-0.5 hover:bg-gray-200"
                               style={{ color: "#4b5563" }}
                             >
-                              <Plus size={10} />
+                              <Plus size="0.625rem" />
                             </button>
                             {numRows > 2 && (
                               <button
@@ -1640,7 +1654,7 @@ export default function RiskRegisterSheet({
                                 className="rounded p-0.5 hover:bg-red-100"
                                 style={{ color: "#dc2626" }}
                               >
-                                <X size={10} />
+                                <X size="0.625rem" />
                               </button>
                             )}
                           </div>
@@ -1660,7 +1674,7 @@ export default function RiskRegisterSheet({
                         const isFindHit = findTerm && (matchCase
                           ? cell.includes(findTerm)
                           : cell.toLowerCase().includes(findTerm.toLowerCase()));
-                        const isStatusCol = isStatusHeader(rows[0]?.[c]);
+                        const isStatusCol = r > headerIndex && isStatusColumn(c);
                         const pillStyle = isStatusCol && displayVal ? getStatusPillStyle(displayVal) : null;
 
                         const bg = cellStyle.bg
@@ -1774,7 +1788,7 @@ export default function RiskRegisterSheet({
                               <div
                                 style={{ minHeight: minRowH, padding: `${cellPadY}px ${cellPadX}px` }}
                                 className={`cursor-cell ${
-                                  cellStyle.wrap === "nowrap"
+                                  r !== headerIndex && cellStyle.wrap === "nowrap"
                                     ? "truncate whitespace-nowrap"
                                     : "whitespace-pre-wrap break-words"
                                 }`}
@@ -1807,7 +1821,7 @@ export default function RiskRegisterSheet({
               onClick={() => addRowAt(numRows)}
               className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500! hover:bg-gray-100 hover:text-black! shrink-0"
             >
-              <Plus size={12} /> Add row
+              <Plus size="0.75rem" /> Add row
             </button>
             <div className="flex items-center gap-3 shrink-0">
               <div className="flex items-center gap-1">
@@ -1839,10 +1853,13 @@ export default function RiskRegisterSheet({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => updateRegister((reg) => ({ ...reg, activeSheet: idx }), false)}
+                          onClick={() => {
+                            setStatusFilter("");
+                            updateRegister((reg) => ({ ...reg, activeSheet: idx }), false);
+                          }}
                           onDoubleClick={() => setRenamingTab({ idx, name: s.name })}
                           title="Double-click to rename"
-                          className="max-w-[160px] truncate"
+                          className="max-w-[10rem] truncate"
                         >
                           {s.name}
                         </button>
@@ -1855,7 +1872,7 @@ export default function RiskRegisterSheet({
                           className="rounded p-0.5 hover:bg-gray-200"
                           style={{ color: "#9ca3af" }}
                         >
-                          <X size={11} />
+                          <X size="0.6875rem" />
                         </button>
                       )}
                     </div>
@@ -1867,7 +1884,7 @@ export default function RiskRegisterSheet({
                   title="Add tab"
                   className="flex items-center gap-1 rounded px-1.5 py-1 text-xs text-gray-400! hover:bg-gray-100 hover:text-black!"
                 >
-                  <Plus size={12} />{sheets.length === 1 && <span>Tab</span>}
+                  <Plus size="0.75rem" />{sheets.length === 1 && <span>Tab</span>}
                 </button>
               </div>
 
@@ -1879,13 +1896,13 @@ export default function RiskRegisterSheet({
                   title="Zoom out (Ctrl/Cmd+-)"
                   className="rounded p-1 text-gray-500! hover:bg-gray-100 hover:text-black! disabled:opacity-35"
                 >
-                  <ZoomOut size={12} />
+                  <ZoomOut size="0.75rem" />
                 </button>
                 <button
                   type="button"
                   onClick={resetZoom}
                   title="Reset zoom to 100% (Ctrl/Cmd+0)"
-                  className="min-w-[40px] rounded px-1 py-0.5 text-center text-[11px] text-gray-600! hover:bg-gray-100 xb-head"
+                  className="min-w-[2.5rem] rounded px-1 py-0.5 text-center text-[0.6875rem] text-gray-600! hover:bg-gray-100 xb-head"
                 >
                   {Math.round(zoom * 100)}%
                 </button>
@@ -1896,7 +1913,7 @@ export default function RiskRegisterSheet({
                   title="Zoom in (Ctrl/Cmd+=)"
                   className="rounded p-1 text-gray-500! hover:bg-gray-100 hover:text-black! disabled:opacity-35"
                 >
-                  <ZoomIn size={12} />
+                  <ZoomIn size="0.75rem" />
                 </button>
               </div>
             </div>
@@ -1924,7 +1941,7 @@ export default function RiskRegisterSheet({
           }}
           className="z-[60] rounded border border-gray-200 bg-white shadow-lg text-xs max-h-48 overflow-auto"
         >
-          <div className="px-2 py-1 text-[10px] text-gray-400 border-b border-gray-100">
+          <div className="px-2 py-1 text-[0.625rem] text-gray-400 border-b border-gray-100">
             Contacts
           </div>
           {contactMatches.length === 0 ? (
@@ -1942,10 +1959,10 @@ export default function RiskRegisterSheet({
               >
                 <span className="min-w-0 flex-1 truncate">
                   <span>{c.name}</span>
-                  {c.email && <span className="ml-1.5 text-[11px] text-gray-400">{c.email}</span>}
+                  {c.email && <span className="ml-1.5 text-[0.6875rem] text-gray-400">{c.email}</span>}
                 </span>
                 {c.organisation && (
-                  <span className="shrink-0 text-[11px] text-gray-400 truncate max-w-[90px]">{c.organisation}</span>
+                  <span className="shrink-0 text-[0.6875rem] text-gray-400 truncate max-w-[5.625rem]">{c.organisation}</span>
                 )}
               </button>
             ))
@@ -1975,7 +1992,7 @@ export default function RiskRegisterSheet({
                     e.preventDefault();
                     commitEdit(undefined, st);
                   }}
-                  className="rounded-full px-2.5 py-0.5 text-[11px] xb-head hover:brightness-95"
+                  className="rounded-full px-2.5 py-0.5 text-[0.6875rem] xb-head hover:brightness-95"
                   style={{ background: style.bg, color: style.fg }}
                 >
                   {st}
@@ -2032,7 +2049,7 @@ function RegisterTemplatesModal({
     setErr("");
     setSavedFlag(false);
     try {
-      const workbook = extractTemplateWorkbook(register, { includeDataRows });
+      const workbook = extractTemplateWorkbook(register, { includeDataRows, category });
       await onSave({
         id: crypto.randomUUID(),
         name: trimmed,
@@ -2058,7 +2075,7 @@ function RegisterTemplatesModal({
         <div className="flex items-center justify-between">
           <h3 className="xb-head text-sm text-black">Templates</h3>
           <button type="button" onClick={onClose} className="rounded p-1 text-gray-400! hover:text-black! hover:bg-gray-100">
-            <X size={14} />
+            <X size="0.875rem" />
           </button>
         </div>
 
@@ -2109,7 +2126,7 @@ function RegisterTemplatesModal({
           <div className="flex items-center justify-between">
             <span className="xb-head text-xs text-gray-700">Saved ({visibleTemplates.length})</span>
             {templates.length > visibleTemplates.length || showAllCategories ? (
-              <label className="flex items-center gap-1 text-[11px] text-gray-500 cursor-pointer select-none">
+              <label className="flex items-center gap-1 text-[0.6875rem] text-gray-500 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={showAllCategories}
@@ -2134,10 +2151,10 @@ function RegisterTemplatesModal({
                     <div className="min-w-0 flex-1" title={headers.join(" · ")}>
                       <div className="flex items-center gap-1.5">
                         <span className="xb-head text-gray-900 truncate">{t.name}</span>
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 shrink-0">
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[0.625rem] text-gray-500 shrink-0">
                           {t.category === "any" ? "All" : t.category}
                         </span>
-                        <span className="text-[11px] text-gray-400 shrink-0">{headers.length} cols</span>
+                        <span className="text-[0.6875rem] text-gray-400 shrink-0">{headers.length} cols</span>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -2155,7 +2172,7 @@ function RegisterTemplatesModal({
                           title="Delete template"
                           className="rounded p-1 text-gray-300! hover:text-red-500! hover:bg-red-50 opacity-0 group-hover:opacity-100 transition-opacity"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size="0.75rem" />
                         </button>
                       )}
                     </div>

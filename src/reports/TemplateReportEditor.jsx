@@ -154,11 +154,11 @@ export default function TemplateReportEditor({ project, template, report, onBack
       )}
       actions={(
         <>
-          {onEditTemplate && <SmallBtn onClick={onEditTemplate} title="Change this template's sections"><Settings2 size={13} /> Template</SmallBtn>}
+          {onEditTemplate && <SmallBtn onClick={onEditTemplate} title="Change this template's sections"><Settings2 size="0.8125rem" /> Template</SmallBtn>}
           <ExportMenu onExport={runExport} exporting={exporting} disabled={uploading > 0} />
           {locked
-            ? <SmallBtn onClick={() => setReportStatus("draft")}><Unlock size={13} /> Reopen</SmallBtn>
-            : <PrimaryBtn onClick={() => setReportStatus("issued")} title="Lock this report once it has been sent"><Lock size={13} /> Mark as issued</PrimaryBtn>}
+            ? <SmallBtn onClick={() => setReportStatus("draft")}><Unlock size="0.8125rem" /> Reopen</SmallBtn>
+            : <PrimaryBtn onClick={() => setReportStatus("issued")} title="Lock this report once it has been sent"><Lock size="0.8125rem" /> Mark as issued</PrimaryBtn>}
         </>
       )}
       preview={<FramesPreview render={renderPreview} deps={[template, content, period, urls]} pageW={pg.w} pageH={pg.h} />}
@@ -179,7 +179,7 @@ export default function TemplateReportEditor({ project, template, report, onBack
 }
 
 const refreshBtn = (onClick, label = "Refill from dashboard") => (
-  <LinkBtn onClick={onClick} title="Add anything new from the dashboard; nothing you've typed is removed"><RefreshCw size={12} /> {label}</LinkBtn>
+  <LinkBtn onClick={onClick} title="Add anything new from the dashboard; nothing you've typed is removed"><RefreshCw size="0.75rem" /> {label}</LinkBtn>
 );
 
 function SectionEditor({ sec, v, setVal, project, period, locked, urls, uploading, uploadOne, suggestions, slots, hint, firstSuggest }) {
@@ -284,9 +284,9 @@ function SectionEditor({ sec, v, setVal, project, period, locked, urls, uploadin
                 </div>
                 {!locked && (
                   <div className="flex flex-col pt-5 text-gray-300 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100">
-                    <button type="button" onClick={() => move(i, -1)} className="rounded p-0.5 hover:text-gray-900!" aria-label="Move up" title="Move up"><ChevronUp size={14} /></button>
-                    <button type="button" onClick={() => move(i, 1)} className="rounded p-0.5 hover:text-gray-900!" aria-label="Move down" title="Move down"><ChevronDown size={14} /></button>
-                    <button type="button" onClick={() => setVal((old) => ({ items: old.items.filter((x) => x.id !== p.id) }))} className="rounded p-0.5 hover:text-red-600!" aria-label="Remove photo" title="Remove photo"><Trash2 size={13} /></button>
+                    <button type="button" onClick={() => move(i, -1)} className="rounded p-0.5 hover:text-gray-900!" aria-label="Move up" title="Move up"><ChevronUp size="0.875rem" /></button>
+                    <button type="button" onClick={() => move(i, 1)} className="rounded p-0.5 hover:text-gray-900!" aria-label="Move down" title="Move down"><ChevronDown size="0.875rem" /></button>
+                    <button type="button" onClick={() => setVal((old) => ({ items: old.items.filter((x) => x.id !== p.id) }))} className="rounded p-0.5 hover:text-red-600!" aria-label="Remove photo" title="Remove photo"><Trash2 size="0.8125rem" /></button>
                   </div>
                 )}
               </li>
@@ -301,7 +301,7 @@ function SectionEditor({ sec, v, setVal, project, period, locked, urls, uploadin
             onDrop={(e) => { e.preventDefault(); setOverPhotos(false); addPhotos([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); }}
             onClick={() => photoInput.current?.click()}
             className={`flex cursor-pointer items-center justify-center gap-2 rounded-md border border-dashed px-3 py-5 text-xs focus-visible:outline-2 focus-visible:outline-gray-400 ${overPhotos ? "border-gray-500 bg-gray-50 text-gray-700" : "border-gray-300 text-gray-500 hover:border-gray-400"}`}>
-            <ImagePlus size={15} /> {items.length ? "Add more photos" : "Drop this month's photos here, or click to choose"}
+            <ImagePlus size="0.9375rem" /> {items.length ? "Add more photos" : "Drop this month's photos here, or click to choose"}
             <input ref={photoInput} type="file" accept="image/*" multiple className="hidden"
               onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; addPhotos(fs); }} />
           </div>

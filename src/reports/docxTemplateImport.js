@@ -425,9 +425,10 @@ export async function importDocxTemplate(input, { name = "", projectId = null } 
     if (el.localName === "p") items.push({ type: "p", ...describeParagraph(el, styles, defaults) });
     else if (el.localName === "tbl") items.push({ type: "tbl", el });
     else if (el.localName === "sdt") {
-      const content = kid(el, "sdtContent");
-      for (const c of kids(content, "p")) items.push({ type: "p", ...describeParagraph(c, styles, defaults) });
-      for (const c of kids(content, "tbl")) items.push({ type: "tbl", el: c });
+      for (const child of Array.from(kid(el, "sdtContent")?.children ?? [])) {
+        if (child.localName === "p") items.push({ type: "p", ...describeParagraph(child, styles, defaults) });
+        else if (child.localName === "tbl") items.push({ type: "tbl", el: child });
+      }
     }
   }
 
@@ -539,8 +540,15 @@ export async function importDocxTemplate(input, { name = "", projectId = null } 
       sections.push({ id: makeId("sec"), kind: "heading", heading: grp.heading, level: 1, carry: true, source: "none" });
       continue;
     }
-    const sec = await buildSection(grp, { exemplars, setEx, css, media, warnings });
-    if (sec) {
+    const parts = splitGroupAtTables(grp.items);
+    for (const items of parts) {
+      const first = items === parts[0];
+      const sec = await buildSection({ ...grp, items }, { setEx, css, media });
+      if (!sec) continue;
+      if (!first) {
+        sec.section.heading = "";
+        sec.section.parentHeading = grp.heading || grp.parent || "";
+      }
       sections.push(sec.section);
       if (sec.value) seedValues[sec.section.id] = sec.value;
     }
@@ -585,6 +593,31 @@ export async function importDocxTemplate(input, { name = "", projectId = null } 
   };
   if (!sections.some((s) => s.kind !== "page_break")) warnings.push("No headings were found — the template has no sections. Add them in the builder.");
   return { template, base, seedImages, warnings };
+}
+
+// A section can render only one table. Keep adjacent tables and any pictures or
+// lists around them as separate sections, in the order they appeared in Word.
+function splitGroupAtTables(items) {
+  if (!items.some((item) => item.type === "tbl")) return [items];
+  const parts = [];
+  let current = [];
+  let table = false;
+  let richParagraph = false;
+  for (const item of items) {
+    const isTable = item.type === "tbl";
+    const isRich = item.type === "p" && (item.list || item.images.length || item.caption || item.boxes.length);
+    if ((isTable && (table || richParagraph)) || (isRich && table)) {
+      parts.push(current);
+      current = [];
+      table = false;
+      richParagraph = false;
+    }
+    current.push(item);
+    table ||= isTable;
+    richParagraph ||= isRich;
+  }
+  parts.push(current);
+  return parts;
 }
 
 function isSubHeading(heading, parentHeading) {

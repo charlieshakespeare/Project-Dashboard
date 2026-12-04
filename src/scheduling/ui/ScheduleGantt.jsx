@@ -246,8 +246,8 @@ function GanttHeader({ originMin, totalWidth, xForMin, pxPerDay, zoom }) {
   return (
     <div className="relative shrink-0 border-b border-gray-200 bg-gray-50 overflow-hidden" style={{ height: 36, width: "100%" }}>
       <div style={{ position: "relative", width: totalWidth, height: 36 }}>
-        {topTicks.map((t, i) => <div key={i} className="absolute top-0 text-[10px] text-gray-500 px-1 border-l border-gray-200" style={{ left: t.x }}>{t.label}</div>)}
-        {bottomTicks.map((t, i) => <div key={i} className="absolute bottom-0 text-[10px] text-gray-400 px-0.5 border-l border-gray-100" style={{ left: t.x }}>{t.label}</div>)}
+        {topTicks.map((t, i) => <div key={i} className="absolute top-0 text-[0.625rem] text-gray-500 px-1 border-l border-gray-200" style={{ left: t.x }}>{t.label}</div>)}
+        {bottomTicks.map((t, i) => <div key={i} className="absolute bottom-0 text-[0.625rem] text-gray-400 px-0.5 border-l border-gray-100" style={{ left: t.x }}>{t.label}</div>)}
       </div>
     </div>
   );

@@ -24,7 +24,7 @@ export function PrimaryBtn({ onClick, children, disabled, busy, title, type = "b
     <button type={type} onClick={onClick} disabled={disabled || busy} title={title}
       className="xb-head inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs text-black! shadow-sm hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gray-400 disabled:opacity-40"
       style={{ background: ACCENT }}>
-      {busy && <Loader2 size={13} className="animate-spin" />}{children}
+      {busy && <Loader2 size="0.8125rem" className="animate-spin" />}{children}
     </button>
   );
 }
@@ -51,7 +51,7 @@ export function LinkBtn({ onClick, children, title, disabled, danger }) {
 export function BackLink({ onClick, children = "All reports" }) {
   return (
     <button type="button" onClick={onClick} className="mb-4 inline-flex items-center gap-1 text-xs text-gray-500! hover:text-gray-900!">
-      <ArrowLeft size={13} /> {children}
+      <ArrowLeft size="0.8125rem" /> {children}
     </button>
   );
 }
@@ -60,9 +60,9 @@ export function BackLink({ onClick, children = "All reports" }) {
 
 export function StatusPill({ issued }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]"
+    <span className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[0.6875rem]"
       style={issued ? { background: ACCENT_TINT, color: ACCENT_INK } : { background: "#F3F4F6", color: "#4B5563" }}>
-      {issued ? <><Check size={11} /> Issued</> : "Draft"}
+      {issued ? <><Check size="0.6875rem" /> Issued</> : "Draft"}
     </span>
   );
 }
@@ -84,14 +84,14 @@ export function MonthStrip({ reports, through, count = 12, onOpen, size = "md" }
         const label = new Date(`${m}T00:00:00`).toLocaleDateString("en-AU", { month: "short" }).slice(0, 1);
         const style = r?.status === "issued" ? { background: ACCENT, borderColor: ACCENT }
           : r ? { background: "#fff", borderColor: "#9CA3AF" } : { background: "#F9FAFB", borderColor: "#E5E7EB" };
-        const cell = <span className="block w-full rounded-[3px] border" style={{ height: h, ...style }} />;
+        const cell = <span className="block w-full rounded-[0.1875rem] border" style={{ height: h, ...style }} />;
         const title = `${periodLabel(m)}: ${r ? (r.status === "issued" ? "issued" : "draft") : "no report"}`;
         return (
-          <div key={m} role="listitem" className="flex min-w-[8px] flex-1 flex-col items-center gap-0.5">
+          <div key={m} role="listitem" className="flex min-w-[0.5rem] flex-1 flex-col items-center gap-0.5">
             {r && onOpen ? (
-              <button type="button" title={title} onClick={(e) => { e.stopPropagation(); onOpen(r); }} className="block w-full rounded-[3px] hover:opacity-80 focus-visible:outline-2 focus-visible:outline-gray-400">{cell}</button>
+              <button type="button" title={title} onClick={(e) => { e.stopPropagation(); onOpen(r); }} className="block w-full rounded-[0.1875rem] hover:opacity-80 focus-visible:outline-2 focus-visible:outline-gray-400">{cell}</button>
             ) : <span title={title} className="block w-full">{cell}</span>}
-            {size !== "sm" && <span className="text-[10px] leading-none text-gray-400">{label}</span>}
+            {size !== "sm" && <span className="text-[0.625rem] leading-none text-gray-400">{label}</span>}
           </div>
         );
       })}
@@ -114,16 +114,16 @@ export function ExportMenu({ onExport, exporting, disabled }) {
   return (
     <div className="relative" ref={ref}>
       <SmallBtn onClick={() => setOpen((v) => !v)} disabled={disabled || !!exporting}>
-        {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-        {exporting ? `Exporting ${exporting === "docx" ? "Word" : "PDF"}…` : "Export"} <Caret size={12} />
+        {exporting ? <Loader2 size="0.8125rem" className="animate-spin" /> : <Download size="0.8125rem" />}
+        {exporting ? `Exporting ${exporting === "docx" ? "Word" : "PDF"}…` : "Export"} <Caret size="0.75rem" />
       </SmallBtn>
       {open && (
         <div className="absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-md border border-gray-200 bg-white py-1 shadow-lg">
           {[["docx", "Word document", "Editable, in the client's format"], ["pdf", "PDF", "Ready to send"]].map(([k, label, hint]) => (
             <button key={k} type="button" onClick={() => { setOpen(false); onExport(k); }}
               className="flex w-full items-start gap-2 px-3 py-2 text-left hover:bg-gray-50">
-              <FileText size={14} className="mt-0.5 text-gray-400" />
-              <span><span className="block text-xs text-gray-800">{label}</span><span className="block text-[11px] text-gray-400">{hint}</span></span>
+              <FileText size="0.875rem" className="mt-0.5 text-gray-400" />
+              <span><span className="block text-xs text-gray-800">{label}</span><span className="block text-[0.6875rem] text-gray-400">{hint}</span></span>
             </button>
           ))}
         </div>
@@ -141,13 +141,13 @@ export function EditorShell({ title, subtitle, issued, saveState, uploading, onB
   const done = outline.filter((o) => o.done).length;
   const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
-    <div className="max-w-[1440px]">
+    <div className="max-w-[90rem]">
       <header className="sticky top-0 z-20 -mx-1 mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 bg-white/95 px-1 py-2.5 backdrop-blur">
         <div className="flex min-w-0 items-center gap-2.5">
-          <button onClick={onBack} className="rounded-md p-1.5 text-gray-500! hover:bg-gray-100 hover:text-gray-900!" title="Back to the report list" aria-label="Back"><ArrowLeft size={16} /></button>
+          <button onClick={onBack} className="rounded-md p-1.5 text-gray-500! hover:bg-gray-100 hover:text-gray-900!" title="Back to the report list" aria-label="Back"><ArrowLeft size="1rem" /></button>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="xb-head truncate text-[15px] text-gray-900">{title}</h1>
+              <h1 className="xb-head truncate text-[0.9375rem] text-gray-900">{title}</h1>
               <StatusPill issued={issued} />
             </div>
             <p className="truncate text-xs text-gray-500">
@@ -162,7 +162,7 @@ export function EditorShell({ title, subtitle, issued, saveState, uploading, onB
         <div className="flex items-center gap-2">
           {preview && (
             <SmallBtn onClick={() => setShowPreview((v) => !v)} title={showPreview ? "Hide the page preview" : "Show the page preview"}>
-              {showPreview ? <EyeOff size={13} /> : <Eye size={13} />} {showPreview ? "Hide preview" : "Preview"}
+              {showPreview ? <EyeOff size="0.8125rem" /> : <Eye size="0.8125rem" />} {showPreview ? "Hide preview" : "Preview"}
             </SmallBtn>
           )}
           {actions}
@@ -179,16 +179,16 @@ export function EditorShell({ title, subtitle, issued, saveState, uploading, onB
                 <li key={o.id}>
                   <button type="button" onClick={() => jump(o.id)}
                     className={`flex w-full items-start gap-2 rounded px-1.5 py-1 text-left text-xs hover:bg-gray-100 ${o.level === 2 ? "pl-5" : ""} ${o.done ? "text-gray-700!" : "text-gray-500!"}`}>
-                    <span className="mt-[3px] flex h-3 w-3 shrink-0 items-center justify-center rounded-full border"
+                    <span className="mt-[0.1875rem] flex h-3 w-3 shrink-0 items-center justify-center rounded-full border"
                       style={o.done ? { background: ACCENT, borderColor: ACCENT } : { borderColor: "#D1D5DB" }}>
-                      {o.done && <Check size={8} strokeWidth={3} className="text-white" />}
+                      {o.done && <Check size="0.5rem" strokeWidth={3} className="text-white" />}
                     </span>
                     <span className="leading-snug">{o.label}</span>
                   </button>
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-[11px] leading-snug text-gray-400">Empty sections are left out of the exported report.</p>
+            <p className="mt-3 text-[0.6875rem] leading-snug text-gray-400">Empty sections are left out of the exported report.</p>
           </nav>
         )}
 
@@ -198,7 +198,7 @@ export function EditorShell({ title, subtitle, issued, saveState, uploading, onB
         </div>
 
         {preview && showPreview && (
-          <aside className="sticky top-20 hidden max-h-[calc(100vh-100px)] w-[410px] shrink-0 overflow-y-auto pr-1 lg:block" aria-label="Page preview">
+          <aside className="sticky top-20 hidden max-h-[calc(100vh-6.25rem)] w-[25.625rem] shrink-0 overflow-y-auto pr-1 lg:block" aria-label="Page preview">
             {preview}
           </aside>
         )}
@@ -215,7 +215,7 @@ export function Card({ title, hint, right, children, id, level = 1, muted }) {
     <section id={id} className={`scroll-mt-24 px-5 py-5 ${level === 2 ? "pl-10" : ""} ${muted ? "bg-gray-50/50" : ""}`}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className={`xb-head text-gray-900 ${level === 2 ? "text-[13px]" : "text-sm"}`}>{title}</h2>
+          <h2 className={`xb-head text-gray-900 ${level === 2 ? "text-[0.8125rem]" : "text-sm"}`}>{title}</h2>
           {hint && <p className="mt-0.5 text-xs text-gray-500">{hint}</p>}
         </div>
         {right && <div className="flex shrink-0 items-center gap-2">{right}</div>}
@@ -227,7 +227,7 @@ export function Card({ title, hint, right, children, id, level = 1, muted }) {
 
 /** A heading that groups the sub-sections after it (e.g. "Project Progress"). */
 export function GroupHeading({ children }) {
-  return <div className="xb-head bg-gray-50 px-5 py-2 text-[13px] text-gray-600">{children}</div>;
+  return <div className="xb-head bg-gray-50 px-5 py-2 text-[0.8125rem] text-gray-600">{children}</div>;
 }
 
 export function LinesField({ value, onChange, placeholder, minRows = 3, disabled }) {
@@ -245,7 +245,7 @@ export function LinesField({ value, onChange, placeholder, minRows = 3, disabled
 export function OptionalText({ value, onChange, disabled, label, placeholder, rows = 2 }) {
   const [open, setOpen] = useState(false);
   if (!String(value ?? "").trim() && !open) {
-    return disabled ? null : <LinkBtn onClick={() => setOpen(true)}><Plus size={12} /> {label}</LinkBtn>;
+    return disabled ? null : <LinkBtn onClick={() => setOpen(true)}><Plus size="0.75rem" /> {label}</LinkBtn>;
   }
   return (
     <textarea autoFocus={open && !value} value={value ?? ""} onChange={(e) => onChange(e.target.value)} rows={rows} disabled={disabled}
@@ -277,17 +277,17 @@ export function Suggestions({ items, current, onAdd, disabled, collapsed = false
   const available = items.filter((s) => !have.has(s.text.toLowerCase()));
   if (available.length === 0 || disabled) return null;
   if (!open) {
-    return <LinkBtn onClick={() => setOpen(true)}><Sparkles size={12} /> Show {available.length} suggestion{available.length === 1 ? "" : "s"} from the dashboard</LinkBtn>;
+    return <LinkBtn onClick={() => setOpen(true)}><Sparkles size="0.75rem" /> Show {available.length} suggestion{available.length === 1 ? "" : "s"} from the dashboard</LinkBtn>;
   }
   const shown = all ? available : available.slice(0, limit);
   return (
     <div>
-      <p className="mb-1.5 flex items-center gap-1 text-xs text-gray-500"><Sparkles size={12} style={{ color: ACCENT_INK }} /> Suggested from the dashboard — click to add</p>
+      <p className="mb-1.5 flex items-center gap-1 text-xs text-gray-500"><Sparkles size="0.75rem" style={{ color: ACCENT_INK }} /> Suggested from the dashboard — click to add</p>
       <div className="flex flex-wrap gap-1.5">
         {shown.map((s) => (
           <button key={s.id} type="button" onClick={() => onAdd(s.text)} title={s.source}
             className="max-w-full truncate rounded-md border border-gray-200 bg-white px-2 py-1 text-left text-xs text-gray-700! hover:border-gray-400 hover:bg-gray-50">
-            <Plus size={11} className="mr-1 inline -translate-y-px text-gray-400" />{s.text}
+            <Plus size="0.6875rem" className="mr-1 inline -translate-y-px text-gray-400" />{s.text}
           </button>
         ))}
         {available.length > shown.length && <LinkBtn onClick={() => setAll(true)}>{available.length - shown.length} more</LinkBtn>}
@@ -314,15 +314,15 @@ export function ImageSlot({ image, url, onPick, onRemove, busy, disabled, aspect
         {image && url ? <img src={url} alt="" className="h-full w-full object-cover" />
           : (
             <div className="flex h-full flex-col items-center justify-center gap-1 px-2 text-center text-xs text-gray-400">
-              {busy ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
+              {busy ? <Loader2 size="1rem" className="animate-spin" /> : <ImagePlus size="1rem" />}
               {busy ? "Uploading…" : disabled ? "No image" : "Drop an image or click"}
             </div>
           )}
       </div>
       {!disabled && image && (
         <div className="flex flex-col items-start gap-2 pt-1">
-          <LinkBtn onClick={pick} disabled={busy}><ImagePlus size={13} /> Replace</LinkBtn>
-          <LinkBtn onClick={onRemove} danger><Trash2 size={13} /> Remove</LinkBtn>
+          <LinkBtn onClick={pick} disabled={busy}><ImagePlus size="0.8125rem" /> Replace</LinkBtn>
+          <LinkBtn onClick={onRemove} danger><Trash2 size="0.8125rem" /> Remove</LinkBtn>
         </div>
       )}
       <input ref={ref} type="file" accept="image/*" className="hidden" aria-label={label}
@@ -370,19 +370,19 @@ export function RowsTable({ columns, rows, onChange, disabled, addLabel = "Add r
               ))}
               {!disabled && (
                 <div className="flex items-center justify-end gap-0.5 pt-1 text-gray-300 opacity-60 group-hover:opacity-100 group-focus-within:opacity-100">
-                  <button type="button" onClick={() => move(i, -1)} className="rounded p-0.5 hover:text-gray-900!" title="Move up" aria-label="Move up"><ChevronUp size={14} /></button>
-                  <button type="button" onClick={() => move(i, 1)} className="rounded p-0.5 hover:text-gray-900!" title="Move down" aria-label="Move down"><ChevronDown size={14} /></button>
-                  <button type="button" onClick={() => onChange(rows.filter((x) => x.id !== r.id))} className="rounded p-0.5 hover:text-red-600!" title="Remove row" aria-label="Remove row"><Trash2 size={13} /></button>
+                  <button type="button" onClick={() => move(i, -1)} className="rounded p-0.5 hover:text-gray-900!" title="Move up" aria-label="Move up"><ChevronUp size="0.875rem" /></button>
+                  <button type="button" onClick={() => move(i, 1)} className="rounded p-0.5 hover:text-gray-900!" title="Move down" aria-label="Move down"><ChevronDown size="0.875rem" /></button>
+                  <button type="button" onClick={() => onChange(rows.filter((x) => x.id !== r.id))} className="rounded p-0.5 hover:text-red-600!" title="Remove row" aria-label="Remove row"><Trash2 size="0.8125rem" /></button>
                 </div>
               )}
             </div>
             {r.source && (
-              <p className="mt-1 text-[11px]" style={{ color: r.source.includes("confirm") ? "#B45309" : "#9CA3AF" }}>{r.source}</p>
+              <p className="mt-1 text-[0.6875rem]" style={{ color: r.source.includes("confirm") ? "#B45309" : "#9CA3AF" }}>{r.source}</p>
             )}
           </div>
         ))}
       </div>
-      {!disabled && <div className="mt-2"><LinkBtn onClick={() => onChange([...rows, newRow()])}><Plus size={13} /> {addLabel}</LinkBtn></div>}
+      {!disabled && <div className="mt-2"><LinkBtn onClick={() => onChange([...rows, newRow()])}><Plus size="0.8125rem" /> {addLabel}</LinkBtn></div>}
     </div>
   );
 }

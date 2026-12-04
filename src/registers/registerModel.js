@@ -23,6 +23,12 @@ export const REGISTER_CATEGORIES = [
     shortLabel: "Decisions & approvals",
     description: "Key project decisions and statutory or client approvals.",
   },
+  {
+    key: "shop-drawings",
+    label: "Shop drawing register",
+    shortLabel: "Shop drawings",
+    description: "Drawing packages, submission revisions, review outcomes, and due dates.",
+  },
 ];
 
 export function isValidRegisterCategory(key) {
@@ -210,6 +216,8 @@ export function summarizeAllRegisters(project, nowMs = Date.now()) {
   const rfiSheet = summarizeRegisterSheet(project?.registerSheets?.rfi, nowMs);
   const variationsSheet = summarizeRegisterSheet(project?.registerSheets?.variations, nowMs);
   const decisionsSheet = summarizeRegisterSheet(project?.registerSheets?.decisions, nowMs);
+  const shopDrawingWorkbook = project?.registerSheets?.["shop-drawings"];
+  const shopDrawingSheet = summarizeRegisterSheet(shopDrawingWorkbook, nowMs, "shop-drawings", getShopDrawingSheetIndex(shopDrawingWorkbook));
 
   const rfi = rfiSheet.hasSheet
     ? {
@@ -256,11 +264,20 @@ export function summarizeAllRegisters(project, nowMs = Date.now()) {
       }
     : { ...decisionsLegacy, sheet: decisionsSheet, statusCounts: [], firstOutstanding: "" };
 
+  const shopDrawings = {
+    sheet: shopDrawingSheet,
+    total: shopDrawingSheet.dataRowCount,
+    open: shopDrawingSheet.openCount,
+    overdue: shopDrawingSheet.overdueCount,
+    statusCounts: shopDrawingSheet.statusCounts,
+  };
+
   return {
     rfi,
     variations,
     decisions,
-    byCategory: { rfi, variations, decisions },
+    shopDrawings,
+    byCategory: { rfi, variations, decisions, "shop-drawings": shopDrawings },
   };
 }
 
@@ -285,6 +302,17 @@ const STARTER_SPECS = {
     headers: ["Ref", "Decision / Approval", "Type", "Owner", "Date required", "Status", "Approved / Decided date", "Notes"],
     colWidths: [90, 260, 115, 140, 115, 115, 145, 240],
   },
+  "shop-drawings": {
+    sheetName: "Shop Drawing Register",
+    fileSuffix: "Shop-Drawing-Register",
+    headers: ["Ref", "Package", "Item", "Programme ID", "Baseline Submission", "Baseline Approval", "Review Period (working days)", "No. of Submissions", "Latest Rev", "First Received", "Latest Received", "Latest Returned", "Latest Outcome", "Next Action Due", "Status", "Approved Date", "Assigned to", "Notes"],
+    colWidths: [90, 160, 240, 120, 135, 135, 155, 145, 95, 125, 125, 125, 175, 130, 160, 115, 140, 220],
+    additionalSheet: {
+      sheetName: "Submission Log",
+      headers: ["Ref", "Package", "Item", "Submission Rev", "Date Received", "Date Returned", "Review Outcome", "Transmittal / Ref", "Review Due", "Comments"],
+      colWidths: [90, 160, 240, 125, 125, 125, 175, 185, 120, 240],
+    },
+  },
 };
 
 const DEFAULT_STARTER_SPEC = {
@@ -298,27 +326,24 @@ function sanitizeFilePart(name, fallback = "Project") {
   return String(name || "").replace(/[^a-zA-Z0-9-_ ]/g, "").trim() || fallback;
 }
 
-export function createStarterWorkbook(category, projectName = "Project") {
-  const spec = STARTER_SPECS[category] ?? DEFAULT_STARTER_SPEC;
+function createStarterSheet(spec) {
   const blankRow = () => spec.headers.map(() => "");
   const rows = [spec.headers.slice(), ...Array.from({ length: 8 }, blankRow)];
   const styles = {};
   for (let c = 0; c < spec.headers.length; c++) {
     styles[`0,${c}`] = { bold: true, bg: "#F3F4F6" };
   }
+  return { name: spec.sheetName, frozenHeader: true, colWidths: spec.colWidths.slice(), styles, rows };
+}
+
+export function createStarterWorkbook(category, projectName = "Project") {
+  const spec = STARTER_SPECS[category] ?? DEFAULT_STARTER_SPEC;
+  const sheetSpecs = spec.additionalSheet ? [spec, spec.additionalSheet] : [spec];
   return {
     fileName: `${sanitizeFilePart(projectName)}-${spec.fileSuffix}.xlsx`,
     importedAt: new Date().toISOString(),
     activeSheet: 0,
-    sheets: [
-      {
-        name: spec.sheetName,
-        frozenHeader: true,
-        colWidths: spec.colWidths.slice(),
-        styles,
-        rows,
-      },
-    ],
+    sheets: sheetSpecs.map(createStarterSheet),
   };
 }
 
@@ -333,31 +358,34 @@ function cloneSheet(sheet) {
   };
 }
 
-export function extractTemplateWorkbook(workbook, { includeDataRows = false, blankRowCount = 8 } = {}) {
+export function extractTemplateWorkbook(workbook, { includeDataRows = false, blankRowCount = 8, category } = {}) {
   const sheets = (workbook?.sheets ?? []).map((s) => {
     const cloned = cloneSheet(s);
     if (includeDataRows) return cloned;
 
-    const headerRow = cloned.rows[0]?.length ? [...cloned.rows[0]] : [""];
+    const headerIndex = getRegisterHeaderIndex(cloned.rows, category);
+    const headerRow = cloned.rows[headerIndex]?.length ? cloned.rows[headerIndex] : [""];
     const colCount = Math.max(1, headerRow.length);
     const blankRow = () => Array.from({ length: colCount }, () => "");
     const nextRows = [headerRow, ...Array.from({ length: blankRowCount }, blankRow)];
 
     const nextStyles = {};
     for (const [key, val] of Object.entries(cloned.styles ?? {})) {
-      if (key.startsWith("0,")) nextStyles[key] = val;
+      const [row, col] = key.split(",");
+      if (Number(row) === headerIndex) nextStyles[`0,${col}`] = val;
     }
 
-    const nextRowHeights = cloned.rowHeights?.[0] ? { 0: cloned.rowHeights[0] } : undefined;
+    const headerHeight = cloned.rowHeights?.[headerIndex];
     const nextMerges = Array.isArray(cloned.merges)
-      ? cloned.merges.filter((m) => m && m.r1 === 0 && m.r2 === 0)
+      ? cloned.merges.filter((m) => m && m.r1 === headerIndex && m.r2 === headerIndex)
+        .map((m) => ({ ...m, r1: 0, r2: 0 }))
       : undefined;
 
     return {
       ...cloned,
       rows: nextRows,
       styles: nextStyles,
-      ...(nextRowHeights ? { rowHeights: nextRowHeights } : { rowHeights: undefined }),
+      rowHeights: headerHeight ? { 0: headerHeight } : undefined,
       ...(nextMerges?.length ? { merges: nextMerges } : { merges: undefined }),
     };
   });
@@ -386,6 +414,7 @@ export const STATUS_PRESETS_BY_CATEGORY = {
   rfi: ["Open", "In review", "Answered", "Closed"],
   variations: ["Draft", "Submitted", "Under review", "Approved", "Rejected", "Withdrawn"],
   decisions: ["Pending", "In progress", "Pending approval", "Approved", "Completed", "Void"],
+  "shop-drawings": ["Awaiting submission", "Under review", "Awaiting resubmission", "Returned – outcome TBC", "Closed"],
   risk: ["Open", "Mitigating", "Monitoring", "Closed"],
 };
 
@@ -397,9 +426,37 @@ export function isStatusHeader(headerText) {
   return STATUS_HEADER_RE.test(String(headerText ?? "").trim());
 }
 
-const GREEN_STATUS_RE = /^(approved|answered|completed|complete|done|resolved|low)$/i;
-const AMBER_STATUS_RE = /^(open|in\s*progress|in\s*review|under\s*review|submitted|pending|pending\s*approval|awaiting|mitigating|medium)$/i;
-const RED_STATUS_RE = /^(rejected|overdue|critical|high|blocked|escalated|off\s*track)$/i;
+export const SHOP_DRAWING_OUTCOMES = ["Approved", "Approved with Comments", "Revise & Resubmit", "Rejected"];
+
+export function isShopDrawingOutcomeHeader(header) {
+  return /^(latest|review)\s+outcome$/i.test(String(header ?? "").trim());
+}
+
+export function getRegisterHeaderIndex(rows = [], category) {
+  if (category !== "shop-drawings") return 0;
+  const index = rows.findIndex((row) => {
+    if (!Array.isArray(row)) return false;
+    const headers = row.map((value) => String(value ?? "").trim().toLowerCase());
+    return headers.includes("ref") && headers.includes("package") && headers.includes("item")
+      && headers.some((header) => isStatusHeader(header) || isShopDrawingOutcomeHeader(header));
+  });
+  return Math.max(0, index);
+}
+
+export function getShopDrawingSheetIndex(workbook) {
+  const sheets = workbook?.sheets ?? [];
+  const namedIndex = sheets.findIndex((sheet) => /^(sd|shop\s+drawing)\s+register$/i.test(sheet.name?.trim()));
+  if (namedIndex >= 0) return namedIndex;
+  const tableIndex = sheets.findIndex((sheet) => {
+    const index = getRegisterHeaderIndex(sheet.rows, "shop-drawings");
+    return sheet.rows?.[index]?.some(isStatusHeader);
+  });
+  return Math.max(0, tableIndex);
+}
+
+const GREEN_STATUS_RE = /^(approved(?: with comments)?|answered|completed|complete|done|resolved|low)$/i;
+const AMBER_STATUS_RE = /^(open|in\s*progress|in\s*review|under\s*review|submitted|pending|pending\s*approval|awaiting(?: (?:re)?submission)?|mitigating|medium|revise & resubmit|(?:(?:re)?submission|review) due this week)$/i;
+const RED_STATUS_RE = /^(?:overdue\b|(?:rejected|critical|high|blocked|escalated|off\s*track)$)/i;
 
 export function getStatusPillStyle(rawStatus) {
   const s = String(rawStatus ?? "").trim();
@@ -412,7 +469,7 @@ export function getStatusPillStyle(rawStatus) {
 export function classifyStatusBucket(rawStatus) {
   const s = String(rawStatus ?? "").trim().toLowerCase();
   if (!s) return "open";
-  if (/^(approved|answered|completed|complete|done|resolved)$/.test(s)) return "approved";
+  if (/^(approved(?: with comments)?|answered|completed|complete|done|resolved)$/.test(s)) return "approved";
   if (/^(closed|withdrawn|void|cancelled|canceled)$/.test(s)) return "closed";
   if (/^(rejected|declined|denied)$/.test(s)) return "rejected";
   if (/^(draft|not\s*started)$/.test(s)) return "draft";
@@ -426,7 +483,7 @@ function parseSheetMoney(raw) {
   return parseMoneyInput(cleaned);
 }
 
-export function summarizeRegisterSheet(workbook, nowMs = Date.now()) {
+export function summarizeRegisterSheet(workbook, nowMs = Date.now(), category, sheetIndex = workbook?.activeSheet ?? 0) {
   const sheets = workbook?.sheets ?? [];
   if (!sheets.length) {
     return {
@@ -451,16 +508,17 @@ export function summarizeRegisterSheet(workbook, nowMs = Date.now()) {
     };
   }
 
-  const activeIdx = Math.min(workbook?.activeSheet ?? 0, sheets.length - 1);
+  const activeIdx = Math.min(sheetIndex, sheets.length - 1);
   const sheet = sheets[activeIdx] ?? sheets[0];
   const rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
-  const rawHeaders = Array.isArray(rows[0]) ? rows[0] : [];
+  const headerIndex = getRegisterHeaderIndex(rows, category);
+  const rawHeaders = Array.isArray(rows[headerIndex]) ? rows[headerIndex] : [];
   const headerStrings = rawHeaders.map((h) => String(h ?? "").trim());
   const headers = headerStrings.filter(Boolean);
   const columnCount = rows.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0);
 
   const findCol = (re) => headerStrings.findIndex((h) => re.test(h));
-  const statusCol = headerStrings.findIndex((h) => isStatusHeader(h));
+  const statusCol = findRegisterStatusColumn(headerStrings, category);
   const dueCol = findCol(/\b(due|required|target|need\s*by)\b/i);
   const claimedCol = findCol(/\b(claimed|submitted|proposed)\b/i);
   const approvedAmtCol = headerStrings.findIndex((h) => /\bapproved\b/i.test(h) && !/\bdate\b/i.test(h));
@@ -482,7 +540,7 @@ export function summarizeRegisterSheet(workbook, nowMs = Date.now()) {
   let pendingValue = 0;
   let firstOutstanding = "";
 
-  for (let i = 1; i < rows.length; i++) {
+  for (let i = headerIndex + 1; i < rows.length; i++) {
     const r = Array.isArray(rows[i]) ? rows[i] : [];
     if (!r.some((cell) => String(cell ?? "").trim() !== "")) continue;
     dataRows.push(r);
@@ -578,19 +636,28 @@ const SHEET_KIND_BY_CATEGORY = {
   rfi: { kind: "rfi", label: "RFI register" },
   variations: { kind: "variation", label: "variation register" },
   decisions: { kind: "approval", label: "decisions & approvals" },
+  "shop-drawings": { kind: "shop-drawing", label: "shop drawing register" },
 };
 
-const CLOSED_SHEET_STATUS_RE = /^(answered|closed|approved|rejected|withdrawn|complete|completed|done)$/i;
+const CLOSED_SHEET_STATUS_RE = /^(answered|closed|approved(?: with comments)?|rejected|withdrawn|complete|completed|done)$/i;
+
+function findRegisterStatusColumn(headers, category) {
+  const statusCol = headers.findIndex(isStatusHeader);
+  return statusCol < 0 && category === "shop-drawings" ? headers.findIndex(isShopDrawingOutcomeHeader) : statusCol;
+}
 
 export function extractSheetCalendarRows(workbook, { category, projectId, projectName, nowMs = Date.now() }) {
   const sheets = workbook?.sheets ?? [];
   if (!sheets.length) return [];
-  const activeIdx = Math.min(workbook?.activeSheet ?? 0, sheets.length - 1);
+  const activeIdx = category === "shop-drawings"
+    ? getShopDrawingSheetIndex(workbook)
+    : Math.min(workbook?.activeSheet ?? 0, sheets.length - 1);
   const sheet = sheets[activeIdx] ?? sheets[0];
   const rows = Array.isArray(sheet?.rows) ? sheet.rows : [];
   if (rows.length < 2) return [];
 
-  const headers = (rows[0] ?? []).map((h) => String(h ?? "").trim());
+  const headerIndex = getRegisterHeaderIndex(rows, category);
+  const headers = (rows[headerIndex] ?? []).map((h) => String(h ?? "").trim());
   const findCol = (re) => headers.findIndex((h) => re.test(h));
 
   const assigneeCol = findCol(/\b(assigned\s*to|assignee|owner|responsible|action\s*by)\b/i);
@@ -604,7 +671,7 @@ export function extractSheetCalendarRows(workbook, { category, projectId, projec
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const items = [];
 
-  for (let r = 1; r < rows.length; r++) {
+  for (let r = headerIndex + 1; r < rows.length; r++) {
     const row = Array.isArray(rows[r]) ? rows[r] : [];
     const hasAnyValue = row.some((c) => String(c ?? "").trim() !== "");
     if (!hasAnyValue) continue;

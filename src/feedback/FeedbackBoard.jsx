@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Lightbulb, Plus, ChevronUp, MessageSquare, Search, X, Image as ImageIcon,
   Upload, Trash2, Pencil, Check, ShieldCheck, RotateCw, Maximize2, ExternalLink,
@@ -28,7 +28,7 @@ function StatusBadge({ status }) {
   const s = FEEDBACK_STATUSES[status] ?? FEEDBACK_STATUSES.new;
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] xb-head shrink-0"
+      className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[0.6875rem] xb-head shrink-0"
       style={{ background: s.bg, color: s.fg }}
     >
       <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: s.dot }} />
@@ -41,7 +41,7 @@ function CategoryBadge({ category }) {
   const c = FEEDBACK_CATEGORIES[category] ?? FEEDBACK_CATEGORIES.feature;
   return (
     <span
-      className="inline-flex items-center rounded px-1.5 py-0.5 text-[11px] xb-head shrink-0"
+      className="inline-flex items-center rounded px-1.5 py-0.5 text-[0.6875rem] xb-head shrink-0"
       style={{ background: c.bg, color: c.fg }}
     >
       {c.short}
@@ -52,7 +52,7 @@ function CategoryBadge({ category }) {
 function AreaBadge({ area }) {
   const a = FEEDBACK_AREAS[area] ?? FEEDBACK_AREAS.general;
   return (
-    <span className="inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-gray-600 shrink-0">
+    <span className="inline-flex items-center rounded bg-gray-100 px-1.5 py-0.5 text-[0.6875rem] text-gray-600 shrink-0">
       {a.label}
     </span>
   );
@@ -224,18 +224,18 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
   };
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="w-full">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 mb-4">
         <div>
           <h1 className="xb-head text-lg text-black flex items-center gap-2">
             <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: "#EAF6DA", color: "#3F6B16" }}>
-              <Lightbulb size={16} />
+              <Lightbulb size="1rem" />
             </span>
             Product feedback
           </h1>
           <p className="mt-1 text-xs text-gray-500">
-            Shared across all programs — suggest features, report bugs, vote on priorities, and shape what ships next.
+            Shared across all programs â€” suggest features, report bugs, vote on priorities, and shape what ships next.
           </p>
         </div>
 
@@ -266,7 +266,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
             className="xb-head flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-black! disabled:opacity-50"
             style={{ background: ACCENT }}
           >
-            <Plus size={14} />
+            <Plus size="0.875rem" />
             Submit feedback
           </button>
         </div>
@@ -289,7 +289,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                 }`}
               >
                 <span>{pill.label}</span>
-                <span className="xb-head text-[11px] opacity-80">{pill.count}</span>
+                <span className="xb-head text-[0.6875rem] opacity-80">{pill.count}</span>
               </button>
             );
           })}
@@ -302,7 +302,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
           <div className="xb-head text-sm text-amber-950">Feedback database setup required</div>
           <p className="mt-1 text-xs text-amber-800">
             The product feedback tables haven&apos;t been created in Supabase yet. Run{" "}
-            <code className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px]">
+            <code className="rounded bg-amber-100 px-1.5 py-0.5 text-[0.6875rem]">
               supabase/migrations/0023_product_feedback.sql
             </code>{" "}
             in the Supabase SQL editor, then click Retry.
@@ -312,7 +312,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
             onClick={loadBoard}
             className="mt-3 inline-flex items-center gap-1.5 rounded border border-amber-300 bg-white px-3 py-1.5 text-xs text-amber-900! hover:bg-amber-100"
           >
-            <RotateCw size={12} />
+            <RotateCw size="0.75rem" />
             Retry
           </button>
         </div>
@@ -320,13 +320,13 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
         <>
           {/* Filter bar */}
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-gray-200 bg-white p-2.5 mb-4">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <div className="relative flex-1 min-w-[12.5rem]">
+              <Search size="0.8125rem" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search feedback, descriptions, authors…"
+                placeholder="Search feedback, descriptions, authorsâ€¦"
                 className="w-full rounded border border-gray-200 bg-gray-50/50 pl-8 pr-7 py-1 text-xs text-gray-800 outline-none focus:bg-white focus:border-gray-300"
               />
               {query && (
@@ -336,7 +336,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                   title="Clear search"
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400! hover:text-black!"
                 >
-                  <X size={12} />
+                  <X size="0.75rem" />
                 </button>
               )}
             </div>
@@ -418,7 +418,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
           {/* Main content */}
           {loading ? (
             <div className="rounded-lg border border-gray-200 bg-white p-10 text-center text-xs text-gray-400">
-              Loading product feedback…
+              Loading product feedbackâ€¦
             </div>
           ) : viewMode === "board" ? (
             boardItems.length === 0 ? (
@@ -440,7 +440,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                     className="xb-head mt-4 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs text-black!"
                     style={{ background: ACCENT }}
                   >
-                    <Plus size={14} />
+                    <Plus size="0.875rem" />
                     Submit feedback
                   </button>
                 ) : (
@@ -475,7 +475,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                         <AreaBadge area={item.area} />
                         {item.screenshotPath && (
                           <span title="Includes screenshot" className="inline-flex items-center text-gray-400">
-                            <ImageIcon size={13} />
+                            <ImageIcon size="0.8125rem" />
                           </span>
                         )}
                       </div>
@@ -493,18 +493,18 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                         </div>
                       )}
 
-                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.6875rem] text-gray-400">
                         <span>{item.authorName || "Team member"}</span>
-                        <span>·</span>
+                        <span>Â·</span>
                         <span>{formatRelativeDate(item.createdAt)}</span>
                         {item.sourceProgramName && (
                           <>
-                            <span>·</span>
+                            <span>Â·</span>
                             <span>from {item.sourceProgramName}</span>
                           </>
                         )}
                         <span className="ml-auto inline-flex items-center gap-1 text-gray-500">
-                          <MessageSquare size={12} />
+                          <MessageSquare size="0.75rem" />
                           {item.commentCount}
                         </span>
                       </div>
@@ -526,7 +526,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                           <span className="h-2 w-2 rounded-full" style={{ background: meta.dot }} />
                           <span className="xb-head text-xs text-gray-800">{meta.label}</span>
                         </div>
-                        <span className="rounded-full bg-white border border-gray-200 px-1.5 py-0.5 text-[10px] xb-head text-gray-500">
+                        <span className="rounded-full bg-white border border-gray-200 px-1.5 py-0.5 text-[0.625rem] xb-head text-gray-500">
                           {colItems.length}
                         </span>
                       </div>
@@ -554,14 +554,14 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                                   <AreaBadge area={item.area} />
                                 </div>
                                 {item.statusNote && (
-                                  <p className="mt-1.5 text-[11px] text-[#3F6B16] line-clamp-2">
+                                  <p className="mt-1.5 text-[0.6875rem] text-[#3F6B16] line-clamp-2">
                                     {item.statusNote}
                                   </p>
                                 )}
-                                <div className="mt-1.5 flex items-center justify-between text-[11px] text-gray-400">
+                                <div className="mt-1.5 flex items-center justify-between text-[0.6875rem] text-gray-400">
                                   <span className="truncate">{item.authorName || "Team member"}</span>
                                   <span className="inline-flex items-center gap-1 shrink-0 ml-2">
-                                    <MessageSquare size={11} />
+                                    <MessageSquare size="0.6875rem" />
                                     {item.commentCount}
                                   </span>
                                 </div>
@@ -586,7 +586,7 @@ export default function FeedbackBoard({ program, currentUser, canTriage, notify 
                     onClick={() => { setViewMode("board"); setStatusFilter("new"); }}
                     className="xb-head text-[#3F6B16]! hover:underline"
                   >
-                    View New items →
+                    View New items â†’
                   </button>
                 </div>
               )}
@@ -798,13 +798,13 @@ function FeedbackFormModal({
             {isEdit ? "Edit feedback" : "Submit product feedback"}
           </h2>
           <button type="button" onClick={onClose} className="text-gray-400! hover:text-black!">
-            <X size={16} />
+            <X size="1rem" />
           </button>
         </div>
 
         <div className="space-y-3.5">
           <div>
-            <label className="block text-[11px] text-gray-500 mb-1">Type</label>
+            <label className="block text-[0.6875rem] text-gray-500 mb-1">Type</label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {FEEDBACK_CATEGORY_ORDER.map((k) => {
                 const c = FEEDBACK_CATEGORIES[k];
@@ -827,20 +827,20 @@ function FeedbackFormModal({
           </div>
 
           <label className="block">
-            <div className="text-[11px] text-gray-500 mb-1">Title</div>
+            <div className="text-[0.6875rem] text-gray-500 mb-1">Title</div>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={160}
               autoFocus
-              placeholder="Short summary of your idea or issue…"
+              placeholder="Short summary of your idea or issueâ€¦"
               className="w-full rounded border border-gray-200 px-2.5 py-1.5 text-sm text-gray-900 outline-none focus:border-gray-400"
             />
           </label>
 
           <label className="block">
-            <div className="text-[11px] text-gray-500 mb-1">Dashboard area</div>
+            <div className="text-[0.6875rem] text-gray-500 mb-1">Dashboard area</div>
             <select
               value={area}
               onChange={(e) => setArea(e.target.value)}
@@ -853,7 +853,7 @@ function FeedbackFormModal({
           </label>
 
           <label className="block">
-            <div className="text-[11px] text-gray-500 mb-1">Details</div>
+            <div className="text-[0.6875rem] text-gray-500 mb-1">Details</div>
             <textarea
               rows={4}
               value={description}
@@ -865,7 +865,7 @@ function FeedbackFormModal({
           </label>
 
           <div>
-            <div className="text-[11px] text-gray-500 mb-1">Screenshot (optional)</div>
+            <div className="text-[0.6875rem] text-gray-500 mb-1">Screenshot (optional)</div>
             {previewSrc || existingPath ? (
               <div className="relative rounded-lg border border-gray-200 bg-gray-50 p-2">
                 {previewSrc ? (
@@ -875,20 +875,20 @@ function FeedbackFormModal({
                     className="max-h-44 w-full object-contain rounded"
                   />
                 ) : (
-                  <div className="py-6 text-center text-xs text-gray-400">Loading preview…</div>
+                  <div className="py-6 text-center text-xs text-gray-400">Loading previewâ€¦</div>
                 )}
                 <div className="mt-2 flex items-center justify-end gap-2">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="rounded border border-gray-200 bg-white px-2 py-1 text-[11px] text-gray-600! hover:bg-gray-50"
+                    className="rounded border border-gray-200 bg-white px-2 py-1 text-[0.6875rem] text-gray-600! hover:bg-gray-50"
                   >
                     Replace
                   </button>
                   <button
                     type="button"
                     onClick={clearImage}
-                    className="rounded border border-red-200 bg-white px-2 py-1 text-[11px] text-red-600! hover:bg-red-50"
+                    className="rounded border border-red-200 bg-white px-2 py-1 text-[0.6875rem] text-red-600! hover:bg-red-50"
                   >
                     Remove
                   </button>
@@ -909,9 +909,9 @@ function FeedbackFormModal({
                   dragOver ? "border-[#92D050] bg-[#EAF6DA]/40" : "border-gray-300 bg-gray-50/60 hover:bg-gray-50"
                 }`}
               >
-                <Upload size={16} className="mx-auto text-gray-400 mb-1" />
+                <Upload size="1rem" className="mx-auto text-gray-400 mb-1" />
                 <div className="text-xs text-gray-600">
-                  {imageBusy ? "Compressing image…" : "Click to upload, drag & drop, or paste a screenshot (⌘V / Ctrl+V)"}
+                  {imageBusy ? "Compressing imageâ€¦" : "Click to upload, drag & drop, or paste a screenshot (âŒ˜V / Ctrl+V)"}
                 </div>
               </div>
             )}
@@ -944,7 +944,7 @@ function FeedbackFormModal({
             className="xb-head rounded px-3.5 py-1.5 text-xs text-black! disabled:opacity-50"
             style={{ background: ACCENT }}
           >
-            {saving ? "Saving…" : isEdit ? "Save changes" : "Submit feedback"}
+            {saving ? "Savingâ€¦" : isEdit ? "Save changes" : "Submit feedback"}
           </button>
         </div>
       </form>
@@ -1106,13 +1106,13 @@ function FeedbackDetailModal({
                 <AreaBadge area={item.area} />
               </div>
               <h2 className="xb-head text-base text-black mt-1.5 leading-snug">{item.title}</h2>
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-400">
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-gray-400">
                 <span>{item.authorName || "Team member"}</span>
-                <span>·</span>
+                <span>Â·</span>
                 <span>{formatRelativeDate(item.createdAt)}</span>
                 {item.sourceProgramName && (
                   <>
-                    <span>·</span>
+                    <span>Â·</span>
                     <span>from {item.sourceProgramName}</span>
                   </>
                 )}
@@ -1127,7 +1127,7 @@ function FeedbackDetailModal({
                     title="Edit feedback"
                     className="rounded p-1.5 text-gray-400! hover:bg-gray-100 hover:text-black!"
                   >
-                    <Pencil size={14} />
+                    <Pencil size="0.875rem" />
                   </button>
                   {!confirmDeleteItem ? (
                     <button
@@ -1136,10 +1136,10 @@ function FeedbackDetailModal({
                       title="Delete feedback"
                       className="rounded p-1.5 text-gray-400! hover:bg-red-50 hover:text-red-600!"
                     >
-                      <Trash2 size={14} />
+                      <Trash2 size="0.875rem" />
                     </button>
                   ) : (
-                    <div className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px]">
+                    <div className="flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-1 text-[0.6875rem]">
                       <span className="text-red-700">Delete?</span>
                       <button
                         type="button"
@@ -1147,7 +1147,7 @@ function FeedbackDetailModal({
                         onClick={handleDeleteItem}
                         className="xb-head text-red-700! hover:underline px-1"
                       >
-                        {deletingItem ? "…" : "Yes"}
+                        {deletingItem ? "â€¦" : "Yes"}
                       </button>
                       <button
                         type="button"
@@ -1165,7 +1165,7 @@ function FeedbackDetailModal({
                 onClick={onClose}
                 className="rounded p-1.5 text-gray-400! hover:bg-gray-100 hover:text-black!"
               >
-                <X size={16} />
+                <X size="1rem" />
               </button>
             </div>
           </div>
@@ -1188,13 +1188,13 @@ function FeedbackDetailModal({
                       onClick={() => setLightboxOpen(true)}
                       className="max-h-72 w-full object-contain rounded cursor-zoom-in"
                     />
-                    <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px]">
+                    <div className="mt-1.5 flex items-center justify-end gap-2 text-[0.6875rem]">
                       <button
                         type="button"
                         onClick={() => setLightboxOpen(true)}
                         className="inline-flex items-center gap-1 text-gray-500! hover:text-black!"
                       >
-                        <Maximize2 size={11} />
+                        <Maximize2 size="0.6875rem" />
                         Enlarge
                       </button>
                       <a
@@ -1203,13 +1203,13 @@ function FeedbackDetailModal({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-gray-500 hover:text-black"
                       >
-                        <ExternalLink size={11} />
+                        <ExternalLink size="0.6875rem" />
                         Open in tab
                       </a>
                     </div>
                   </div>
                 ) : (
-                  <div className="py-6 text-center text-xs text-gray-400">Loading screenshot…</div>
+                  <div className="py-6 text-center text-xs text-gray-400">Loading screenshotâ€¦</div>
                 )}
               </div>
             )}
@@ -1217,16 +1217,16 @@ function FeedbackDetailModal({
             {/* Official Team Update callout */}
             {item.statusNote && (
               <div className="rounded-lg border border-[#D7EDC0] bg-[#F6FBEF] p-3">
-                <div className="flex items-center justify-between gap-2 text-[11px] text-[#3F6B16]">
+                <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-[#3F6B16]">
                   <span className="xb-head inline-flex items-center gap-1">
-                    <ShieldCheck size={13} />
+                    <ShieldCheck size="0.8125rem" />
                     Team update
                   </span>
                   {(item.statusUpdatedByName || item.statusUpdatedAt) && (
                     <span className="opacity-80">
                       {[item.statusUpdatedByName, formatRelativeDate(item.statusUpdatedAt)]
                         .filter(Boolean)
-                        .join(" · ")}
+                        .join(" Â· ")}
                     </span>
                   )}
                 </div>
@@ -1239,7 +1239,7 @@ function FeedbackDetailModal({
               <form onSubmit={handleSaveTriage} className="rounded-lg border border-gray-200 bg-gray-50/70 p-3 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="xb-head text-xs text-gray-700 flex items-center gap-1.5">
-                    <ShieldCheck size={13} className="text-[#4F7A1F]" />
+                    <ShieldCheck size="0.8125rem" className="text-[#4F7A1F]" />
                     Triage &amp; roadmap status
                   </span>
                   <select
@@ -1257,7 +1257,7 @@ function FeedbackDetailModal({
                   rows={2}
                   value={triageNote}
                   onChange={(e) => setTriageNote(e.target.value)}
-                  placeholder="Optional official response / roadmap update visible to everyone…"
+                  placeholder="Optional official response / roadmap update visible to everyoneâ€¦"
                   className="w-full rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs text-gray-800 outline-none focus:border-gray-400"
                 />
                 <div className="flex justify-end">
@@ -1267,8 +1267,8 @@ function FeedbackDetailModal({
                     className="xb-head inline-flex items-center gap-1 rounded px-3 py-1 text-xs text-black! disabled:opacity-40"
                     style={{ background: ACCENT }}
                   >
-                    <Check size={12} />
-                    {savingTriage ? "Saving…" : "Save update"}
+                    <Check size="0.75rem" />
+                    {savingTriage ? "Savingâ€¦" : "Save update"}
                   </button>
                 </div>
               </form>
@@ -1277,14 +1277,14 @@ function FeedbackDetailModal({
             {/* Discussion thread */}
             <div className="pt-2 border-t border-gray-100">
               <h3 className="xb-head text-xs text-gray-700 mb-2.5 flex items-center gap-1.5">
-                <MessageSquare size={13} />
+                <MessageSquare size="0.8125rem" />
                 Discussion ({comments.length})
               </h3>
 
               {commentsLoading ? (
-                <p className="text-xs text-gray-400 py-2">Loading comments…</p>
+                <p className="text-xs text-gray-400 py-2">Loading commentsâ€¦</p>
               ) : comments.length === 0 ? (
-                <p className="text-xs text-gray-400 py-2">No comments yet — share your perspective below.</p>
+                <p className="text-xs text-gray-400 py-2">No comments yet â€” share your perspective below.</p>
               ) : (
                 <div className="space-y-2.5 mb-3">
                   {comments.map((c) => {
@@ -1296,18 +1296,18 @@ function FeedbackDetailModal({
                           c.isOfficial ? "border-[#D7EDC0] bg-[#F6FBEF]" : "border-gray-100 bg-gray-50/70"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-gray-400">
+                        <div className="flex items-center justify-between gap-2 text-[0.6875rem] text-gray-400">
                           <div className="flex items-center gap-2 min-w-0">
                             <span className="xb-head text-gray-700 truncate">{c.authorName || "Team member"}</span>
                             {c.isOfficial && (
                               <span
-                                className="rounded px-1.5 py-0.5 text-[10px] xb-head"
+                                className="rounded px-1.5 py-0.5 text-[0.625rem] xb-head"
                                 style={{ background: "#EAF6DA", color: "#3F6B16" }}
                               >
                                 Team
                               </span>
                             )}
-                            <span>·</span>
+                            <span>Â·</span>
                             <span>{formatRelativeDate(c.createdAt)}</span>
                           </div>
                           {canDeleteComment && (
@@ -1317,7 +1317,7 @@ function FeedbackDetailModal({
                               title="Delete comment"
                               className="text-gray-400! hover:text-red-600!"
                             >
-                              <Trash2 size={12} />
+                              <Trash2 size="0.75rem" />
                             </button>
                           )}
                         </div>
@@ -1333,7 +1333,7 @@ function FeedbackDetailModal({
                   rows={2}
                   value={commentBody}
                   onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder="Add a comment, use case, or workaround…"
+                  placeholder="Add a comment, use case, or workaroundâ€¦"
                   className="w-full rounded border border-gray-200 px-2.5 py-1.5 text-xs text-gray-800 outline-none focus:border-gray-400"
                 />
                 <div className="flex items-center justify-between gap-2">
@@ -1355,7 +1355,7 @@ function FeedbackDetailModal({
                     className="xb-head rounded px-3 py-1.5 text-xs text-black! disabled:opacity-40"
                     style={{ background: ACCENT }}
                   >
-                    {postingComment ? "Posting…" : "Post comment"}
+                    {postingComment ? "Postingâ€¦" : "Post comment"}
                   </button>
                 </div>
               </form>
@@ -1375,7 +1375,7 @@ function FeedbackDetailModal({
             onClick={() => setLightboxOpen(false)}
             className="absolute top-4 right-4 rounded-full bg-white/15 p-2 text-white! hover:bg-white/25"
           >
-            <X size={18} />
+            <X size="1.125rem" />
           </button>
           <img
             src={screenshotSrc}

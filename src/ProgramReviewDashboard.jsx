@@ -3,7 +3,7 @@ import {
   LayoutGrid, Circle, ArrowUpRight, ArrowRight, ArrowDownRight, ArrowLeft,
   Plus, Check, X, Printer, Download, RotateCw, ListChecks, AlertTriangle, LogOut, Users,
   ChevronUp, ChevronDown, ChevronRight, BookUser, CalendarDays, MessageSquareText, FlaskConical, Search,
-  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2, Camera, ClipboardList, Lightbulb,
+  ShieldCheck, Settings, DollarSign, Clock, Archive, Trash2, Camera, ClipboardList, Lightbulb, UserPlus, Building2,
 } from "lucide-react";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
@@ -22,6 +22,7 @@ import ReportsHub from "./reports/ReportsHub.jsx";
 import RegistersHub from "./registers/RegistersHub.jsx";
 import ContactPicker, { AddContactMiniForm } from "./ContactPicker.jsx";
 import { REGISTER_CATEGORIES, isValidRegisterCategory, summarizeAllRegisters } from "./registers/registerModel.js";
+import xburoLogo from "./assets/xburo-logo.jpg";
 // Auth operations (session/password), unlike Postgres reads/writes, go straight
 // through the Supabase client rather than db.js — same split App.jsx already uses
 // for signIn/signOut/getSession.
@@ -66,7 +67,7 @@ function LightDot({ value, onClick, title }) {
   const rag = RAG[value] ?? RAG.green;
   return (
     <button onClick={onClick} title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto" style={{ background: rag.bg }}>
-      <Circle size={9} fill={rag.dot} stroke="none" />
+      <Circle size="0.5625rem" fill={rag.dot} stroke="none" />
     </button>
   );
 }
@@ -85,9 +86,9 @@ function ReorderButtons({ onUp, onDown, canUp, canDown }) {
   return (
     <span className="flex flex-col shrink-0">
       <button onClick={onUp} disabled={!canUp} title="Move up"
-        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronUp size={12} /></button>
+        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronUp size="0.75rem" /></button>
       <button onClick={onDown} disabled={!canDown} title="Move down"
-        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronDown size={12} /></button>
+        className="text-gray-300 hover:text-gray-600 disabled:opacity-30 disabled:hover:text-gray-300 leading-none"><ChevronDown size="0.75rem" /></button>
     </span>
   );
 }
@@ -449,6 +450,26 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     });
   };
 
+  const addProgramAction = async (projectId, initialPatch = {}) => {
+    try {
+      const row = await db.insertAction(projectId);
+      const merged = { ...row, ...initialPatch };
+      if (Object.keys(initialPatch).length > 0) {
+        await db.updateAction(row.id, initialPatch);
+      }
+      setState((s) => ({
+        ...s,
+        projects: s.projects.map((p) => (p.id === projectId
+          ? { ...p, actions: [...(p.actions ?? []), merged] }
+          : p)),
+      }));
+      return merged;
+    } catch (e) {
+      notify(e.message);
+      return null;
+    }
+  };
+
   // contacts is a single shared list (not per-project), so these live at the
   // program-dashboard level too, same shape as setProject/addAction/removeAction.
   const setContact = (id, patch) => {
@@ -584,11 +605,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
           children: isProjectContext
             ? REGISTER_CATEGORIES.map((cat) => {
                 const catSum = registerSummary?.byCategory[cat.key];
-                const openVal = cat.key === "rfi"
-                  ? catSum?.open
-                  : cat.key === "variations"
-                    ? catSum?.pending
-                    : catSum?.outstandingApprovals;
+                const openVal = catSum?.open ?? catSum?.pending ?? catSum?.outstandingApprovals;
                 const badgeVal = catSum?.sheet?.hasSheet && openVal > 0 ? openVal : (catSum?.total ?? 0);
                 const statusText = (catSum?.statusCounts ?? [])
                   .slice(0, 3)
@@ -617,14 +634,13 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
       };
     }),
     { key: "divider:program", divider: true, label: "Program" },
-    ...PROGRAM_NAV.filter((item) => item.key !== "overview").map((item) => ({
+    ...PROGRAM_NAV.filter((item) => item.key !== "overview" && item.key !== "calendar").map((item) => ({
       key: `program:${item.key}`,
       label: item.label,
       icon: item.icon,
       href: item.path(programId),
       current: item.key === "team" ? isTeamRoute
         : item.key === "contacts" ? isContactsRoute
-        : item.key === "calendar" ? isCalendarRoute
         : item.key === "feedback" ? isFeedbackRoute
         : false,
     })),
@@ -644,7 +660,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
             <div className="px-3 py-2">
               <button onClick={() => { closeMenu(); handleExport(); }} disabled={exporting}
                 className="flex w-full items-center gap-2 text-left text-gray-600 hover:text-black disabled:opacity-50">
-                <Download size={14} className="shrink-0" />
+                <Download size="0.875rem" className="shrink-0" />
                 <span className="flex-1 truncate">
                   {exporting ? "Exporting…" : `Export · ${(EXPORT_PRESETS_UI.find((p) => p.key === exportPreset) ?? EXPORT_PRESETS_UI[0]).short}`}
                 </span>
@@ -652,7 +668,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
               <div className="mt-1.5 flex gap-1 pl-6">
                 {EXPORT_PRESETS_UI.map(({ key, short }) => (
                   <button key={key} onClick={() => selectExportPreset(key)}
-                    className="rounded px-1.5 py-0.5 text-[10px]"
+                    className="rounded px-1.5 py-0.5 text-[0.625rem]"
                     style={key === exportPreset ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#6B7280" }}>
                     {short}
                   </button>
@@ -678,25 +694,25 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     // wide in narrow windows and stacked the project name letter by letter.
     <div className="flex flex-1 items-center gap-2 min-w-0">
       <button onClick={() => navigate(programPath(programId))} title={state.program.name}
-        className="xb-head text-[15px] text-gray-300 hover:text-white truncate min-w-0 max-w-[35%] hidden sm:block">
+        className="xb-head text-[0.9375rem] text-gray-300 hover:text-white truncate min-w-0 max-w-[35%] hidden sm:block">
         {state.program.name}
       </button>
       <span className="text-gray-500 shrink-0 hidden sm:inline">›</span>
       <input value={active.name} onChange={(e) => setProject(active.id, { name: e.target.value })} placeholder="Project name"
         title={active.name} aria-label="Project name"
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.currentTarget.blur(); } }}
-        className="xb-head text-[15px] text-white bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-800 min-w-[6rem] flex-1 truncate" />
+        className="xb-head text-[0.9375rem] text-white bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-800 min-w-[6rem] flex-1 truncate" />
       <Inp value={active.phase} onChange={(v) => setProject(active.id, { phase: v })} placeholder="phase"
         className="shrink-0 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300 w-28 hidden md:block" />
     </div>
   ) : (
-    <span className="xb-head text-[15px]">{state.program.name}</span>
+    <span className="xb-head text-[0.9375rem]">{state.program.name}</span>
   );
 
   const banner = notice ? (
     <div className="flex items-center justify-between gap-3 bg-red-50 text-red-700 text-xs px-4 py-2 border-b border-red-100">
       <span>{notice}</span>
-      <button onClick={() => setNotice("")} className="text-red-400 hover:text-red-600"><X size={12} /></button>
+      <button onClick={() => setNotice("")} className="text-red-400 hover:text-red-600"><X size="0.75rem" /></button>
     </div>
   ) : null;
 
@@ -704,6 +720,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     ? <FeedbackBoard program={state.program} currentUser={session.user} canTriage={canTriageFeedback} notify={notify} />
     : isCalendarRoute
     ? <ActionsCalendar state={state} currentUser={session.user} setAction={setProgramAction}
+        addAction={addProgramAction}
         contacts={state.contacts} addContact={addContact}
         onOpenProject={(id) => navigate(projectPath(programId, id, "actions"))}
         onOpenItem={(item) => {
@@ -717,7 +734,7 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
     : isTeamRoute
     ? <TeamView state={state} programId={programId} currentUserId={session.user.id} notify={notify} isAppAdmin={isAppAdmin} />
     : isContactsRoute
-    ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} notify={notify} />
+    ? <ContactsView contacts={state.contacts} setContact={setContact} addContact={addContact} removeContact={removeContact} />
     : active
     ? <ProjectPageSwitch active={active} page={page} programSubPage={effectiveSubPage} isAppAdmin={isAppAdmin} isProgramLead={isLead} programId={programId} program={state.program} contacts={state.contacts} addContact={addContact}
         registerTemplates={registerTemplates} onSaveRegisterTemplate={handleSaveRegisterTemplate} onDeleteRegisterTemplate={handleDeleteRegisterTemplate}
@@ -732,14 +749,15 @@ export default function ProgramReviewDashboard({ session, onSignOut, programId, 
 
   return (
     <>
-      <AppShell navItems={navItems} topBarContent={topBarContent} banner={banner}
+      <AppShell navItems={navItems} calendarNav={{ href: programCalendarPath(programId), current: isCalendarRoute }}
+        topBarContent={topBarContent} banner={banner}
         profileMenuSections={profileMenuSections} user={profileUser}
         topBarActions={
           <button onClick={handleSnapshot} disabled={snapshotting || exporting}
             title="Preview a PDF snapshot of the whole program"
             className="flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs text-black! disabled:opacity-60"
             style={{ background: ACCENT }}>
-            <Camera size={14} className="shrink-0" />
+            <Camera size="0.875rem" className="shrink-0" />
             <span className="hidden sm:inline">{snapshotting ? "Building…" : "Snapshot"}</span>
           </button>
         }>
@@ -997,15 +1015,15 @@ function SearchBox({ value, onChange, count, index, capped, onNext, onPrev, onCl
 
   return (
     <div className="flex items-center gap-1.5 rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">
-      <Search size={13} className="text-gray-500 shrink-0" />
+      <Search size="0.8125rem" className="text-gray-500 shrink-0" />
       <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={handleKeyDown}
         placeholder="Search this page… (/)" className="w-28 lg:w-40 bg-transparent outline-none placeholder:text-gray-500" />
       {label && <span aria-live="polite" className="shrink-0 text-gray-500 whitespace-nowrap">{label}</span>}
       {value && (
         <>
-          <button onClick={onPrev} title="Previous (Shift+Enter)" className="text-gray-500 hover:text-white"><ChevronUp size={13} /></button>
-          <button onClick={onNext} title="Next (Enter)" className="text-gray-500 hover:text-white"><ChevronDown size={13} /></button>
-          <button onClick={onClear} title="Clear" className="text-gray-500 hover:text-white"><X size={13} /></button>
+          <button onClick={onPrev} title="Previous (Shift+Enter)" className="text-gray-500 hover:text-white"><ChevronUp size="0.8125rem" /></button>
+          <button onClick={onNext} title="Next (Enter)" className="text-gray-500 hover:text-white"><ChevronDown size="0.8125rem" /></button>
+          <button onClick={onClear} title="Clear" className="text-gray-500 hover:text-white"><X size="0.8125rem" /></button>
         </>
       )}
     </div>
@@ -1015,7 +1033,7 @@ function SearchBox({ value, onChange, count, index, capped, onNext, onPrev, onCl
 /* ---------- app shell: shared top bar + sidebar + content slot ---------- */
 // Used by ProgramReviewDashboard's main render and by ProgramHub — NOT by
 // ShareView, which keeps its own separate <style>{CSS}</style> copy untouched.
-function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuSections, user, children }) {
+function AppShell({ navItems, calendarNav, topBarContent, topBarActions, banner, profileMenuSections, user, children }) {
   const rootRef = useRef(null);
   const path = useRoute();
   const [rawTerm, setRawTerm] = useState("");
@@ -1063,6 +1081,7 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
   useEffect(() => {
     setRawTerm("");
     setTerm("");
+    if (rootRef.current) rootRef.current.scrollTop = 0;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
@@ -1072,11 +1091,31 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
   const isGroupOpen = (item) => openGroups[item.key] ?? !!item.defaultOpen;
   const toggleGroup = (item) => setOpenGroups((prev) => ({ ...prev, [item.key]: !(prev[item.key] ?? !!item.defaultOpen) }));
 
+  const navScrollRef = useRef(null);
+  const [navScrollFade, setNavScrollFade] = useState({ top: false, bottom: false });
+  const updateNavScrollFade = useCallback(() => {
+    const el = navScrollRef.current;
+    if (!el) return;
+    const top = el.scrollTop > 2;
+    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 2;
+    setNavScrollFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+  }, []);
+
+  useEffect(() => {
+    const el = navScrollRef.current;
+    if (!el) return;
+    updateNavScrollFade();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(updateNavScrollFade);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [navItems, openGroups, updateNavScrollFade]);
+
   return (
-    <div className="xb-root min-h-screen bg-gray-100 text-black">
+    <div className="xb-root bg-gray-100 text-black">
       <style>{CSS}</style>
-      <div className="print:hidden">
-        <header className="sticky top-0 z-10 bg-black text-white">
+      <div className="print:hidden flex h-screen flex-col overflow-hidden">
+        <header className="shrink-0 z-10 bg-black text-white">
           <div className="flex items-center gap-4 px-5 py-3">
             {topBarContent}
             <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -1087,18 +1126,46 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
           </div>
         </header>
 
-        {banner}
+        {banner && <div className="shrink-0">{banner}</div>}
 
-        <div className="flex min-h-[calc(100vh-57px)]">
-          <nav className="shrink-0 border-r border-gray-200 bg-white flex flex-col" style={{ width: 232 }}>
-            <button onClick={() => navigate("/")} title="Back to your programs" className="flex items-center gap-2 px-4 py-3">
-              <span className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</span>
-            </button>
-            <div className="flex-1 overflow-y-auto">
+        <div className="flex flex-1 min-h-0">
+          <nav className="shrink-0 border-r border-gray-200 bg-white flex flex-col min-h-0" style={{ width: "14.5rem" }}>
+            <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
+              <button type="button" onClick={() => navigate("/")} title="Back to your programs" className="shrink-0 flex items-center">
+                <img src={xburoLogo} alt="XBuro" className="h-6 w-auto object-contain" />
+              </button>
+              {calendarNav && (
+                <button
+                  type="button"
+                  onClick={() => navigate(calendarNav.href)}
+                  title="Program Calendar"
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 h-7 text-xs shrink-0 transition-colors ${
+                    calendarNav.current
+                      ? "xb-navactive xb-head"
+                      : "border-gray-200 bg-gray-50/70 text-gray-600 hover:bg-gray-100 hover:text-black"
+                  }`}
+                >
+                  <CalendarDays size="0.875rem" className="shrink-0" />
+                  <span>Calendar</span>
+                </button>
+              )}
+            </div>
+            <div className="relative flex-1 min-h-0 flex flex-col">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-black/10 via-black/[0.03] to-transparent transition-opacity duration-150 ${
+                  navScrollFade.top ? "opacity-100" : "opacity-0"
+                }`}
+              />
+              <div
+                ref={navScrollRef}
+                onScroll={updateNavScrollFade}
+                className="flex-1 min-h-0 overflow-y-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+              >
               {navItems.map((item) => item.divider ? (
                 <div key={item.key} className="mt-2 pt-2 border-t border-gray-200">
                   {item.label && (
-                    <div className="px-4 pb-1 text-[10px] uppercase tracking-wider text-gray-400 xb-head">
+                    <div className="px-4 pb-1 text-[0.625rem] uppercase tracking-wider text-gray-400 xb-head">
                       {item.label}
                     </div>
                   )}
@@ -1111,7 +1178,7 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                   title={item.disabledTitle}
                   style={{ color: "#9ca3af" }}
                   className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 border-transparent opacity-60 cursor-not-allowed select-none">
-                  <item.icon size={16} /> {item.label}
+                  <item.icon size="1rem" /> {item.label}
                 </button>
               ) : item.children ? (
                 <div key={item.key}>
@@ -1123,7 +1190,7 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                         else toggleGroup(item);
                       }}
                       className="flex flex-1 min-w-0 items-center gap-2.5 pl-4 pr-2 py-3 text-sm text-left">
-                      <item.icon size={16} className="shrink-0" />
+                      <item.icon size="1rem" className="shrink-0" />
                       <span className="truncate">{item.label}</span>
                     </button>
                     <button
@@ -1132,10 +1199,10 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                       aria-label={`Toggle ${item.label}`}
                       onClick={() => toggleGroup(item)}
                       className="flex items-center gap-1.5 pl-1 pr-4 py-3 text-gray-400 hover:text-black">
-                      <span className="text-[11px]">{item.children.length}</span>
+                      <span className="text-[0.6875rem]">{item.children.length}</span>
                       {isGroupOpen(item)
-                        ? <ChevronDown size={14} className="shrink-0" />
-                        : <ChevronRight size={14} className="shrink-0" />}
+                        ? <ChevronDown size="0.875rem" className="shrink-0" />
+                        : <ChevronRight size="0.875rem" className="shrink-0" />}
                     </button>
                   </div>
                   {isGroupOpen(item) && (
@@ -1156,11 +1223,11 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
                                 : "border-transparent text-gray-600 hover:bg-gray-100 hover:text-black"
                           }`}>
                           {child.dotColor && (
-                            <Circle size={7} fill={child.dotColor} stroke="none" className="shrink-0" />
+                            <Circle size="0.4375rem" fill={child.dotColor} stroke="none" className="shrink-0" />
                           )}
                           <span className="truncate">{child.label}</span>
                           {child.badge != null && (
-                            <span className="ml-auto text-[10px] text-gray-400">{child.badge}</span>
+                            <span className="ml-auto text-[0.625rem] text-gray-400">{child.badge}</span>
                           )}
                         </button>
                       ))}
@@ -1170,14 +1237,21 @@ function AppShell({ navItems, topBarContent, topBarActions, banner, profileMenuS
               ) : (
                 <button key={item.key} onClick={() => navigate(item.href)}
                   className={`flex w-full items-center gap-2.5 px-4 py-3 text-sm text-left border-l-2 ${item.current ? "xb-navactive xb-head" : "border-transparent text-gray-600 hover:bg-gray-50"}`}>
-                  <item.icon size={16} /> {item.label}
+                  <item.icon size="1rem" /> {item.label}
                 </button>
               ))}
+              </div>
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-gradient-to-t from-black/10 via-black/[0.03] to-transparent transition-opacity duration-150 ${
+                  navScrollFade.bottom ? "opacity-100" : "opacity-0"
+                }`}
+              />
             </div>
             <ProfileMenu sections={profileMenuSections} user={user} />
           </nav>
 
-          <main ref={rootRef} data-search-root className="flex-1 min-w-0 p-6">
+          <main ref={rootRef} data-search-root className="flex-1 min-w-0 min-h-0 overflow-y-auto p-6">
             <PageSearchContext.Provider value={setPageProvider}>{children}</PageSearchContext.Provider>
           </main>
         </div>
@@ -1200,12 +1274,12 @@ function ProfileMenu({ sections, user }) {
   }, [open]);
 
   return (
-    <div className="relative border-t border-gray-100">
+    <div className="relative shrink-0 border-t border-gray-100">
       <button onClick={(e) => { e.stopPropagation(); setOpen((o) => !o); }}
         className="flex w-full items-center gap-2.5 px-4 py-3 text-left hover:bg-gray-50">
         <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gray-200 text-xs xb-head text-gray-600">{user.initials}</span>
         <span className="flex-1 min-w-0 text-sm text-gray-700 truncate">{user.label}</span>
-        <ChevronDown size={14} className="text-gray-400 shrink-0" />
+        <ChevronDown size="0.875rem" className="text-gray-400 shrink-0" />
       </button>
       {open && (
         <div className="absolute bottom-full left-2 right-2 mb-1 z-20 rounded-lg border border-gray-200 bg-white shadow-lg text-sm overflow-hidden">
@@ -1219,10 +1293,10 @@ function ProfileMenu({ sections, user }) {
                 ) : (
                   <button key={it.label} onClick={() => { setOpen(false); it.onClick(); }}
                     className="flex w-full items-center gap-2 px-3 py-2 text-left text-gray-600 hover:bg-gray-50">
-                    {it.icon && <it.icon size={14} className="shrink-0" />}
+                    {it.icon && <it.icon size="0.875rem" className="shrink-0" />}
                     <span className="flex-1 truncate">{it.label}</span>
                     {!!it.badge && (
-                      <span className="xb-head rounded-full px-1.5 text-[10px] text-black" style={{ background: ACCENT }}>{it.badge}</span>
+                      <span className="xb-head rounded-full px-1.5 text-[0.625rem] text-black" style={{ background: ACCENT }}>{it.badge}</span>
                     )}
                   </button>
                 ))}
@@ -1242,17 +1316,17 @@ function ProgramSettingsDialog({ program, onCancel, setProgram, pickLogo, clearL
         <div className="xb-head text-sm text-black mb-3">Program settings</div>
         <div className="space-y-3">
           <label className="block">
-            <div className="text-[10px] text-gray-400 mb-0.5">Program name</div>
+            <div className="text-[0.625rem] text-gray-400 mb-0.5">Program name</div>
             <input value={program.name} onChange={(e) => setProgram({ name: e.target.value })}
               className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
           </label>
           <label className="block">
-            <div className="text-[10px] text-gray-400 mb-0.5">Week ending</div>
+            <div className="text-[0.625rem] text-gray-400 mb-0.5">Week ending</div>
             <input type="date" value={program.weekEnding || ""} onChange={(e) => setProgram({ weekEnding: e.target.value })}
               className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
           </label>
           <div>
-            <div className="text-[10px] text-gray-400 mb-1">Logos</div>
+            <div className="text-[0.625rem] text-gray-400 mb-1">Logos</div>
             <div className="flex items-center gap-2 rounded border border-gray-200 px-2 py-1.5">
               <LogoSlot src={program.logos.consultant} label="XBURO" onPick={(f) => pickLogo("consultant", f)} onClear={() => clearLogoSlot("consultant")} />
               <span className="h-5 w-px bg-gray-200" />
@@ -1295,13 +1369,13 @@ function LogoSlot({ src, label, onPick, onClear }) {
       <button onClick={() => ref.current?.click()} title={`Set ${label} logo`}
         className="flex items-center justify-center h-7 min-w-[3rem] px-1">
         {src
-          ? <img src={src} alt={label} className="h-6 max-w-[88px] object-contain" />
-          : <span className="text-[11px] text-gray-400 border border-dashed border-gray-300 rounded px-1.5 py-0.5">+ {label}</span>}
+          ? <img src={src} alt={label} className="h-6 max-w-[5.5rem] object-contain" />
+          : <span className="text-[0.6875rem] text-gray-400 border border-dashed border-gray-300 rounded px-1.5 py-0.5">+ {label}</span>}
       </button>
       {src && (
         <button onClick={onClear} title="Remove"
           className="absolute -top-1.5 -right-1.5 hidden group-hover:grid place-items-center h-3.5 w-3.5 rounded-full bg-black text-white">
-          <X size={9} />
+          <X size="0.5625rem" />
         </button>
       )}
     </div>
@@ -1408,7 +1482,7 @@ function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputC
       <span className="flex items-center gap-1">
         <span className="xb-head">TBC</span>
         <button onClick={() => onToggleTbc(false)} title="Enter amount"
-          className="shrink-0 rounded px-1 py-0.5 text-[10px] leading-none bg-gray-200 text-gray-700">TBC</button>
+          className="shrink-0 rounded px-1 py-0.5 text-[0.625rem] leading-none bg-gray-200 text-gray-700">TBC</button>
       </span>
     );
   }
@@ -1428,7 +1502,7 @@ function BudgetInput({ value, budgetTbc, allowTbc, onCommit, onToggleTbc, inputC
         className={`bg-transparent outline-none rounded px-1 -mx-1 focus:bg-gray-100 ${inputClassName}`} />
       {showToggle && (
         <button onClick={() => onToggleTbc(true)} title="Mark as TBC"
-          className="shrink-0 rounded px-1 py-0.5 text-[10px] leading-none text-gray-300 hover:text-gray-500">TBC</button>
+          className="shrink-0 rounded px-1 py-0.5 text-[0.625rem] leading-none text-gray-300 hover:text-gray-500">TBC</button>
       )}
     </span>
   );
@@ -1451,7 +1525,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
   }, [highlightProjectId]);
 
   return (
-    <div className="max-w-5xl">
+    <div className="w-full">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="xb-head text-2xl tracking-tight">Overview</h1>
@@ -1466,7 +1540,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
 
       {showArchived && (
         <div className="mt-3 rounded-lg border border-gray-200 bg-white">
-          <div className="xb-head px-4 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">Archived projects</div>
+          <div className="xb-head px-4 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">Archived projects</div>
           {archivedProjects.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 border-t border-gray-50 px-4 py-2 text-sm first:border-t-0">
               <span className="text-gray-600">{p.name || "Untitled"}</span>
@@ -1493,16 +1567,16 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
       )}
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
-        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
+        <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-2">Since last week</div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
-          <label className="flex items-start gap-2"><Check size={14} style={{ color: ACCENT }} className="mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.met} onChange={(v) => setSLW({ met: v })} placeholder="milestones met this week" className="flex-1 min-w-0" submitOnEnter={false} /></label>
-          <label className="flex items-start gap-2"><ArrowRight size={14} className="text-amber-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.slipped} onChange={(v) => setSLW({ slipped: v })} placeholder="slipped" className="flex-1 min-w-0" submitOnEnter={false} /></label>
-          <label className="flex items-start gap-2"><AlertTriangle size={14} className="text-red-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.risks} onChange={(v) => setSLW({ risks: v })} placeholder="new red risks" className="flex-1 min-w-0" submitOnEnter={false} /></label>
+          <label className="flex items-start gap-2"><Check size="0.875rem" style={{ color: ACCENT }} className="mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.met} onChange={(v) => setSLW({ met: v })} placeholder="milestones met this week" className="flex-1 min-w-0" submitOnEnter={false} /></label>
+          <label className="flex items-start gap-2"><ArrowRight size="0.875rem" className="text-amber-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.slipped} onChange={(v) => setSLW({ slipped: v })} placeholder="slipped" className="flex-1 min-w-0" submitOnEnter={false} /></label>
+          <label className="flex items-start gap-2"><AlertTriangle size="0.875rem" className="text-red-500 mt-0.5 shrink-0" /><AutoText value={state.sinceLastWeek.risks} onChange={(v) => setSLW({ risks: v })} placeholder="new red risks" className="flex-1 min-w-0" submitOnEnter={false} /></label>
         </div>
       </div>
 
       <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[0.6875rem] uppercase tracking-wide text-gray-300">
           <div className="col-span-3">Project / phase</div>
           <div className="col-span-2">Budget</div>
           <div className="col-span-1 text-center">Design Status</div>
@@ -1558,7 +1632,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
       <ProjectMap projects={projects} onOpenProject={onOpenProject} />
 
       <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4">
-        <div className="xb-head flex items-center gap-2 text-[11px] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size={14} /> This week's agreed priorities</div>
+        <div className="xb-head flex items-center gap-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-3"><ListChecks size="0.875rem" /> This week's agreed priorities</div>
         <ol className="space-y-1.5">
           {state.priorities.map((pr, i) => (
             <li key={i} className="flex items-start gap-3 text-sm">
@@ -1575,7 +1649,7 @@ function Overview({ state, setProgram, setSLW, setPriority, setProject, onOpenPr
 function KpiCard({ label, value, color }) {
   return (
     <div className="rounded-lg border border-gray-200 bg-white p-3">
-      <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1">{label}</div>
+      <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1">{label}</div>
       <div className="xb-head text-2xl" style={color ? { color } : undefined}>{value}</div>
     </div>
   );
@@ -1618,7 +1692,7 @@ function SharePanel({ programId, program, setProgram, notify }) {
   return (
     <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Share</div>
+        <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400">Share</div>
         <button onClick={toggle} disabled={busy} className="xb-head rounded px-3 py-1 text-xs disabled:opacity-50"
           style={enabled ? { background: ACCENT, color: "#000" } : { background: "#F3F4F6", color: "#6B7280" }}>
           {enabled ? "Sharing on" : "Sharing off"}
@@ -1629,7 +1703,7 @@ function SharePanel({ programId, program, setProgram, notify }) {
           <p className="text-xs text-gray-400 mb-1.5">Anyone with this link can view a read-only summary — no sign-in needed.</p>
           <div className="flex items-center gap-2 flex-wrap">
             <input readOnly value={link} onFocus={(e) => e.target.select()}
-              className="flex-1 min-w-[220px] rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs text-gray-600 outline-none" />
+              className="flex-1 min-w-[13.75rem] rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-xs text-gray-600 outline-none" />
             <button onClick={copyLink} className="xb-head rounded border border-gray-200 px-2.5 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
               {copied ? "Copied" : "Copy"}
             </button>
@@ -1703,7 +1777,7 @@ function ProgramTimeline({ projects }) {
   return (
     <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program timeline</span>
+        <span className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400">Program timeline</span>
       </div>
 
       {allDates.length === 0 ? (
@@ -1727,19 +1801,19 @@ function ProgramTimeline({ projects }) {
           }
           return (
             <div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 text-[11px] text-gray-500">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-3 text-[0.6875rem] text-gray-500">
                 {Array.from(legend, ([name, color]) => (
                   <span key={name} className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm shrink-0" style={{ background: color }} /> {name}</span>
                 ))}
               </div>
               <div className="relative mt-5">
               <div className="absolute pointer-events-none" style={{ left: `calc(9rem + (100% - 9rem) * ${todayPct / 100})`, top: -18, bottom: 0 }}>
-                <span className="xb-head absolute top-0 -translate-x-1/2 rounded px-1.5 py-0.5 text-[10px] text-white whitespace-nowrap" style={{ background: TODAY_COLOR }}>Today</span>
+                <span className="xb-head absolute top-0 -translate-x-1/2 rounded px-1.5 py-0.5 text-[0.625rem] text-white whitespace-nowrap" style={{ background: TODAY_COLOR }}>Today</span>
                 <div className="absolute bottom-0 w-px -translate-x-1/2" style={{ top: 18, background: TODAY_COLOR }} />
               </div>
               <div className="grid gap-y-2.5 items-center" style={{ gridTemplateColumns: "9rem 1fr" }}>
                 <div />
-                <div className="relative h-4 text-[10px] text-gray-400">
+                <div className="relative h-4 text-[0.625rem] text-gray-400">
                   {ticks.map((t, i) => (
                     <span key={i} className="absolute -translate-x-1/2 whitespace-nowrap" style={{ left: `${t.pct}%` }}>{t.label}</span>
                   ))}
@@ -1911,7 +1985,7 @@ function ProjectMap({ projects, onOpenProject }) {
 
   return (
     <div className="mt-5 rounded-lg border border-gray-200 bg-white p-4">
-      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project locations</div>
+      <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-2">Project locations</div>
       {!mapboxgl.accessToken ? (
         <p className="text-xs text-gray-300">Set VITE_MAPBOX_TOKEN to enable the map.</p>
       ) : located.length === 0 ? (
@@ -1992,7 +2066,7 @@ function LocationField({ lat, lng, address, onChange }) {
       <div className="flex items-center gap-1.5 text-xs">
         <span className="flex-1 truncate text-gray-700">{address || "Location set"}</span>
         <button onClick={() => setEditing(true)} className="text-gray-400 hover:text-black shrink-0">Change</button>
-        <button onClick={clear} title="Clear location" className="text-gray-300 hover:text-red-500 shrink-0"><X size={13} /></button>
+        <button onClick={clear} title="Clear location" className="text-gray-300 hover:text-red-500 shrink-0"><X size="0.8125rem" /></button>
       </div>
     );
   }
@@ -2005,7 +2079,7 @@ function LocationField({ lat, lng, address, onChange }) {
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           className="w-full rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
         {hasLocation && (
-          <button onClick={() => { setEditing(false); setQuery(""); }} title="Cancel" className="text-gray-300 hover:text-gray-600 shrink-0"><X size={13} /></button>
+          <button onClick={() => { setEditing(false); setQuery(""); }} title="Cancel" className="text-gray-300 hover:text-gray-600 shrink-0"><X size="0.8125rem" /></button>
         )}
       </div>
       {open && (
@@ -2031,7 +2105,7 @@ class ProjectErrorBoundary extends Component {
     if (this.state.error) {
       return (
         <div className="flex flex-col items-center justify-center h-64 gap-3 text-sm text-gray-500">
-          <AlertTriangle size={24} className="text-red-400" />
+          <AlertTriangle size="1.5rem" className="text-red-400" />
           <p className="font-medium text-gray-700">Could not render this project view.</p>
           <p className="text-xs text-gray-400">{this.state.error.message}</p>
           <button onClick={() => this.setState({ error: null })}
@@ -2104,7 +2178,7 @@ function AddProjectDialog({ onCancel, onAdd }) {
             <LabeledDate label="Start date (optional)" value={startDate} onChange={(v) => setStartDate(v ?? "")} />
             <LabeledDate label="PC date (optional)" value={pcDate} onChange={(v) => setPcDate(v ?? "")} />
           </div>
-          <p className="text-[11px] text-gray-400">
+          <p className="text-[0.6875rem] text-gray-400">
             The program's standard phases will be added with blank dates. Everything else can be edited on the project once created.
           </p>
           {error && <p className="text-xs text-red-500">{error}</p>}
@@ -2145,15 +2219,15 @@ function SnapshotPreview({ snapshot, onClose }) {
       <div className="flex h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Program snapshot">
         <div className="flex items-center gap-3 border-b border-gray-200 px-4 py-2.5">
-          <Camera size={16} className="shrink-0 text-gray-500" />
+          <Camera size="1rem" className="shrink-0 text-gray-500" />
           <span className="xb-head text-sm flex-1 truncate">{snapshot.fileName}</span>
           <a href={snapshot.url} download={snapshot.fileName}
             className="flex items-center gap-1.5 rounded px-3 py-1.5 text-xs text-black"
             style={{ background: ACCENT }}>
-            <Download size={14} /> Download
+            <Download size="0.875rem" /> Download
           </a>
           <button onClick={onClose} aria-label="Close snapshot" className="rounded p-1.5 text-gray-400! hover:text-black! hover:bg-gray-100">
-            <X size={16} />
+            <X size="1rem" />
           </button>
         </div>
         <iframe src={snapshot.url} title="Program snapshot PDF" className="flex-1 w-full bg-gray-100" />
@@ -2194,16 +2268,16 @@ function ChangePasswordDialog({ onCancel, onDone }) {
       <form onSubmit={submit} className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
         <div className="xb-head text-sm text-black mb-3">Change password</div>
         <label className="block">
-          <div className="text-[10px] text-gray-400 mb-0.5">New password</div>
+          <div className="text-[0.625rem] text-gray-400 mb-0.5">New password</div>
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </label>
         <label className="block mt-2">
-          <div className="text-[10px] text-gray-400 mb-0.5">Confirm password</div>
+          <div className="text-[0.625rem] text-gray-400 mb-0.5">Confirm password</div>
           <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </label>
-        <p className="mt-1 text-[11px] text-gray-400">At least {MIN_PASSWORD_LEN} characters.</p>
+        <p className="mt-1 text-[0.6875rem] text-gray-400">At least {MIN_PASSWORD_LEN} characters.</p>
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
           <button type="button" onClick={onCancel} disabled={busy}
@@ -2389,8 +2463,8 @@ function WidgetCard({ title, icon: Icon, to, children }) {
     <button onClick={() => navigate(to)}
       className="group flex h-full w-full flex-col rounded-lg border border-gray-200 bg-white p-3 text-left transition-colors hover:border-[#92D050] focus-visible:border-[#92D050] focus-visible:outline-none">
       <div className="flex items-center gap-1.5 text-gray-400">
-        <Icon size={14} />
-        <span className="xb-head text-[11px] uppercase tracking-wide">{title}</span>
+        <Icon size="0.875rem" />
+        <span className="xb-head text-[0.6875rem] uppercase tracking-wide">{title}</span>
         <span className="ml-auto text-gray-300 group-hover:text-black transition-colors">→</span>
       </div>
       <div className="mt-2 flex-1 text-sm text-black">{children}</div>
@@ -2534,6 +2608,20 @@ function RegistersWidget({ project: p, to, title, icon }) {
             )}
           </span>
         </div>
+        {s.shopDrawings.sheet.hasSheet && (
+          <div className="flex items-center justify-between gap-2">
+            <span>Shop drawings</span>
+            <span className="xb-head text-right">
+              {s.shopDrawings.overdue > 0 ? (
+                <span className="text-red-600">{s.shopDrawings.overdue} overdue</span>
+              ) : s.shopDrawings.open > 0 ? (
+                <span className="text-[#B45309]">{s.shopDrawings.open} open</span>
+              ) : (
+                <span className="text-gray-500">{s.shopDrawings.total}</span>
+              )}
+            </span>
+          </div>
+        )}
       </div>
     </WidgetCard>
   );
@@ -2636,7 +2724,7 @@ const WIDGET_REGISTRY = [
 function ProjectOverviewPage({ p, program, programId, setProject }) {
   const Tr = TREND[p.trend] ?? TREND.flat, rag = RAG[p.health] ?? RAG.green;
   return (
-    <div className="max-w-6xl">
+    <div className="w-full">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card label="Overall Health">
           <button onClick={() => setProject(p.id, { health: RAG_ORDER[(RAG_ORDER.indexOf(p.health) + 1) % 3] })}
@@ -2708,29 +2796,29 @@ function ActionsPage({ p, contacts, addContact, setAction, addAction, removeActi
   const gridTemplate = `minmax(280px,1fr) 140px 120px 96px 110px ${activeColumns.map(() => "220px").join(" ")}`;
 
   return (
-    <div className="max-w-6xl">
+    <div className="w-full">
       <section>
         <div className="flex items-center justify-between mb-2">
-          <h2 className="xb-head text-sm text-gray-700 flex items-center gap-2"><ListChecks size={15} /> Actions</h2>
+          <h2 className="xb-head text-sm text-gray-700 flex items-center gap-2"><ListChecks size="0.9375rem" /> Actions</h2>
           <div className="flex items-center gap-2">
             {canManage && (
               <>
-                <button onClick={() => setShowArchive(true)} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Archive size={13} /> Archived actions</button>
-                <button onClick={() => setShowManageColumns(true)} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Settings size={13} /> Manage comment columns</button>
+                <button onClick={() => setShowArchive(true)} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Archive size="0.8125rem" /> Archived actions</button>
+                <button onClick={() => setShowManageColumns(true)} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Settings size="0.8125rem" /> Manage comment columns</button>
               </>
             )}
-            <button onClick={addAction} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Plus size={13} /> Add action</button>
+            <button onClick={addAction} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"><Plus size="0.8125rem" /> Add action</button>
           </div>
         </div>
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <div style={{ minWidth: "fit-content" }}>
-            <div className="xb-head grid gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100" style={{ gridTemplateColumns: gridTemplate }}>
+            <div className="xb-head grid gap-2 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100" style={{ gridTemplateColumns: gridTemplate }}>
               <div>Action / decision</div><div>Owner</div><div>Due</div><div>Urgency</div><div className="text-right pr-1">Status</div>
               {activeColumns.map((c) => <div key={c.id} className="truncate">{c.label}</div>)}
             </div>
             {groups.map((g) => (
               <div key={g.key}>
-                <div className="xb-head px-3 py-1.5 text-[11px] bg-gray-50/60" style={{ color: g.color }}>{g.label} · {g.rows.length}</div>
+                <div className="xb-head px-3 py-1.5 text-[0.6875rem] bg-gray-50/60" style={{ color: g.color }}>{g.label} · {g.rows.length}</div>
                 {g.rows.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">—</div>}
                 {g.rows.map((a) => (
                   <ActionRow key={a.id} a={a} contacts={contacts} addContact={addContact} setAction={setAction} removeAction={removeAction}
@@ -2793,7 +2881,7 @@ function ProjectDetailsPage({ p, program, contacts, addContact, setProject, setR
   const linked = isProjectScheduleLinked(p);
   const milestoneReadOnlyIds = useMemo(() => new Set(p.milestones.filter((m) => m.scheduleTaskId).map((m) => m.id)), [p.milestones]);
   return (
-    <div className="max-w-5xl">
+    <div className="w-full">
       <Inp value={p.projectNumber} onChange={(v) => setProject(p.id, { projectNumber: v })} placeholder="Project number" className="block w-48 text-sm" />
 
       <div className="mt-3 grid grid-cols-1 lg:grid-cols-3 gap-3">
@@ -2867,7 +2955,7 @@ function RisksPage({ p, setProject, contacts, addContact, templates = [], onSave
   };
   return (
     <div>
-      <div className="max-w-5xl">
+      <div className="w-full">
         <KeyRisksBlock p={p} setProject={setProject} contacts={contacts} addContact={addContact} />
       </div>
       <RiskRegisterSheet
@@ -2888,7 +2976,7 @@ function RisksPage({ p, setProject, contacts, addContact, templates = [], onSave
 
 function ProjectTeamPage({ p, contacts, addContact, setClientPm, removeClientPm }) {
   return (
-    <div className="max-w-5xl">
+    <div className="w-full">
       <Card label="Client PM">
         <ClientPmField
           contact={p.clientPm} contacts={contacts}
@@ -2973,12 +3061,12 @@ function ActionRow({ a, contacts, addContact, setAction, removeAction, commentCo
           {isExternalAssignee && (
             <button onClick={() => setNoteOpen((v) => !v)} title="External note"
               className="rounded p-1" style={noteOpen || a.externalNote ? { color: "#B45309", background: "#FEF3E2" } : { color: "#cbd5e1" }}>
-              <MessageSquareText size={14} />
+              <MessageSquareText size="0.875rem" />
             </button>
           )}
           <button onClick={() => setAction(a.id, { closed: !a.closed })} title={a.closed ? "Reopen" : "Mark closed"}
-            className="rounded p-1" style={a.closed ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}><Check size={14} /></button>
-          <button onClick={() => removeAction(a.id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100"><X size={14} /></button>
+            className="rounded p-1" style={a.closed ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}><Check size="0.875rem" /></button>
+          <button onClick={() => removeAction(a.id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50 opacity-0 group-hover:opacity-100"><X size="0.875rem" /></button>
         </div>
         {commentColumns.map((col) => (
           <CommentCell key={col.id} action={a} column={col} canManage={canManageComments}
@@ -2987,11 +3075,11 @@ function ActionRow({ a, contacts, addContact, setAction, removeAction, commentCo
       </div>
       {isExternalAssignee && noteOpen && (
         <div className="mx-3 mb-2 rounded border p-2.5 text-xs" style={{ borderColor: "#FDE9C8", background: "#FFFBF3" }}>
-          <div className="xb-head text-[10px] uppercase tracking-wide mb-1.5" style={{ color: "#B45309" }}>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide mb-1.5" style={{ color: "#B45309" }}>
             External note — this is what {assignedContact?.name || "this contact"} sees outside XBURO
           </div>
           <div className="mb-1.5">
-            <div className="text-[10px] uppercase tracking-wide text-gray-400">Action (internal — for reference while you paraphrase)</div>
+            <div className="text-[0.625rem] uppercase tracking-wide text-gray-400">Action (internal — for reference while you paraphrase)</div>
             <p className="text-gray-500 mt-0.5">{a.text || "—"}</p>
           </div>
           <textarea value={a.externalNote} onChange={(e) => setAction(a.id, { externalNote: e.target.value })}
@@ -3043,9 +3131,9 @@ function CommentCell({ action, column, canManage, currentUserEmail, addComment, 
     <div className="min-w-0">
       <AutoText value={draft} onChange={setDraft} placeholder="Add comment…" submitOnEnter={false}
         onBlur={commit} onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); e.target.blur(); } }} />
-      <div className="mt-0.5 flex items-center gap-1 text-[10px] text-gray-400">
+      <div className="mt-0.5 flex items-center gap-1 text-[0.625rem] text-gray-400">
         <span className="truncate">{saving ? "Saving…" : current ? `${current.authorName} · ${formatCommentTimestamp(current.createdAt)}` : ""}</span>
-        <button onClick={() => setShowHistory(true)} title="Comment history" className="ml-auto shrink-0 text-gray-300 hover:text-gray-600"><Clock size={11} /></button>
+        <button onClick={() => setShowHistory(true)} title="Comment history" className="ml-auto shrink-0 text-gray-300 hover:text-gray-600"><Clock size="0.6875rem" /></button>
       </div>
       {showHistory && (
         <CommentHistoryPopover actionId={action.id} columnId={column.id} canManage={canManage} currentUserEmail={currentUserEmail} removeComment={removeComment} onClose={() => setShowHistory(false)} />
@@ -3068,7 +3156,7 @@ function CommentHistoryPopover({ actionId, columnId, canManage, currentUserEmail
       <div className="w-full max-w-md rounded-lg bg-white p-4 shadow-xl max-h-[70vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="mb-2 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Comment history</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
         {error && <p className="text-xs text-red-500">{error}</p>}
         {entries === null ? (
@@ -3082,7 +3170,7 @@ function CommentHistoryPopover({ actionId, columnId, canManage, currentUserEmail
                 <div className="mb-1 flex items-center justify-between text-gray-400">
                   <span>{entry.authorName} · {formatCommentTimestamp(entry.createdAt)}</span>
                   {canManage && !entry.deletedAt && (
-                    <button onClick={async () => { await removeComment(entry.id, currentUserEmail); load(); }} title="Remove" className="text-gray-300 hover:text-red-500"><Trash2 size={12} /></button>
+                    <button onClick={async () => { await removeComment(entry.id, currentUserEmail); load(); }} title="Remove" className="text-gray-300 hover:text-red-500"><Trash2 size="0.75rem" /></button>
                   )}
                 </div>
                 {entry.deletedAt ? (
@@ -3109,7 +3197,7 @@ function ManageCommentColumnsDialog({ columns, onAdd, onChange, onMove, onClose 
       <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl max-h-[80vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Manage comment columns</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
         <div className="space-y-2">
           {columns.map((c, i) => (
@@ -3122,15 +3210,15 @@ function ManageCommentColumnsDialog({ columns, onAdd, onChange, onMove, onClose 
                   {c.archived ? "Archived" : "Archive"}
                 </button>
               </div>
-              <div className="mt-1.5 flex gap-3 text-[11px] text-gray-500">
+              <div className="mt-1.5 flex gap-3 text-[0.6875rem] text-gray-500">
                 <label className="flex items-center gap-1">Visible to
-                  <select value={c.visibleTo} onChange={(e) => onChange(c.id, { visibleTo: e.target.value })} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px] outline-none">
+                  <select value={c.visibleTo} onChange={(e) => onChange(c.id, { visibleTo: e.target.value })} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-[0.6875rem] outline-none">
                     <option value="internal">Internal</option>
                     <option value="everyone">Everyone</option>
                   </select>
                 </label>
                 <label className="flex items-center gap-1">Editable by
-                  <select value={c.editableBy} onChange={(e) => onChange(c.id, { editableBy: e.target.value })} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px] outline-none">
+                  <select value={c.editableBy} onChange={(e) => onChange(c.id, { editableBy: e.target.value })} className="rounded border border-gray-200 bg-white px-1 py-0.5 text-[0.6875rem] outline-none">
                     <option value="internal">Internal</option>
                     <option value="external">External</option>
                     <option value="everyone">Everyone</option>
@@ -3142,7 +3230,7 @@ function ManageCommentColumnsDialog({ columns, onAdd, onChange, onMove, onClose 
           <div className="flex items-center gap-2">
             <Inp value={newLabel} onChange={setNewLabel} placeholder="New column label (e.g. Client comments)" className="flex-1 rounded border border-gray-200 px-2 py-1 text-sm" />
             <button onClick={() => { onAdd(newLabel); setNewLabel(""); }} disabled={!newLabel.trim()}
-              className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-40"><Plus size={13} /> Add</button>
+              className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-40"><Plus size="0.8125rem" /> Add</button>
           </div>
         </div>
       </div>
@@ -3166,7 +3254,7 @@ function ArchivedActionsDialog({ load, onClose }) {
       <div className="w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl max-h-[80vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Archived actions</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search archived actions…"
           className="mb-3 w-full rounded border border-gray-200 px-2 py-1 text-sm outline-none" />
@@ -3239,7 +3327,7 @@ function ClientPmField({ contact, contacts, onAssign, onUnassign, onCreateContac
               {matches.length === 0 && <div className="px-2 py-1.5 text-gray-400">No matching contacts.</div>}
               <button type="button" onClick={() => setAdding(true)}
                 className="flex w-full items-center gap-1 px-2 py-1.5 text-left text-gray-600 hover:bg-gray-50 border-t border-gray-100">
-                <Plus size={12} /> Add new contact
+                <Plus size="0.75rem" /> Add new contact
               </button>
               {contact && (
                 <button type="button" onClick={() => { onUnassign(); close(); }}
@@ -3321,14 +3409,14 @@ function DueField({ due, dueDate, onChange }) {
           title={invalid ? "Not a valid date — use dd/mm/yyyy" : undefined}
         />
         <button type="button" onClick={openPicker} title="Pick a date" className="shrink-0 text-gray-300 hover:text-gray-600">
-          <CalendarDays size={13} />
+          <CalendarDays size="0.8125rem" />
         </button>
         <input ref={pickerRef} type="date" tabIndex={-1} aria-hidden="true" value={dueDate ?? ""}
           onChange={(e) => onChange({ dueDate: e.target.value || null, due: "" })}
           className="absolute right-0 bottom-0 w-0 h-0 opacity-0 pointer-events-none" />
       </div>
-      {invalid && <div className="text-[10px] text-red-500 mt-0.5">Use dd/mm/yyyy</div>}
-      {!invalid && !dueDate && due && <div className="text-[10px] text-gray-400 mt-0.5 truncate" title="Old free-text due — set a date to replace it">was “{due}”</div>}
+      {invalid && <div className="text-[0.625rem] text-red-500 mt-0.5">Use dd/mm/yyyy</div>}
+      {!invalid && !dueDate && due && <div className="text-[0.625rem] text-gray-400 mt-0.5 truncate" title="Old free-text due — set a date to replace it">was “{due}”</div>}
     </div>
   );
 }
@@ -3390,7 +3478,7 @@ function TeamView({ state, programId, currentUserId, notify, isAppAdmin }) {
       <p className="text-sm text-gray-500 mt-0.5">Who can see this program, and who can edit each project.</p>
 
       <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">
           <div className="col-span-7">Email</div><div className="col-span-3">Role</div><div className="col-span-2 text-right pr-1">{isLead ? "Remove" : ""}</div>
         </div>
         {members.map((m) => (
@@ -3399,7 +3487,7 @@ function TeamView({ state, programId, currentUserId, notify, isAppAdmin }) {
             <div className="col-span-3 capitalize text-gray-600">{m.role}</div>
             <div className="col-span-2 text-right">
               {isLead && (
-                <button onClick={() => removeMember(m.user_id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+                <button onClick={() => removeMember(m.user_id)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size="0.875rem" /></button>
               )}
             </div>
           </div>
@@ -3409,13 +3497,13 @@ function TeamView({ state, programId, currentUserId, notify, isAppAdmin }) {
 
       {isLead && (
         <form onSubmit={addMember} className="mt-4 rounded-lg border border-gray-200 bg-white p-4 flex items-end gap-3 flex-wrap">
-          <div className="flex-1 min-w-[200px]">
-            <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Add by email</div>
+          <div className="flex-1 min-w-[12.5rem]">
+            <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Add by email</div>
             <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" required placeholder="name@company.com"
               className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
           </div>
           <div>
-            <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Role</div>
+            <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Role</div>
             <select value={newRole} onChange={(e) => setNewRole(e.target.value)}
               className="rounded border border-gray-200 bg-white px-2 py-1.5 text-sm outline-none">
               <option value="pm">PM</option>
@@ -3430,7 +3518,7 @@ function TeamView({ state, programId, currentUserId, notify, isAppAdmin }) {
       )}
 
       <div className="mt-6">
-        <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Project editors</div>
+        <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-2">Project editors</div>
         <p className="text-xs text-gray-400 mb-3">
           Anyone added here can edit that project — being a program member alone only lets them view it. Program
           leads can edit every project regardless, and any existing editor of a project can grant or revoke others
@@ -3546,7 +3634,7 @@ function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify, 
                   {ed.allocation_pct != null && <span className="text-gray-400"> · {ed.allocation_pct}%</span>}
                 </span>
                 {canManage && (
-                  <button onClick={() => removeEditor(ed)} title="Remove" className="shrink-0 text-gray-400 hover:text-red-500"><X size={12} /></button>
+                  <button onClick={() => removeEditor(ed)} title="Remove" className="shrink-0 text-gray-400 hover:text-red-500"><X size="0.75rem" /></button>
                 )}
               </div>
             ))}
@@ -3555,21 +3643,21 @@ function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify, 
 
           {canManage ? (
             <form onSubmit={addEditor} className="mt-2 flex items-end gap-2 flex-wrap">
-              <div className="flex-1 min-w-[160px]">
-                <div className="text-[10px] text-gray-400 mb-0.5">Person</div>
+              <div className="flex-1 min-w-[10rem]">
+                <div className="text-[0.625rem] text-gray-400 mb-0.5">Person</div>
                 <select value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} required
                   className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs outline-none">
                   <option value="">Select…</option>
                   {grantable.map((m) => <option key={m.user_id} value={m.user_id}>{m.email}</option>)}
                 </select>
               </div>
-              <div className="min-w-[110px]">
-                <div className="text-[10px] text-gray-400 mb-0.5">Discipline</div>
+              <div className="min-w-[6.875rem]">
+                <div className="text-[0.625rem] text-gray-400 mb-0.5">Discipline</div>
                 <input value={discipline} onChange={(e) => setDiscipline(e.target.value)} required placeholder="e.g. Mechanical"
                   className="w-full rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
               </div>
-              <div className="min-w-[90px]">
-                <div className="text-[10px] text-gray-400 mb-0.5">Allocation %</div>
+              <div className="min-w-[5.625rem]">
+                <div className="text-[0.625rem] text-gray-400 mb-0.5">Allocation %</div>
                 <input value={allocationPct} onChange={(e) => setAllocationPct(e.target.value)} type="number" min="0" max="100" placeholder="optional"
                   className="w-full rounded border border-gray-200 px-2 py-1 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
               </div>
@@ -3577,7 +3665,7 @@ function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify, 
                 className="xb-head rounded px-2.5 py-1 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
                 {busy ? "Adding…" : "Add"}
               </button>
-              {grantable.length === 0 && <p className="w-full text-[10px] text-gray-400">Everyone in this program is already an editor of this project.</p>}
+              {grantable.length === 0 && <p className="w-full text-[0.625rem] text-gray-400">Everyone in this program is already an editor of this project.</p>}
               {addErr && (
                 <p className="w-full text-xs text-red-500">
                   {addErr}
@@ -3586,7 +3674,7 @@ function ProjectEditorsBlock({ project, isLead, members, currentUserId, notify, 
               )}
             </form>
           ) : (
-            <p className="mt-1.5 text-[10px] text-gray-400">Only this project's editors (or a program lead) can change who can edit it.</p>
+            <p className="mt-1.5 text-[0.625rem] text-gray-400">Only this project's editors (or a program lead) can change who can edit it.</p>
           )}
         </>
       )}
@@ -3716,7 +3804,7 @@ function SamplesView({ p, notify, schedule, seededProjects, markSeeded, ensureSa
   const drawerItem = drawerItemId ? items.find((it) => it.id === drawerItemId) ?? null : null;
 
   return (
-    <div className="max-w-[1400px]">
+    <div className="w-full">
       <h1 className="xb-head text-2xl tracking-tight">Samples — {p.name || "Untitled"}</h1>
       <p className="text-sm text-gray-500 mt-0.5">
         {items.length === 0 ? "0 items" : `${items.length} item${items.length === 1 ? "" : "s"}`}
@@ -3933,7 +4021,7 @@ function SampleGaugeLegend() {
     }} />
   );
   return (
-    <div className="flex items-center gap-4 text-[10px] text-gray-400 mb-1.5">
+    <div className="flex items-center gap-4 text-[0.625rem] text-gray-400 mb-1.5">
       <span className="flex items-center gap-1.5"><Mark shape="diamond" color="#6B7280" /> Submission due</span>
       <span className="flex items-center gap-1.5"><Mark shape="square" color="#6B7280" /> Order by</span>
       <span className="flex items-center gap-1.5"><Mark shape="dot" color="#374151" /> Install</span>
@@ -3961,7 +4049,7 @@ function SampleSpecifiedCell({ item }) {
 }
 function SampleBuilderCell({ item }) {
   if (!item.inBuilderRegister) {
-    return <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Absent</span>;
+    return <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[0.6875rem]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Absent</span>;
   }
   if (!item.builderManufacturer && !item.builderProduct) {
     return <span className="text-xs text-gray-400">Not stated</span>;
@@ -3994,8 +4082,8 @@ function SampleStatusCell({ item }) {
   const discCount = discFlagCount(item);
   return (
     <div className="text-right">
-      <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[11px]" style={{ background: style.bg, color: style.fg }}>{sampleBucketLabel(item, bucket)}</span>
-      {discCount > 0 && <div className="text-[10px] text-gray-400 mt-0.5">{discCount} discrepanc{discCount === 1 ? "y" : "ies"}</div>}
+      <span className="xb-head inline-block rounded-full px-2 py-0.5 text-[0.6875rem]" style={{ background: style.bg, color: style.fg }}>{sampleBucketLabel(item, bucket)}</span>
+      {discCount > 0 && <div className="text-[0.625rem] text-gray-400 mt-0.5">{discCount} discrepanc{discCount === 1 ? "y" : "ies"}</div>}
     </div>
   );
 }
@@ -4045,8 +4133,8 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
   return (
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="relative flex-1 min-w-[220px] max-w-xs">
-          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-300" />
+        <div className="relative flex-1 min-w-[13.75rem] max-w-xs">
+          <Search size="0.8125rem" className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-300" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ref, description, supplier, clause…"
             className="w-full rounded border border-gray-200 pl-7 pr-2 py-1.5 text-xs outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </div>
@@ -4066,11 +4154,11 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
         </select>
         <button onClick={() => exportSampleCsv(visible, settings, projectName)}
           className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1.5 text-xs text-gray-600 hover:bg-gray-50">
-          <Download size={13} /> Export CSV
+          <Download size="0.8125rem" /> Export CSV
         </button>
         <button onClick={handleAddItem} disabled={addingItem}
           className="xb-head flex items-center gap-1 rounded px-2.5 py-1.5 text-xs text-black disabled:opacity-50" style={{ background: ACCENT }}>
-          <Plus size={13} /> {addingItem ? "Adding…" : "Add item"}
+          <Plus size="0.8125rem" /> {addingItem ? "Adding…" : "Add item"}
         </button>
       </div>
 
@@ -4079,7 +4167,7 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
           <p className="text-sm text-gray-400">No sample items yet.</p>
           <button onClick={handleAddItem} disabled={addingItem}
             className="mt-3 inline-flex items-center gap-1 rounded border border-gray-200 px-3 py-1.5 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50">
-            <Plus size={13} /> {addingItem ? "Adding…" : "Add item"}
+            <Plus size="0.8125rem" /> {addingItem ? "Adding…" : "Add item"}
           </button>
         </div>
       ) : visible.length === 0 ? (
@@ -4090,7 +4178,7 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
         <>
           <SampleGaugeLegend />
           <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-            <div className="xb-head grid grid-cols-12 gap-3 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+            <div className="xb-head grid grid-cols-12 gap-3 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">
               <div className="col-span-1">Ref</div>
               <div className="col-span-2">Item</div>
               <div className="col-span-2">Specified</div>
@@ -4132,7 +4220,7 @@ function SampleRegisterTable({ items, triage, settings, projectName, onActivate,
 function DrawerSection({ title, children }) {
   return (
     <div>
-      <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">{title}</div>
+      <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-2">{title}</div>
       <div className="space-y-2">{children}</div>
     </div>
   );
@@ -4140,7 +4228,7 @@ function DrawerSection({ title, children }) {
 function LabeledInput({ label, value, onChange }) {
   return (
     <label className="block">
-      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <div className="text-[0.625rem] text-gray-400 mb-0.5">{label}</div>
       <input value={value ?? ""} onChange={(e) => onChange(e.target.value)}
         className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
     </label>
@@ -4149,7 +4237,7 @@ function LabeledInput({ label, value, onChange }) {
 function LabeledDate({ label, value, onChange }) {
   return (
     <label className="block">
-      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <div className="text-[0.625rem] text-gray-400 mb-0.5">{label}</div>
       <input type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}
         className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
     </label>
@@ -4161,7 +4249,7 @@ function LabeledDate({ label, value, onChange }) {
 function LabeledNumber({ label, value, placeholder, onChange }) {
   return (
     <label className="block">
-      <div className="text-[10px] text-gray-400 mb-0.5">{label}</div>
+      <div className="text-[0.625rem] text-gray-400 mb-0.5">{label}</div>
       <input type="number" value={value ?? ""} placeholder={placeholder != null ? String(placeholder) : ""}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
         className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
@@ -4222,7 +4310,7 @@ function SampleWorkflowGate({ label, checked, date, onToggle, onDateChange, isLa
       <button type="button" onClick={() => onToggle(!checked)} title={checked ? "Untick" : "Tick"}
         className="absolute top-0.5 rounded-full flex items-center justify-center"
         style={{ left: 0, width: 14, height: 14, border: `2px solid ${checked ? ACCENT : "#D1D5DB"}`, background: checked ? ACCENT : "#fff" }}>
-        {checked && <Check size={9} color="#000" strokeWidth={3} />}
+        {checked && <Check size="0.5625rem" color="#000" strokeWidth={3} />}
       </button>
       <div onClick={() => onToggle(!checked)} className="text-sm cursor-pointer select-none" style={{ color: checked ? "#000" : "#6B7280" }}>
         {label}
@@ -4286,7 +4374,7 @@ function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
             <div className="xb-head text-sm truncate">{item.ref || "New item"}</div>
             <div className="text-xs text-gray-400 truncate">{item.description || "Untitled item"}</div>
           </div>
-          <button onClick={onClose} title="Close" className="shrink-0 rounded p-1 text-gray-400 hover:text-black hover:bg-gray-50"><X size={16} /></button>
+          <button onClick={onClose} title="Close" className="shrink-0 rounded p-1 text-gray-400 hover:text-black hover:bg-gray-50"><X size="1rem" /></button>
         </div>
 
         <div className="p-4 space-y-5">
@@ -4336,7 +4424,7 @@ function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
                 order_by_date protects — kept visually separate and never folded
                 into the gate chain. */}
             <div className="mt-3 rounded border border-gray-100 bg-gray-50/60 px-2.5 py-2">
-              <div className="text-[10px] text-gray-400 mb-1.5">
+              <div className="text-[0.625rem] text-gray-400 mb-1.5">
                 Material order — separate from "Sample ordered" above. This is the
                 procurement order placed after approval, the one the derivation
                 chain's "Order by" date protects.
@@ -4372,22 +4460,61 @@ function SampleItemDrawer({ item, onClose, onPatch, onDelete }) {
 // Global, shared across every program (no program_id on the table) — same list
 // whichever program you're in. Read/write is open to any authenticated user (RLS
 // `using(true)`), so there's no lead-only gate here unlike Team.
-function ContactsView({ contacts, setContact, addContact, removeContact, notify }) {
-  const [newName, setNewName] = useState("");
-  const [newEmail, setNewEmail] = useState("");
-  const [newOrg, setNewOrg] = useState("");
+function ContactsView({ contacts, setContact, addContact, removeContact }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [grouped, setGroupedRaw] = useState(() => localStorage.getItem("xb-contacts-grouped") === "1");
+  const setGrouped = (v) => { setGroupedRaw(v); localStorage.setItem("xb-contacts-grouped", v ? "1" : "0"); };
+  const [collapsed, setCollapsed] = useState(() => new Set());
+  const toggleGroup = (key) => setCollapsed((s) => { const n = new Set(s); n.has(key) ? n.delete(key) : n.add(key); return n; });
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState({ name: "", email: "", organisation: "" });
   const [busy, setBusy] = useState(false);
   const [addErr, setAddErr] = useState("");
 
-  const addRow = async (e) => {
+  const counts = useMemo(() => ({
+    all: contacts.length,
+    internal: contacts.filter((c) => !c.isExternal).length,
+    external: contacts.filter((c) => c.isExternal).length,
+  }), [contacts]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return contacts
+      .filter((c) => filter === "all" || (filter === "external" ? c.isExternal : !c.isExternal))
+      .filter((c) => !q || [c.name, c.email, c.organisation].some((v) => (v ?? "").toLowerCase().includes(q)));
+  }, [contacts, query, filter]);
+
+  // Organisation names are matched case/whitespace-insensitively so "XBURO" and
+  // "xburo " land in one group; the first spelling seen is used as the label.
+  const groups = useMemo(() => {
+    if (!grouped) return [];
+    const map = new Map();
+    for (const c of visible) {
+      const label = (c.organisation ?? "").trim();
+      const key = label.toLowerCase();
+      if (!map.has(key)) map.set(key, { key, label: label || "No organisation", items: [] });
+      map.get(key).items.push(c);
+    }
+    const byName = (a, b) => (a.name ?? "").localeCompare(b.name ?? "");
+    return [...map.values()]
+      .map((g) => ({ ...g, items: g.items.sort(byName) }))
+      .sort((a, b) => (a.key === "") - (b.key === "") || a.label.localeCompare(b.label));
+  }, [visible, grouped]);
+
+  const closeAdd = () => { setAdding(false); setDraft({ name: "", email: "", organisation: "" }); setAddErr(""); };
+  const onEsc = (e) => { if (e.key === "Escape") closeAdd(); };
+
+  const submit = async (e) => {
     e.preventDefault();
+    if (!draft.name.trim()) return;
     setBusy(true);
     setAddErr("");
     try {
-      await addContact({ name: newName.trim(), email: newEmail.trim() || null, organisation: newOrg.trim() || null, isExternal: true, receivesReminders: false });
-      setNewName(""); setNewEmail(""); setNewOrg("");
-    } catch (e) {
-      setAddErr(e.message);
+      await addContact({ name: draft.name.trim(), email: draft.email.trim() || null, organisation: draft.organisation.trim() || null, isExternal: true, receivesReminders: false });
+      setDraft({ name: "", email: "", organisation: "" });
+    } catch (err) {
+      setAddErr(err.message);
     } finally {
       setBusy(false);
     }
@@ -4398,81 +4525,127 @@ function ContactsView({ contacts, setContact, addContact, removeContact, notify 
     await removeContact(c.id);
   };
 
-  return (
-    <div className="max-w-4xl">
-      <h1 className="xb-head text-2xl tracking-tight">Contacts</h1>
-      <p className="text-sm text-gray-500 mt-0.5">Shared across every program — used to assign actions and send reminder emails.</p>
+  const fieldCls = "w-full rounded-md border border-gray-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-gray-300 focus:ring-2 focus:ring-[#92D050]/40";
+  const cols = grouped
+    ? "grid grid-cols-[minmax(0,3fr)_minmax(0,3fr)_7rem_5.5rem_2.5rem] gap-3 items-center px-4"
+    : "grid grid-cols-[minmax(0,3fr)_minmax(0,3fr)_minmax(0,2fr)_7rem_5.5rem_2.5rem] gap-3 items-center px-4";
 
-      <div className="mt-5 overflow-hidden rounded-lg border border-gray-200 bg-white">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
-          <div className="col-span-3">Name</div>
-          <div className="col-span-3">Email</div>
-          <div className="col-span-2">Organisation</div>
-          <div className="col-span-2 text-center">External</div>
-          <div className="col-span-1 text-center">Reminders</div>
-          <div className="col-span-1"></div>
-        </div>
-        {contacts.map((c) => (
-          <div key={c.id} className="border-t border-gray-50">
-            <div className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm">
-              <div className="col-span-3"><Inp value={c.name} onChange={(v) => setContact(c.id, { name: v })} placeholder="Name" className="w-full" /></div>
-              <div className="col-span-3 text-gray-600"><Inp value={c.email ?? ""} onChange={(v) => setContact(c.id, { email: v || null })} placeholder="name@company.com" className="w-full" /></div>
-              <div className="col-span-2 text-gray-600"><Inp value={c.organisation ?? ""} onChange={(v) => setContact(c.id, { organisation: v || null })} placeholder="—" className="w-full" /></div>
-              <div className="col-span-2 flex justify-center">
-                <button onClick={() => setContact(c.id, { isExternal: !c.isExternal })}
-                  className="rounded-full px-2.5 py-0.5 text-xs xb-head"
-                  style={c.isExternal ? { background: "#FEF3E2", color: "#B45309" } : { background: "#F3F4F6", color: "#6B7280" }}>
-                  {c.isExternal ? "External" : "Internal"}
-                </button>
-              </div>
-              <div className="col-span-1 flex justify-center">
-                <button onClick={() => setContact(c.id, { receivesReminders: !c.receivesReminders })} title="Send reminder emails"
-                  className="rounded p-1" style={c.receivesReminders ? { color: "#4F7A1F", background: "#EAF6DA" } : { color: "#cbd5e1" }}>
-                  <Check size={14} />
-                </button>
-              </div>
-              <div className="col-span-1 flex justify-end">
-                <button onClick={() => remove(c)} title="Remove" className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
-              </div>
-            </div>
-            {c.isExternal && c.receivesReminders && (
-              <div className="mx-3 mb-2 rounded px-2.5 py-1.5 text-xs" style={{ background: "#FEF3E2", color: "#92400E" }}>
-                Reminders for {c.name || "this contact"} will only send on actions with an external note filled in.
-              </div>
-            )}
-          </div>
-        ))}
-        {contacts.length === 0 && <div className="px-3 py-2 text-xs text-gray-300">No contacts yet.</div>}
+  const renderRow = (c) => (
+    <div key={c.id} className={`${cols} group py-2.5 text-sm border-t border-gray-100 hover:bg-gray-50/60 transition-colors`}>
+      <div className="flex items-center gap-3 min-w-0">
+        <ContactAvatar name={c.name} />
+        <Inp value={c.name} onChange={(v) => setContact(c.id, { name: v })} placeholder="Name" className="w-full min-w-0 text-gray-900" />
+      </div>
+      <Inp value={c.email ?? ""} onChange={(v) => setContact(c.id, { email: v || null })} placeholder="Add email" className="w-full min-w-0 text-gray-600 placeholder:text-gray-300" />
+      {!grouped && <Inp value={c.organisation ?? ""} onChange={(v) => setContact(c.id, { organisation: v || null })} placeholder="Add organisation" className="w-full min-w-0 text-gray-600 placeholder:text-gray-300" />}
+      <div>
+        <button onClick={() => setContact(c.id, { isExternal: !c.isExternal })} title="Toggle internal / external"
+          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors"
+          style={c.isExternal ? { background: "#FFF7ED", color: "#B45309", borderColor: "#FED7AA" } : { background: "#F7FBF1", color: "#4F7A1F", borderColor: "#D9EDC0" }}>
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: c.isExternal ? "#F59E0B" : ACCENT }} />
+          {c.isExternal ? "External" : "Internal"}
+        </button>
+      </div>
+      <div className="flex items-center gap-1.5">
+        <button role="switch" aria-checked={!!c.receivesReminders} onClick={() => setContact(c.id, { receivesReminders: !c.receivesReminders })}
+          title={c.receivesReminders ? "Reminder emails on" : "Reminder emails off"}
+          className="relative h-5 w-9 shrink-0 rounded-full transition-colors" style={{ background: c.receivesReminders ? ACCENT : "#E5E7EB" }}>
+          <span className="absolute top-0.5 left-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform" style={{ transform: c.receivesReminders ? "translateX(1rem)" : "none" }} />
+        </button>
+        {c.isExternal && c.receivesReminders && (
+          <span title="External contacts only get reminders on actions with an external note"><AlertTriangle size="0.8125rem" className="text-amber-500" /></span>
+        )}
+      </div>
+      <div className="flex justify-end">
+        <button onClick={() => remove(c)} title="Remove" className="rounded-md p-1.5 text-gray-300! opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-red-500! hover:bg-red-50 transition"><Trash2 size="0.875rem" /></button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="w-full">
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <h1 className="xb-head text-2xl tracking-tight flex items-baseline gap-2">
+          Contacts <span className="text-base text-gray-400">{contacts.length}</span>
+        </h1>
+        {!adding && (
+          <button onClick={() => setAdding(true)} className="xb-head flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-black! shadow-sm hover:brightness-95" style={{ background: ACCENT }}>
+            <UserPlus size="0.9375rem" /> Add contact
+          </button>
+        )}
       </div>
 
-      <form onSubmit={addRow} className="mt-4 rounded-lg border border-gray-200 bg-white p-4 flex items-end gap-3 flex-wrap">
-        <div className="flex-1 min-w-[160px]">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Name</div>
-          <input value={newName} onChange={(e) => setNewName(e.target.value)} required placeholder="Jane Smith"
-            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+      <div className="mt-5 flex items-center gap-3 flex-wrap">
+        <div className="relative flex-1 min-w-[14rem] max-w-sm">
+          <Search size="0.875rem" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search contacts" className={`${fieldCls} pl-8`} />
         </div>
-        <div className="flex-1 min-w-[180px]">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
-          <input value={newEmail} onChange={(e) => setNewEmail(e.target.value)} type="email" placeholder="name@company.com"
-            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
+        <div className="flex rounded-lg bg-gray-100 p-0.5 text-sm">
+          {[["all", "All"], ["internal", "Internal"], ["external", "External"]].map(([key, label]) => (
+            <button key={key} onClick={() => setFilter(key)}
+              className={`rounded-md px-3 py-1 transition-colors ${filter === key ? "bg-white shadow-sm text-gray-900!" : "text-gray-500! hover:text-gray-800!"}`}>
+              {label} <span className="ml-0.5 text-gray-400">{counts[key]}</span>
+            </button>
+          ))}
         </div>
-        <div className="flex-1 min-w-[140px]">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Organisation</div>
-          <input value={newOrg} onChange={(e) => setNewOrg(e.target.value)} placeholder="—"
-            className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
-        </div>
-        <button type="submit" disabled={busy || !newName.trim()} className="xb-head rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
-          {busy ? "Adding…" : "Add"}
+        <button onClick={() => setGrouped(!grouped)} aria-pressed={grouped}
+          className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition-colors ${grouped ? "border-[#92D050] bg-[#F7FBF1] text-[#4F7A1F]!" : "border-gray-200 bg-white text-gray-500! hover:text-gray-800!"}`}>
+          <Building2 size="0.875rem" /> Group by organisation
         </button>
-        {addErr && <p className="w-full text-xs text-red-500 mt-1">{addErr}</p>}
-      </form>
-      <p className="mt-1.5 text-xs text-gray-400">New contacts default to External, with reminders off — adjust either here.</p>
+      </div>
+
+      {adding && (
+        <form onSubmit={submit} className="mt-4 rounded-xl border border-gray-200 bg-white p-3 shadow-sm flex items-center gap-2 flex-wrap">
+          <input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} onKeyDown={onEsc} required placeholder="Name" className={`${fieldCls} flex-1 min-w-[10rem]`} />
+          <input value={draft.email} onChange={(e) => setDraft({ ...draft, email: e.target.value })} onKeyDown={onEsc} type="email" placeholder="Email" className={`${fieldCls} flex-1 min-w-[12rem]`} />
+          <input value={draft.organisation} onChange={(e) => setDraft({ ...draft, organisation: e.target.value })} onKeyDown={onEsc} placeholder="Organisation" className={`${fieldCls} flex-1 min-w-[9rem]`} />
+          <button type="submit" disabled={busy || !draft.name.trim()} className="xb-head rounded-md px-3 py-1.5 text-sm text-black! disabled:opacity-50" style={{ background: ACCENT }}>
+            {busy ? "Adding…" : "Add"}
+          </button>
+          <button type="button" onClick={closeAdd} title="Close" className="rounded-md p-1.5 text-gray-400! hover:text-gray-700! hover:bg-gray-100"><X size="0.875rem" /></button>
+          {addErr && <p className="w-full text-xs text-red-500">{addErr}</p>}
+        </form>
+      )}
+
+      <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className={`${cols} py-2.5 text-xs text-gray-500 bg-gray-50/70 border-b border-gray-100`}>
+          <div>Name</div><div>Email</div>{!grouped && <div>Organisation</div>}<div>Type</div><div>Reminders</div><div />
+        </div>
+        {grouped ? groups.map((g) => {
+          const open = !collapsed.has(g.key) || query.trim() !== "";
+          return (
+            <div key={g.key} className="border-t border-gray-100 first-of-type:border-t-0">
+              <button onClick={() => toggleGroup(g.key)}
+                className="flex w-full items-center gap-2 bg-gray-50/50 px-4 py-2 text-left text-sm hover:bg-gray-50">
+                <ChevronRight size="0.875rem" className={`text-gray-400 transition-transform ${open ? "rotate-90" : ""}`} />
+                <span className={`xb-head ${g.key ? "text-gray-800" : "text-gray-400"}`}>{g.label}</span>
+                <span className="text-xs text-gray-400">{g.items.length}</span>
+              </button>
+              {open && g.items.map(renderRow)}
+            </div>
+          );
+        }) : visible.map(renderRow)}
+        {visible.length === 0 && (
+          <div className="px-4 py-10 text-center text-sm text-gray-400">{contacts.length === 0 ? "No contacts yet" : "No matches"}</div>
+        )}
+      </div>
     </div>
   );
 }
 
+const AVATAR_TONES = ["#E8F5D6", "#E0EEFB", "#F3E8FD", "#FDEBD8", "#DDF4F0", "#FCE7EF"];
+function ContactAvatar({ name }) {
+  const initials = (name || "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("") || "?";
+  const tone = AVATAR_TONES[[...(name || "")].reduce((h, ch) => h + ch.charCodeAt(0), 0) % AVATAR_TONES.length];
+  return (
+    <span className="xb-head grid h-8 w-8 shrink-0 place-items-center rounded-full text-[0.6875rem] text-gray-700" style={{ background: tone }}>
+      {initials}
+    </span>
+  );
+}
+
 function Card({ label, children }) {
-  return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
+  return <div className="rounded-lg border border-gray-200 bg-white p-3"><div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">{label}</div>{children}</div>;
 }
 
 function DesignStepper({ value, stages, onChange }) {
@@ -4509,17 +4682,17 @@ function KeyRisksBlock({ p, setProject, contacts = [], addContact }) {
     <div className="mt-3 rounded-lg border border-red-100" style={{ background: "#FEF6F6" }}>
       <div className="flex items-center justify-between px-3 py-2">
         <span className="flex items-center gap-2">
-          <AlertTriangle size={15} className="text-red-500" />
+          <AlertTriangle size="0.9375rem" className="text-red-500" />
           <span className="xb-head text-xs text-red-700">Key risks / issues</span>
           <LightDot value={p.riskHealth} title="Risk" onClick={() => setProject(p.id, { riskHealth: cycleHealth(p.riskHealth) })} />
         </span>
-        <button onClick={addRisk} className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size={12} /> Add risk</button>
+        <button onClick={addRisk} className="flex items-center gap-1 text-xs text-red-700 hover:text-red-800"><Plus size="0.75rem" /> Add risk</button>
       </div>
       {p.keyRisks.length === 0 ? (
         <p className="text-xs text-red-300 px-3 pb-2">No risks logged.</p>
       ) : (
         <>
-          <div className="xb-head grid grid-cols-12 gap-2 px-3 py-1.5 text-[10px] uppercase tracking-wide text-red-400 border-t border-red-100">
+          <div className="xb-head grid grid-cols-12 gap-2 px-3 py-1.5 text-[0.625rem] uppercase tracking-wide text-red-400 border-t border-red-100">
             <div className="col-span-4">Item</div><div className="col-span-2">Owner</div><div className="col-span-3">Treatment</div><div className="col-span-2">Decision needed</div><div className="col-span-1" />
           </div>
           {p.keyRisks.map((r, i) => (
@@ -4541,7 +4714,7 @@ function KeyRisksBlock({ p, setProject, contacts = [], addContact }) {
               <div className="col-span-2 min-w-0"><AutoText value={r.decision_needed} onChange={(v) => setRisk(r.id, { decision_needed: v })} placeholder="decision needed" submitOnEnter={false} /></div>
               <div className="col-span-1 flex items-center justify-end gap-1">
                 <ReorderButtons onUp={() => moveRisk(r.id, -1)} onDown={() => moveRisk(r.id, 1)} canUp={i > 0} canDown={i < p.keyRisks.length - 1} />
-                <button onClick={() => removeRisk(r.id)} className="rounded p-0.5 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+                <button onClick={() => removeRisk(r.id)} className="rounded p-0.5 text-red-300 hover:text-red-600 hover:bg-red-100 opacity-0 group-hover:opacity-100"><X size="0.8125rem" /></button>
               </div>
             </div>
           ))}
@@ -4573,7 +4746,7 @@ function ApprovalsBlock({ p, setProject, contacts = [], addContact }) {
     <div className="mt-6 rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
         <span className="xb-head text-xs uppercase tracking-wide text-gray-400">Approvals</span>
-        <button onClick={addApproval} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+        <button onClick={addApproval} className="text-gray-400 hover:text-black"><Plus size="0.875rem" /></button>
       </div>
       {p.approvals.map((a, i) => {
         const idx = Math.max(0, APPROVAL_STATUSES.findIndex((s) => s.value === a.status));
@@ -4598,7 +4771,7 @@ function ApprovalsBlock({ p, setProject, contacts = [], addContact }) {
             <input type="date" value={a.date || ""} onChange={(e) => setApproval(a.id, { date: e.target.value })}
               className="w-32 rounded border border-gray-200 px-1 py-0.5 text-xs text-gray-500 outline-none" />
             <ReorderButtons onUp={() => moveApproval(a.id, -1)} onDown={() => moveApproval(a.id, 1)} canUp={i > 0} canDown={i < p.approvals.length - 1} />
-            <button onClick={() => removeApproval(a.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+            <button onClick={() => removeApproval(a.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size="0.8125rem" /></button>
           </div>
         );
       })}
@@ -4624,11 +4797,11 @@ function PhaseEditor({ p, setProject, linked = false }) {
   return (
     <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3">
-        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Program phases</span>
+        <span className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400">Program phases</span>
         {linked ? (
-          <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program — edit in the Schedule tab</span>
+          <span className="xb-head text-[0.5625rem] uppercase tracking-wide text-gray-300">From program — edit in the Schedule tab</span>
         ) : (
-          <button onClick={addPhase} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+          <button onClick={addPhase} className="text-gray-400 hover:text-black"><Plus size="0.875rem" /></button>
         )}
       </div>
       <div className="space-y-2">
@@ -4651,7 +4824,7 @@ function PhaseEditor({ p, setProject, linked = false }) {
                 <input type="date" value={ph.end || ""} onChange={(e) => setPhase(ph.id, { end: e.target.value })}
                   className="rounded border border-gray-200 px-1.5 py-1 text-xs outline-none" />
                 <ReorderButtons onUp={() => movePhase(ph.id, -1)} onDown={() => movePhase(ph.id, 1)} canUp={i > 0} canDown={i < p.phases.length - 1} />
-                <button onClick={() => removePhase(ph.id)} className="ml-auto text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+                <button onClick={() => removePhase(ph.id)} className="ml-auto text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size="0.8125rem" /></button>
               </>
             )}
           </div>
@@ -4673,7 +4846,7 @@ function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputTyp
     <div className="rounded-lg border border-gray-200 bg-white">
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-100">
         <span className="xb-head text-xs uppercase tracking-wide text-gray-400">{title}</span>
-        <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size={14} /></button>
+        <button onClick={onAdd} className="text-gray-400 hover:text-black"><Plus size="0.875rem" /></button>
       </div>
       {rows.map((r, i) => {
         const readOnly = ro.has(r.id);
@@ -4696,17 +4869,17 @@ function CodeList({ title, rows, onChange, onAdd, onRemove, onMove, dateInputTyp
               {CODE_KEYS.map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
             {readOnly ? (
-              <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program</span>
+              <span className="xb-head text-[0.5625rem] uppercase tracking-wide text-gray-300">From program</span>
             ) : (
               <>
                 <ReorderButtons onUp={() => onMove(r.id, -1)} onDown={() => onMove(r.id, 1)} canUp={i > 0} canDown={i < rows.length - 1} />
-                <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size={13} /></button>
+                <button onClick={() => onRemove(r.id)} className="text-gray-200 hover:text-red-500 opacity-0 group-hover:opacity-100"><X size="0.8125rem" /></button>
               </>
             )}
           </div>
         );
       })}
-      <div className="px-3 py-1.5 text-[10px] text-gray-300 border-t border-gray-50">{CODE_KEYS.map((c) => `${c} ${CODES[c]}`).join(" · ")}</div>
+      <div className="px-3 py-1.5 text-[0.625rem] text-gray-300 border-t border-gray-50">{CODE_KEYS.map((c) => `${c} ${CODES[c]}`).join(" · ")}</div>
     </div>
   );
 }
@@ -4745,13 +4918,13 @@ function ConstructionTimeline({ p, setProject, linked = false }) {
   return (
     <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
       <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-        <span className="xb-head text-[11px] uppercase tracking-wide text-gray-400">Construction program</span>
+        <span className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400">Construction program</span>
         {linked ? (
           <div className="flex items-center gap-2 text-xs text-gray-500">
             <span>{p.startDate}</span>
             <span className="text-gray-300">→</span>
             <span>{p.pcDate}</span>
-            <span className="xb-head text-[9px] uppercase tracking-wide text-gray-300">From program</span>
+            <span className="xb-head text-[0.5625rem] uppercase tracking-wide text-gray-300">From program</span>
           </div>
         ) : (
           <div className="flex items-center gap-2 text-xs text-gray-500">
@@ -4772,7 +4945,7 @@ function ConstructionTimeline({ p, setProject, linked = false }) {
           {todayPct != null && (
             <div className="absolute top-1/2 -translate-y-1/2" style={{ left: `${todayPct}%` }}>
               <div className="absolute top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-black" />
-              <span className="absolute top-3.5 -translate-x-1/2 text-[10px] text-gray-500 whitespace-nowrap">Today</span>
+              <span className="absolute top-3.5 -translate-x-1/2 text-[0.625rem] text-gray-500 whitespace-nowrap">Today</span>
             </div>
           )}
           {positioned.map((m, i) => {
@@ -4784,8 +4957,8 @@ function ConstructionTimeline({ p, setProject, linked = false }) {
               <div key={m.id} className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2" style={{ left: `${m.pct}%` }}>
                 <div className="h-2.5 w-2.5 rounded-full border-2 border-white shadow" style={{ background: MILESTONE_DOT_COLOR[m.code] || "#9CA3AF" }} />
                 <div className={`absolute w-24 text-center ${edgeClass} ${i % 2 === 0 ? "-top-9" : "top-3.5"}`} title={m.name || "Untitled"}>
-                  <div className="xb-head text-[10px] text-gray-700 leading-tight line-clamp-2 break-words">{m.name || "Untitled"}</div>
-                  <div className="text-[10px] text-gray-400 whitespace-nowrap">{formatDateLabel(m.date)}</div>
+                  <div className="xb-head text-[0.625rem] text-gray-700 leading-tight line-clamp-2 break-words">{m.name || "Untitled"}</div>
+                  <div className="text-[0.625rem] text-gray-400 whitespace-nowrap">{formatDateLabel(m.date)}</div>
                 </div>
               </div>
             );
@@ -4793,7 +4966,7 @@ function ConstructionTimeline({ p, setProject, linked = false }) {
         </div>
       )}
       {!hasRange && milestones.length > 0 && (
-        <p className="text-[10px] text-gray-400 mt-2">Set the start and PC dates (and milestone dates) above and in the milestones list for the timeline to scale to real dates — shown evenly spaced for now.</p>
+        <p className="text-[0.625rem] text-gray-400 mt-2">Set the start and PC dates (and milestone dates) above and in the milestones list for the timeline to scale to real dates — shown evenly spaced for now.</p>
       )}
     </div>
   );
@@ -5096,7 +5269,7 @@ function KeyActionsSummary({ projects }) {
                     <td className="py-1 px-2 whitespace-nowrap" style={{ color: overdue ? "#C81E1E" : "#000" }}>
                       {actionDueLabel(a)}
                       {overdue && (
-                        <span className="xb-head ml-1 rounded px-1 py-0.5 text-[9px]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Overdue</span>
+                        <span className="xb-head ml-1 rounded px-1 py-0.5 text-[0.5625rem]" style={{ background: "#FDECEC", color: "#C81E1E" }}>Overdue</span>
                       )}
                     </td>
                     <td className="py-1 pl-2 whitespace-nowrap" style={{ color: "#6B7280" }}>{ACTION_STATUS_LABELS[a.status]}</td>
@@ -5418,7 +5591,7 @@ function ReadOnlyLight({ value, title }) {
   const rag = RAG[value] ?? RAG.green;
   return (
     <span title={`${title} — ${rag.label}`} className="grid h-5 w-5 place-items-center rounded-full mx-auto">
-      <Circle size={9} fill={rag.dot} stroke="none" />
+      <Circle size="0.5625rem" fill={rag.dot} stroke="none" />
     </span>
   );
 }
@@ -5475,12 +5648,12 @@ export function ShareView({ token }) {
         <div className="flex items-center gap-4 px-5 py-3 flex-wrap">
           <div className="flex items-center gap-2.5">
             <div className="grid h-7 w-7 place-items-center rounded xb-accent xb-head text-sm">XB</div>
-            <span className="xb-head text-[15px]">{program.name}</span>
+            <span className="xb-head text-[0.9375rem]">{program.name}</span>
           </div>
           <div className="hidden md:flex items-center gap-2 rounded bg-white px-2 py-1">
-            {L.consultant ? <img src={L.consultant} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[11px] text-gray-500">XBURO</span>}
+            {L.consultant ? <img src={L.consultant} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[0.6875rem] text-gray-500">XBURO</span>}
             <span className="h-5 w-px bg-gray-200" />
-            {L.client ? <img src={L.client} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[11px] text-gray-500">WDRC</span>}
+            {L.client ? <img src={L.client} alt="" className="h-6 object-contain" /> : <span className="xb-head text-[0.6875rem] text-gray-500">WDRC</span>}
           </div>
           <div className="ml-auto flex items-center gap-2 text-xs text-gray-300">
             <span className="rounded bg-gray-800 px-2 py-1">Week ending {program.weekEnding || "—"}</span>
@@ -5490,12 +5663,12 @@ export function ShareView({ token }) {
       </header>
 
       <div className="flex items-center gap-2 bg-amber-50 text-amber-700 text-xs px-4 py-2 border-b border-amber-100">
-        <Circle size={8} fill="#F59E0B" stroke="none" /> Read-only shared view — no sign-in, no edit access.
+        <Circle size="0.5rem" fill="#F59E0B" stroke="none" /> Read-only shared view — no sign-in, no edit access.
       </div>
 
-      <main className="max-w-5xl mx-auto p-6">
+      <main className="max-w-[100rem] mx-auto p-6">
         <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-          <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[11px] uppercase tracking-wide text-gray-300">
+          <div className="xb-head grid grid-cols-12 gap-2 bg-black px-4 py-2.5 text-[0.6875rem] uppercase tracking-wide text-gray-300">
             <div className="col-span-4">Project / phase</div>
             <div className="col-span-1 text-center">Design Status</div>
             <div className="col-span-1 text-center">Program</div>
@@ -5537,7 +5710,7 @@ function HubRagSummary({ health }) {
     <div className="flex items-center gap-2.5 text-xs text-gray-500">
       {RAG_ORDER.map((key) => health[key] > 0 && (
         <span key={key} className="flex items-center gap-1">
-          <Circle size={8} fill={RAG[key].dot} stroke="none" /> {health[key]}
+          <Circle size="0.5rem" fill={RAG[key].dot} stroke="none" /> {health[key]}
         </span>
       ))}
     </div>
@@ -5643,9 +5816,9 @@ function AssignmentPicker({ onChange }) {
                   {proj.projectId in projectSel && (
                     <div className="ml-6 mt-1 flex items-center gap-2">
                       <input value={projectSel[proj.projectId].discipline} onChange={(e) => setProjectField(proj.projectId, { discipline: e.target.value })}
-                        placeholder="discipline (optional)" className="w-32 rounded border border-gray-200 px-1.5 py-0.5 text-[11px] outline-none" />
+                        placeholder="discipline (optional)" className="w-32 rounded border border-gray-200 px-1.5 py-0.5 text-[0.6875rem] outline-none" />
                       <input value={projectSel[proj.projectId].allocationPct} onChange={(e) => setProjectField(proj.projectId, { allocationPct: e.target.value })}
-                        type="number" min="0" max="100" placeholder="alloc %" className="w-20 rounded border border-gray-200 px-1.5 py-0.5 text-[11px] outline-none" />
+                        type="number" min="0" max="100" placeholder="alloc %" className="w-20 rounded border border-gray-200 px-1.5 py-0.5 text-[0.6875rem] outline-none" />
                     </div>
                   )}
                 </div>
@@ -5684,7 +5857,7 @@ function ApproveDialog({ request, onCancel, onApproved }) {
         <p className="text-xs text-gray-400 mb-3">Choose which programs and projects they can access.</p>
         <AssignmentPicker onChange={setAssignments} />
         {isEmpty && (
-          <p className="mt-2 text-[11px] text-gray-400">
+          <p className="mt-2 text-[0.6875rem] text-gray-400">
             Approving with no assignments is allowed — they'll only see open-to-org programs until assigned.
           </p>
         )}
@@ -5724,7 +5897,7 @@ function RejectDialog({ request, onCancel, onRejected }) {
       <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
         <div className="xb-head text-sm text-black mb-3">Reject {request.email}</div>
         <label className="block">
-          <div className="text-[10px] text-gray-400 mb-0.5">Note (optional)</div>
+          <div className="text-[0.625rem] text-gray-400 mb-0.5">Note (optional)</div>
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3}
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </label>
@@ -5753,15 +5926,15 @@ function RequestEmailCell({ request: r }) {
     <div>
       <span className="truncate">{r.email}</span>
       {isPassword && (
-        <span className="xb-head ml-1.5 rounded px-1.5 py-0.5 text-[9px] uppercase tracking-wide text-gray-500" style={{ background: "#F3F4F6" }}>
+        <span className="xb-head ml-1.5 rounded px-1.5 py-0.5 text-[0.5625rem] uppercase tracking-wide text-gray-500" style={{ background: "#F3F4F6" }}>
           Password
         </span>
       )}
       {isPassword && !r.email_confirmed && (
-        <span className="ml-1.5 text-[10px] text-amber-600">Self-registered (unverified)</span>
+        <span className="ml-1.5 text-[0.625rem] text-amber-600">Self-registered (unverified)</span>
       )}
       {isPassword && (
-        <div className="text-[10px] text-amber-600">Not created by an admin. Only approve if you know who this is.</div>
+        <div className="text-[0.625rem] text-amber-600">Not created by an admin. Only approve if you know who this is.</div>
       )}
     </div>
   );
@@ -5787,7 +5960,7 @@ function RequestsTab() {
   return (
     <div>
       <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">
           <div className="col-span-6">Email</div><div className="col-span-3">Requested</div><div className="col-span-3 text-right">Actions</div>
         </div>
         {pending.map((r) => (
@@ -5807,13 +5980,13 @@ function RequestsTab() {
 
       {rejected.length > 0 && (
         <div className="mt-5">
-          <div className="xb-head text-[11px] uppercase tracking-wide text-gray-400 mb-2">Rejected</div>
+          <div className="xb-head text-[0.6875rem] uppercase tracking-wide text-gray-400 mb-2">Rejected</div>
           <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
             {rejected.map((r) => (
               <div key={r.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
                 <div className="col-span-6 truncate text-gray-500">
                   <RequestEmailCell request={r} />
-                  {r.decision_note && <div className="text-[10px] text-gray-400 truncate">{r.decision_note}</div>}
+                  {r.decision_note && <div className="text-[0.625rem] text-gray-400 truncate">{r.decision_note}</div>}
                 </div>
                 <div className="col-span-3 text-gray-400 text-xs">{timeAgo(r.decided_at)}</div>
                 <div className="col-span-3 flex justify-end">
@@ -5884,12 +6057,12 @@ function InvitesTab() {
     <div>
       <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4">
         <div className="max-w-xs">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="name@company.com"
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </div>
         <div className="mt-3">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
           <AssignmentPicker key={pickerKey} onChange={setAssignments} />
         </div>
         <button type="submit" disabled={busy || !email.trim()} className="xb-head mt-3 rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
@@ -5900,7 +6073,7 @@ function InvitesTab() {
       </form>
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">
           <div className="col-span-5">Email</div><div className="col-span-5">Access</div><div className="col-span-2 text-right">Revoke</div>
         </div>
         {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
@@ -5916,7 +6089,7 @@ function InvitesTab() {
               <div className="col-span-5 truncate">{inv.email}</div>
               <div className="col-span-5 text-xs text-gray-500">{progCount} program{progCount === 1 ? "" : "s"}, {projCount} project{projCount === 1 ? "" : "s"}</div>
               <div className="col-span-2 text-right">
-                <button onClick={() => revoke(inv.email)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+                <button onClick={() => revoke(inv.email)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size="0.875rem" /></button>
               </div>
             </div>
           );
@@ -5976,13 +6149,13 @@ function DomainsTab() {
         ) : domains.map((d) => (
           <div key={d.domain} className="flex items-center justify-between px-3 py-2 text-sm border-t border-gray-50 first:border-t-0">
             <span>{d.domain}</span>
-            <button onClick={() => removeDomain(d.domain)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size={14} /></button>
+            <button onClick={() => removeDomain(d.domain)} className="rounded p-1 text-gray-300 hover:text-red-500 hover:bg-red-50"><X size="0.875rem" /></button>
           </div>
         ))}
       </div>
       <form onSubmit={addDomain} className="mt-4 flex items-end gap-3">
         <div className="flex-1 max-w-xs">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Add domain</div>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Add domain</div>
           <input value={newDomain} onChange={(e) => setNewDomain(e.target.value)} required placeholder="company.com"
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </div>
@@ -6026,19 +6199,19 @@ function TempPasswordModal({ email, tempPassword, onDone }) {
         <div className="xb-head text-sm text-black mb-1">Account ready</div>
         <p className="text-xs text-gray-500 mb-3">{email}</p>
 
-        <div className="text-[10px] text-gray-400 mb-0.5">Temporary password</div>
+        <div className="text-[0.625rem] text-gray-400 mb-0.5">Temporary password</div>
         <div className="flex items-center gap-2 mb-3">
           <code className="flex-1 min-w-0 truncate rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm">{tempPassword}</code>
           <CopyButton value={tempPassword} />
         </div>
 
-        <div className="text-[10px] text-gray-400 mb-0.5">App URL</div>
+        <div className="text-[0.625rem] text-gray-400 mb-0.5">App URL</div>
         <div className="flex items-center gap-2 mb-3">
           <code className="flex-1 min-w-0 truncate rounded border border-gray-200 bg-gray-50 px-2 py-1.5 text-sm">{appUrl}</code>
           <CopyButton value={appUrl} />
         </div>
 
-        <p className="text-[11px] text-gray-400">
+        <p className="text-[0.6875rem] text-gray-400">
           This password won't be shown again. Send the link by email and the password separately (phone or text).
           They'll be asked to set their own password on first sign-in.
         </p>
@@ -6105,12 +6278,12 @@ function ExternalAccountsTab() {
     <div>
       <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4">
         <div className="max-w-xs">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Email</div>
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required placeholder="name@partner.com"
             className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
         </div>
         <div className="mt-3">
-          <div className="xb-head text-[10px] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
+          <div className="xb-head text-[0.625rem] uppercase tracking-wide text-gray-400 mb-1.5">Access</div>
           <AssignmentPicker key={pickerKey} onChange={setAssignments} />
         </div>
         <button type="submit" disabled={busy || !email.trim()} className="xb-head mt-3 rounded px-3 py-1.5 text-sm text-black disabled:opacity-50" style={{ background: ACCENT }}>
@@ -6120,7 +6293,7 @@ function ExternalAccountsTab() {
       </form>
 
       <div className="mt-5 rounded-lg border border-gray-200 bg-white overflow-hidden">
-        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[11px] uppercase tracking-wide text-gray-400 border-b border-gray-100">
+        <div className="xb-head grid grid-cols-12 gap-2 bg-gray-50 px-3 py-2 text-[0.6875rem] uppercase tracking-wide text-gray-400 border-b border-gray-100">
           <div className="col-span-4">Email</div><div className="col-span-2">Status</div><div className="col-span-3">Last sign-in</div><div className="col-span-3 text-right">Actions</div>
         </div>
         {loadErr && <div className="px-3 py-2 text-xs text-red-500">{loadErr}</div>}
@@ -6132,7 +6305,7 @@ function ExternalAccountsTab() {
           <div key={acc.user_id} className="grid grid-cols-12 gap-2 items-center px-3 py-2 text-sm border-t border-gray-50">
             <div className="col-span-4 truncate">
               {acc.email}
-              {acc.must_change_password && <div className="text-[10px] text-amber-600">Temporary password pending</div>}
+              {acc.must_change_password && <div className="text-[0.625rem] text-amber-600">Temporary password pending</div>}
             </div>
             <div className="col-span-2 text-xs text-gray-500 capitalize">{acc.status}</div>
             <div className="col-span-3 text-xs text-gray-500">{acc.last_sign_in_at ? formatDateLabel(acc.last_sign_in_at) : "Never"}</div>
@@ -6161,7 +6334,7 @@ export function AccessPage({ onBack }) {
           <button onClick={onBack} className="xb-head flex items-center gap-1.5 rounded border border-white/30 hover:bg-white/10 px-3 py-1.5 text-xs transition-colors">
             ← Back
           </button>
-          <span className="xb-head text-[15px]">Access</span>
+          <span className="xb-head text-[0.9375rem]">Access</span>
         </div>
       </header>
       <main className="max-w-4xl mx-auto p-6">
@@ -6235,9 +6408,9 @@ export function ProgramHub({ session, onSignOut, isAdmin, authProvider }) {
 
   return (
     <>
-      <AppShell navItems={[]} topBarContent={<span className="xb-head text-[15px]">Your programs</span>}
+      <AppShell navItems={[]} topBarContent={<span className="xb-head text-[0.9375rem]">Your programs</span>}
         profileMenuSections={profileMenuSections} user={{ initials: userInitials, label: session.user.email }}>
-        <div className="max-w-5xl mx-auto">
+        <div className="max-w-7xl mx-auto">
           {error ? (
             <p className="text-sm text-red-500">{error}</p>
           ) : programs === undefined ? (

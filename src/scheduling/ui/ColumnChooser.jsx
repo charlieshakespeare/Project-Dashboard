@@ -41,7 +41,7 @@ export function ColumnChooser({ visible, onChange }) {
 
   return (
     <span className="relative">
-      <button onClick={() => setOpen((o) => !o)} title="Columns" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><Columns3 size={14} /></button>
+      <button onClick={() => setOpen((o) => !o)} title="Columns" className="flex items-center gap-1 rounded p-1.5 text-gray-500 hover:bg-gray-100"><Columns3 size="0.875rem" /></button>
       {open && (
         <div className="absolute left-0 top-full z-10 mt-1 w-48 rounded border border-gray-200 bg-white p-2 shadow-lg">
           {OPTIONAL_COLUMNS.map((c) => (

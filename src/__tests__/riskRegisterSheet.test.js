@@ -168,6 +168,29 @@ describe("excelCodec (styled .xlsx import & export)", () => {
     expect(parseA1Range("B2:C4")).toEqual({ r1: 1, c1: 1, r2: 3, c2: 2 });
   });
 
+  it("imports cached Excel formula values and leaves formulas without a saved value blank", async () => {
+    const { default: ExcelJS } = await import("exceljs");
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Submissions");
+    sheet.addRow(["Count", "Check", "Review due", "Outcome", "Missing", "Error", "Title", "Link"]);
+    sheet.addRow([
+      { formula: "1-1", result: 0 },
+      { formula: "1=2", result: false },
+      { formula: "DATE(2026,12,4)", result: new Date("2026-12-04T00:00:00Z") },
+      { formula: 'IF(B2,"Approved","")', result: "" },
+      { formula: "SUM(A2:A2)" },
+      { formula: "1/0", result: { error: "#DIV/0!" } },
+      { richText: [{ text: "Shop " }, { text: "drawings", font: { bold: true } }] },
+      { text: "Drawing PDF", hyperlink: "https://example.com/drawing.pdf" },
+    ]);
+    sheet.getCell("C2").numFmt = "dd/mm/yyyy";
+    sheet.fillFormula("A3:A4", "A2+1", [1, 0]);
+
+    const parsed = await importExcelFile(await workbook.xlsx.writeBuffer(), "Submissions.xlsx");
+    expect(parsed.sheets[0].rows[1]).toEqual(["0", "false", "2026-12-04", "", "", "#DIV/0!", "Shop drawings", "Drawing PDF"]);
+    expect(parsed.sheets[0].rows[3][0]).toBe("0");
+  });
+
   it("preserves cell styles, colors, alignment, merges, and dimensions across .xlsx round-trip", async () => {
     const initial = {
       fileName: "Styled-Risks.xlsx",

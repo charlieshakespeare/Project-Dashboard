@@ -178,7 +178,7 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
             className="flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-2 text-xs xb-head hover:bg-gray-50 disabled:opacity-50"
             title="Upload a client PDF report to extract its exact header, footer & sections into a flowing template"
           >
-            <Upload size={14} /> {importingPdf ? "Reading PDF…" : "Upload Client PDF"}
+            <Upload size="0.875rem" /> {importingPdf ? "Reading PDF…" : "Upload Client PDF"}
           </button>
           <button
             type="button"
@@ -186,7 +186,7 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
             className="flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs xb-head shadow-2xs"
             style={{ background: ACCENT, color: "#000" }}
           >
-            <Plus size={15} /> New template
+            <Plus size="0.9375rem" /> New template
           </button>
         </div>
       </div>
@@ -194,7 +194,7 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
       {importError && (
         <div className="flex items-center justify-between rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
           <span>{importError}</span>
-          <button type="button" onClick={() => setImportError("")}><X size={13} /></button>
+          <button type="button" onClick={() => setImportError("")}><X size="0.8125rem" /></button>
         </div>
       )}
 
@@ -259,7 +259,7 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
                     className="rounded bg-white/95 p-1.5 shadow-xs border border-gray-200 hover:bg-gray-50"
                     style={{ color: "#374151" }}
                   >
-                    <Pencil size={13} />
+                    <Pencil size="0.8125rem" />
                   </button>
                   {templates.length > 1 && (
                     <button
@@ -269,7 +269,7 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
                       className="rounded bg-white/95 p-1.5 shadow-xs border border-gray-200 hover:bg-red-50"
                       style={{ color: "#9ca3af" }}
                     >
-                      <Trash2 size={13} />
+                      <Trash2 size="0.8125rem" />
                     </button>
                   )}
                 </div>
@@ -284,13 +284,13 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
                     <p className="mt-1 text-xs text-gray-500 line-clamp-2">{tpl.description}</p>
                   )}
                 </div>
-                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500">
+                <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-gray-500">
                   <span className="rounded bg-gray-100 px-2 py-0.5">{secCount} sections</span>
                   {hasCustomChrome && (
                     <span className="rounded bg-[#F1F8E6] px-2 py-0.5 text-[#3F6B16]">Client PDF Header/Footer</span>
                   )}
                   {drafts[tpl.id] && (
-                    <span className="ml-auto text-[10px] text-gray-400">Draft saved</span>
+                    <span className="ml-auto text-[0.625rem] text-gray-400">Draft saved</span>
                   )}
                 </div>
               </div>
@@ -301,13 +301,13 @@ export default function MasterReportStudio({ project, program, onUpdateTemplates
         <button
           type="button"
           onClick={openNew}
-          className="flex min-h-[280px] flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-6 text-center transition-colors hover:border-[#92D050] hover:bg-[#F1F8E6]/40"
+          className="flex min-h-[17.5rem] flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-6 text-center transition-colors hover:border-[#92D050] hover:bg-[#F1F8E6]/40"
         >
           <div className="grid h-10 w-10 place-items-center rounded-full bg-white border border-gray-200 mb-2">
-            <Plus size={20} style={{ color: "#4F7A1F" }} />
+            <Plus size="1.25rem" style={{ color: "#4F7A1F" }} />
           </div>
           <span className="xb-head text-xs text-gray-700">Create new template</span>
-          <span className="mt-1 text-[11px] text-gray-400">Fixed Master Header/Footer + flowing sections</span>
+          <span className="mt-1 text-[0.6875rem] text-gray-400">Fixed Master Header/Footer + flowing sections</span>
         </button>
       </div>
 
@@ -365,19 +365,19 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3">
           <div>
             <h3 className="xb-head text-sm text-black">Extract Client Header &amp; Footer from PDF</h3>
-            <p className="text-[11px] text-gray-500">
+            <p className="text-[0.6875rem] text-gray-500">
               Adjust the green bars to capture the exact Header and Footer — they will repeat automatically on every page of your reports.
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded p-1 hover:bg-gray-100" style={{ color: "#6b7280" }}>
-            <X size={16} />
+            <X size="1rem" />
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-y-auto p-5">
           {/* Left: Page 1 visual with Header/Footer crop bands */}
           <div className="md:col-span-6 flex justify-center bg-gray-100 rounded-lg p-3 border border-gray-200">
-            <div className="relative w-full max-w-[340px] bg-white shadow-sm overflow-hidden">
+            <div className="relative w-full max-w-[21.25rem] bg-white shadow-sm overflow-hidden">
               <img src={inspected.page1PreviewUrl} alt="" className="block w-full h-auto" />
               {/* Header band */}
               {headerPct > 0 && (
@@ -389,7 +389,7 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
                     borderBottom: `2px solid ${ACCENT}`,
                   }}
                 >
-                  <span className="absolute right-1.5 bottom-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-white xb-head">
+                  <span className="absolute right-1.5 bottom-1 rounded bg-black/75 px-1.5 py-0.5 text-[0.5625rem] text-white xb-head">
                     Header ({headerPct}%)
                   </span>
                 </div>
@@ -404,7 +404,7 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
                     borderTop: `2px solid ${ACCENT}`,
                   }}
                 >
-                  <span className="absolute right-1.5 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[9px] text-white xb-head">
+                  <span className="absolute right-1.5 top-1 rounded bg-black/75 px-1.5 py-0.5 text-[0.5625rem] text-white xb-head">
                     Footer ({footerPct}%)
                   </span>
                 </div>
@@ -415,7 +415,7 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
           {/* Right: Sliders + Live Cropped Strip Previews */}
           <div className="md:col-span-6 space-y-4 text-xs">
             <label className="block">
-              <div className="mb-1 text-[11px] font-medium text-gray-700">Template name</div>
+              <div className="mb-1 text-[0.6875rem] font-medium text-gray-700">Template name</div>
               <input
                 type="text"
                 value={name}
@@ -473,7 +473,7 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
               />
               <div>
                 <div className="xb-head text-xs text-gray-800">Auto-detect headings &amp; text sections</div>
-                <div className="text-[11px] text-gray-500">
+                <div className="text-[0.6875rem] text-gray-500">
                   Pre-populates the template with the headings and body text from this PDF ({inspected.numPages} page{inspected.numPages === 1 ? "" : "s"}). You can edit, reorder, or add image/table sections next.
                 </div>
               </div>
@@ -491,7 +491,7 @@ function PdfHeaderFooterCropperModal({ inspected, onConfirm, onClose }) {
             className="flex items-center gap-1.5 rounded px-4 py-1.5 text-xs xb-head"
             style={{ background: ACCENT, color: "#000" }}
           >
-            <Check size={13} /> Create Template from PDF
+            <Check size="0.8125rem" /> Create Template from PDF
           </button>
         </div>
       </div>
@@ -576,7 +576,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={onCancel} className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-gray-100" style={{ color: "#4b5563" }}>
-            <ArrowLeft size={14} /> Templates
+            <ArrowLeft size="0.875rem" /> Templates
           </button>
           <input
             type="text"
@@ -590,22 +590,22 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
 
           {/* Direct Insert Toolbar */}
           <button type="button" onClick={() => addSection("text")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <Type size={12} /> + Paragraph
+            <Type size="0.75rem" /> + Paragraph
           </button>
           <button type="button" onClick={() => addSection("bullets")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <List size={12} /> + Bullets
+            <List size="0.75rem" /> + Bullets
           </button>
           <button type="button" onClick={() => addSection("image")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <ImageIcon size={12} /> + Image
+            <ImageIcon size="0.75rem" /> + Image
           </button>
           <button type="button" onClick={() => addSection("photo_grid")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <ImageIcon size={12} /> + Photo Grid
+            <ImageIcon size="0.75rem" /> + Photo Grid
           </button>
           <button type="button" onClick={() => addSection("table")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <Table2 size={12} /> + Table
+            <Table2 size="0.75rem" /> + Table
           </button>
           <button type="button" onClick={() => addSection("page_break")} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2 py-1 text-xs hover:border-[#92D050] hover:bg-[#F1F8E6]/50">
-            <Scissors size={12} /> + Page Break
+            <Scissors size="0.75rem" /> + Page Break
           </button>
         </div>
 
@@ -614,7 +614,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
             Save
           </button>
           <button type="button" onClick={() => submit(true)} className="flex items-center gap-1 rounded px-3.5 py-1.5 text-xs xb-head" style={{ background: ACCENT, color: "#000" }}>
-            <Check size={13} /> Save &amp; Use
+            <Check size="0.8125rem" /> Save &amp; Use
           </button>
         </div>
       </div>
@@ -628,7 +628,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
           style={{ maxHeight: "78vh" }}
         >
           <div
-            className="w-full max-w-[740px] min-h-[980px] bg-white shadow-lg flex flex-col justify-between px-10 py-8"
+            className="w-full max-w-[46.25rem] min-h-[61.25rem] bg-white shadow-lg flex flex-col justify-between px-10 py-8"
             style={{ fontFamily: typo.fontFamily || FONT_FAMILIES[0].value }}
           >
             <div>
@@ -640,7 +640,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                 title="Click to customize Master Header (repeats on every page)"
               >
                 <MasterHeaderView master={tpl.master} project={project} program={program} month="November 2026" />
-                <span className="pointer-events-none absolute right-1 top-1 hidden group-hover:inline rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
+                <span className="pointer-events-none absolute right-1 top-1 hidden group-hover:inline rounded bg-black/70 px-1.5 py-0.5 text-[0.5625rem] text-white">
                   Master Header (every page)
                 </span>
               </div>
@@ -672,18 +672,18 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                         }`}
                       >
                         {sec.type !== "page_break" && (
-                          <span className="px-1 text-[9px] font-semibold" style={{ color: sec.editable !== false ? "#3F6B16" : "#6b7280" }}>
+                          <span className="px-1 text-[0.5625rem] font-semibold" style={{ color: sec.editable !== false ? "#3F6B16" : "#6b7280" }}>
                             {sec.editable !== false ? "Fillable" : "Static"}{sec.required ? " *" : ""}
                           </span>
                         )}
-                        <button type="button" disabled={idx === 0} onClick={(e) => { e.stopPropagation(); moveSection(idx, -1); }} className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30" style={{ color: "#374151" }}><ArrowUp size={11} /></button>
-                        <button type="button" disabled={idx === tpl.sections.length - 1} onClick={(e) => { e.stopPropagation(); moveSection(idx, 1); }} className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30" style={{ color: "#374151" }}><ArrowDown size={11} /></button>
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeSection(sec.id); }} className="rounded p-0.5 hover:bg-red-50" style={{ color: "#dc2626" }}><X size={11} /></button>
+                        <button type="button" disabled={idx === 0} onClick={(e) => { e.stopPropagation(); moveSection(idx, -1); }} className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30" style={{ color: "#374151" }}><ArrowUp size="0.6875rem" /></button>
+                        <button type="button" disabled={idx === tpl.sections.length - 1} onClick={(e) => { e.stopPropagation(); moveSection(idx, 1); }} className="rounded p-0.5 hover:bg-gray-100 disabled:opacity-30" style={{ color: "#374151" }}><ArrowDown size="0.6875rem" /></button>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); removeSection(sec.id); }} className="rounded p-0.5 hover:bg-red-50" style={{ color: "#dc2626" }}><X size="0.6875rem" /></button>
                       </div>
 
                       {/* Actual Live Document Preview of Each Section */}
                       {sec.type === "page_break" ? (
-                        <div className="flex items-center gap-2 py-2 text-[10px] uppercase tracking-wider text-gray-400">
+                        <div className="flex items-center gap-2 py-2 text-[0.625rem] uppercase tracking-wider text-gray-400">
                           <div className="flex-1 border-t-2 border-dashed border-gray-300" />
                           <span>Page Break (new page with Master Header &amp; Footer)</span>
                           <div className="flex-1 border-t-2 border-dashed border-gray-300" />
@@ -736,9 +736,9 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                                 className="flex flex-col items-center justify-center rounded border-2 border-dashed border-gray-300 bg-gray-50 text-gray-400"
                                 style={{ height: Math.min(260, previewH) }}
                               >
-                                <ImageIcon size={22} />
+                                <ImageIcon size="1.375rem" />
                                 <span className="mt-1 text-xs font-medium">{sec.heading || "Image Frame"} ({dims.label})</span>
-                                <span className="text-[10px]">Uploaded photo auto-crops to fit this exact frame</span>
+                                <span className="text-[0.625rem]">Uploaded photo auto-crops to fit this exact frame</span>
                               </div>
                             );
                           })()}
@@ -750,10 +750,10 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                                 {[1, 2].map((n) => (
                                   <div key={n} className="space-y-1">
                                     <div className="flex h-36 flex-col items-center justify-center rounded border-2 border-dashed border-gray-300 bg-gray-50 text-gray-400">
-                                      <ImageIcon size={18} />
-                                      <span className="mt-1 text-[11px]">Photo slot {n} (auto-crops 4:3)</span>
+                                      <ImageIcon size="1.125rem" />
+                                      <span className="mt-1 text-[0.6875rem]">Photo slot {n} (auto-crops 4:3)</span>
                                     </div>
-                                    <div className="text-center text-[10px] italic text-gray-400">Figure {n}: Caption…</div>
+                                    <div className="text-center text-[0.625rem] italic text-gray-400">Figure {n}: Caption…</div>
                                   </div>
                                 ))}
                               </div>
@@ -761,7 +761,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                           )}
 
                           {sec.type === "table" && (
-                            <table className="w-full border-collapse text-[11px]">
+                            <table className="w-full border-collapse text-[0.6875rem]">
                               <thead>
                                 <tr style={{ backgroundColor: sec.headerBg || "#111827", color: "#FFFFFF" }}>
                                   {(sec.headers ?? []).map((h, ci) => (
@@ -798,7 +798,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
               title="Click to customize Master Footer (pinned to bottom of every page)"
             >
               <MasterFooterView master={tpl.master} project={project} month="November 2026" />
-              <span className="pointer-events-none absolute right-1 -top-4 hidden group-hover:inline rounded bg-black/70 px-1.5 py-0.5 text-[9px] text-white">
+              <span className="pointer-events-none absolute right-1 -top-4 hidden group-hover:inline rounded bg-black/70 px-1.5 py-0.5 text-[0.5625rem] text-white">
                 Master Footer (every page)
               </span>
             </div>
@@ -813,25 +813,25 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                 Master Header (Every Page)
               </div>
               <div className="flex gap-1.5">
-                <button type="button" onClick={() => patchMaster({ headerMode: "wdrc" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.headerMode === "wdrc" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>WDRC</button>
-                <button type="button" onClick={() => patchMaster({ headerMode: "built" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.headerMode === "built" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>Built-in</button>
+                <button type="button" onClick={() => patchMaster({ headerMode: "wdrc" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.headerMode === "wdrc" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>WDRC</button>
+                <button type="button" onClick={() => patchMaster({ headerMode: "built" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.headerMode === "built" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>Built-in</button>
                 {tpl.master.headerImage && (
-                  <button type="button" onClick={() => patchMaster({ headerMode: "image" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.headerMode === "image" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>PDF</button>
+                  <button type="button" onClick={() => patchMaster({ headerMode: "image" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.headerMode === "image" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>PDF</button>
                 )}
               </div>
               {tpl.master.headerMode === "built" ? (
                 <>
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Title (supports {"{{project}}"})</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Title (supports {"{{project}}"})</div>
                     <input type="text" value={tpl.master.headerTitle || ""} onChange={(e) => patchMaster({ headerTitle: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Subtitle (supports {"{{month}}"})</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Subtitle (supports {"{{month}}"})</div>
                     <input type="text" value={tpl.master.headerSubtitle || ""} onChange={(e) => patchMaster({ headerSubtitle: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
                   <div className="flex items-center gap-3">
-                    <label className="flex items-center gap-1.5 text-[11px] text-gray-600">Bg <input type="color" value={tpl.master.headerBg || "#111827"} onChange={(e) => patchMaster({ headerBg: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
-                    <label className="flex items-center gap-1.5 text-[11px] text-gray-600">Accent <input type="color" value={tpl.master.accentColor || ACCENT} onChange={(e) => patchMaster({ accentColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
+                    <label className="flex items-center gap-1.5 text-[0.6875rem] text-gray-600">Bg <input type="color" value={tpl.master.headerBg || "#111827"} onChange={(e) => patchMaster({ headerBg: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
+                    <label className="flex items-center gap-1.5 text-[0.6875rem] text-gray-600">Accent <input type="color" value={tpl.master.accentColor || ACCENT} onChange={(e) => patchMaster({ accentColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
                   </div>
                   <label className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
                     <input type="checkbox" checked={tpl.master.showLogos !== false} onChange={(e) => patchMaster({ showLogos: e.target.checked })} />
@@ -839,7 +839,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                   </label>
                 </>
               ) : (
-                <p className="text-[11px] text-gray-500">Using cropped Client PDF Header image. It will automatically repeat at the top of every page.</p>
+                <p className="text-[0.6875rem] text-gray-500">Using cropped Client PDF Header image. It will automatically repeat at the top of every page.</p>
               )}
             </div>
           ) : selected === "footer" ? (
@@ -848,25 +848,25 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                 Master Footer (Every Page)
               </div>
               <div className="flex gap-1.5">
-                <button type="button" onClick={() => patchMaster({ footerMode: "wdrc" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.footerMode === "wdrc" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>WDRC</button>
-                <button type="button" onClick={() => patchMaster({ footerMode: "built" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.footerMode === "built" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>Built-in</button>
+                <button type="button" onClick={() => patchMaster({ footerMode: "wdrc" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.footerMode === "wdrc" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>WDRC</button>
+                <button type="button" onClick={() => patchMaster({ footerMode: "built" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.footerMode === "built" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>Built-in</button>
                 {tpl.master.footerImage && (
-                  <button type="button" onClick={() => patchMaster({ footerMode: "image" })} className="flex-1 rounded border py-1 text-[11px]" style={tpl.master.footerMode === "image" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>PDF</button>
+                  <button type="button" onClick={() => patchMaster({ footerMode: "image" })} className="flex-1 rounded border py-1 text-[0.6875rem]" style={tpl.master.footerMode === "image" ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}>PDF</button>
                 )}
               </div>
               {tpl.master.footerMode === "built" ? (
                 <>
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Left text</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Left text</div>
                     <input type="text" value={tpl.master.footerLeft || ""} onChange={(e) => patchMaster({ footerLeft: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Right text ({"{{page}}"} / {"{{pages}}"})</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Right text ({"{{page}}"} / {"{{pages}}"})</div>
                     <input type="text" value={tpl.master.footerRight || ""} onChange={(e) => patchMaster({ footerRight: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
                 </>
               ) : (
-                <p className="text-[11px] text-gray-500">Using cropped Client PDF Footer image. It will stay pinned to the bottom of every page.</p>
+                <p className="text-[0.6875rem] text-gray-500">Using cropped Client PDF Footer image. It will stay pinned to the bottom of every page.</p>
               )}
             </div>
           ) : selectedSec ? (
@@ -876,14 +876,14 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                   {SECTION_TYPES.find((t) => t.key === selectedSec.type)?.label || selectedSec.type}
                 </span>
                 <button type="button" onClick={() => removeSection(selectedSec.id)} className="rounded p-1 hover:bg-red-50" style={{ color: "#dc2626" }} title="Delete section">
-                  <Trash2 size={13} />
+                  <Trash2 size="0.8125rem" />
                 </button>
               </div>
 
               {selectedSec.type !== "page_break" && (
                 <>
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Section Heading</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Section Heading</div>
                     <input type="text" value={selectedSec.heading || ""} onChange={(e) => updateSection(selectedSec.id, { heading: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                   </label>
                   <label className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
@@ -891,8 +891,8 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                     Show heading
                   </label>
                   <div className="flex gap-1.5">
-                    <button type="button" onClick={() => updateSection(selectedSec.id, { editable: true })} className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[11px]" style={selectedSec.editable !== false ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}><Unlock size={10} /> Fillable</button>
-                    <button type="button" onClick={() => updateSection(selectedSec.id, { editable: false, required: false })} className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[11px]" style={selectedSec.editable === false ? { borderColor: "#111827", background: "#F3F4F6", color: "#111827", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}><Lock size={10} /> Static</button>
+                    <button type="button" onClick={() => updateSection(selectedSec.id, { editable: true })} className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[0.6875rem]" style={selectedSec.editable !== false ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}><Unlock size="0.625rem" /> Fillable</button>
+                    <button type="button" onClick={() => updateSection(selectedSec.id, { editable: false, required: false })} className="flex flex-1 items-center justify-center gap-1 rounded border py-1 text-[0.6875rem]" style={selectedSec.editable === false ? { borderColor: "#111827", background: "#F3F4F6", color: "#111827", fontWeight: 600 } : { borderColor: "#e5e7eb", color: "#6b7280" }}><Lock size="0.625rem" /> Static</button>
                   </div>
                   {selectedSec.editable !== false && (
                     <label className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
@@ -905,7 +905,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
 
               {(selectedSec.type === "text" || selectedSec.type === "bullets") && (
                 <label className="block border-t border-gray-100 pt-2">
-                  <div className="mb-1 text-[11px] text-gray-500">Default / Boilerplate Text</div>
+                  <div className="mb-1 text-[0.6875rem] text-gray-500">Default / Boilerplate Text</div>
                   <textarea
                     rows={3}
                     value={selectedSec.defaultValue || ""}
@@ -918,7 +918,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
 
               {selectedSec.type === "bullets" && (
                 <label className="block">
-                  <div className="mb-1 text-[11px] text-gray-500">Auto-fill from dashboard</div>
+                  <div className="mb-1 text-[0.6875rem] text-gray-500">Auto-fill from dashboard</div>
                   <select value={selectedSec.autoSource || ""} onChange={(e) => updateSection(selectedSec.id, { autoSource: e.target.value })} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs">
                     <option value="">Manual entry</option>
                     <option value="actions">Open Actions (Next Period Focus)</option>
@@ -945,16 +945,16 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                     }}
                   />
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Fixed Frame Aspect Ratio</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Fixed Frame Aspect Ratio</div>
                     <select value={selectedSec.aspect || "wide"} onChange={(e) => updateSection(selectedSec.id, { aspect: e.target.value })} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs">
                       {IMAGE_ASPECTS.filter((a) => a.key !== "card").map((a) => <option key={a.key} value={a.key}>{a.label}</option>)}
                     </select>
                   </label>
                   <button type="button" onClick={() => staticImgRef.current?.click()} className="flex w-full items-center justify-center gap-1 rounded border border-gray-200 py-1.5 text-xs hover:bg-gray-50">
-                    <Upload size={12} /> {selectedSec.staticSrc ? "Replace standing image" : "Upload standing image"}
+                    <Upload size="0.75rem" /> {selectedSec.staticSrc ? "Replace standing image" : "Upload standing image"}
                   </button>
                   {selectedSec.staticSrc && (
-                    <button type="button" onClick={() => updateSection(selectedSec.id, { staticSrc: "" })} className="w-full rounded border border-red-200 py-1 text-[11px] hover:bg-red-50" style={{ color: "#dc2626" }}>
+                    <button type="button" onClick={() => updateSection(selectedSec.id, { staticSrc: "" })} className="w-full rounded border border-red-200 py-1 text-[0.6875rem] hover:bg-red-50" style={{ color: "#dc2626" }}>
                       Clear image
                     </button>
                   )}
@@ -963,7 +963,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
 
               {selectedSec.type === "photo_grid" && (
                 <label className="block border-t border-gray-100 pt-2">
-                  <div className="mb-1 text-[11px] text-gray-500">Default intro text</div>
+                  <div className="mb-1 text-[0.6875rem] text-gray-500">Default intro text</div>
                   <input type="text" value={selectedSec.intro || ""} onChange={(e) => updateSection(selectedSec.id, { intro: e.target.value })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                 </label>
               )}
@@ -971,7 +971,7 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
               {selectedSec.type === "table" && (
                 <div className="space-y-2 border-t border-gray-100 pt-2">
                   <label className="block">
-                    <div className="mb-1 text-[11px] text-gray-500">Auto-fill from dashboard</div>
+                    <div className="mb-1 text-[0.6875rem] text-gray-500">Auto-fill from dashboard</div>
                     <select value={selectedSec.autoSource || ""} onChange={(e) => updateSection(selectedSec.id, { autoSource: e.target.value })} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs">
                       <option value="">Manual table</option>
                       <option value="risks">Top 5 Key Risks</option>
@@ -980,15 +980,15 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                     </select>
                   </label>
                   <div className="flex gap-1.5">
-                    <button type="button" onClick={() => updateSection(selectedSec.id, { headers: [...selectedSec.headers, `Col ${selectedSec.headers.length + 1}`], defaultRows: (selectedSec.defaultRows ?? []).map((r) => [...r, ""]) })} className="flex-1 rounded border border-gray-200 py-1 text-[11px] hover:bg-gray-50">+ Column</button>
+                    <button type="button" onClick={() => updateSection(selectedSec.id, { headers: [...selectedSec.headers, `Col ${selectedSec.headers.length + 1}`], defaultRows: (selectedSec.defaultRows ?? []).map((r) => [...r, ""]) })} className="flex-1 rounded border border-gray-200 py-1 text-[0.6875rem] hover:bg-gray-50">+ Column</button>
                     {selectedSec.headers.length > 1 && (
-                      <button type="button" onClick={() => updateSection(selectedSec.id, { headers: selectedSec.headers.slice(0, -1), defaultRows: (selectedSec.defaultRows ?? []).map((r) => r.slice(0, -1)) })} className="flex-1 rounded border border-gray-200 py-1 text-[11px] hover:bg-gray-50">- Column</button>
+                      <button type="button" onClick={() => updateSection(selectedSec.id, { headers: selectedSec.headers.slice(0, -1), defaultRows: (selectedSec.defaultRows ?? []).map((r) => r.slice(0, -1)) })} className="flex-1 rounded border border-gray-200 py-1 text-[0.6875rem] hover:bg-gray-50">- Column</button>
                     )}
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[10px] text-gray-400">Column Headers</div>
+                    <div className="text-[0.625rem] text-gray-400">Column Headers</div>
                     {selectedSec.headers.map((h, ci) => (
-                      <input key={ci} type="text" value={h} onChange={(e) => updateSection(selectedSec.id, { headers: selectedSec.headers.map((x, i) => (i === ci ? e.target.value : x)) })} className="w-full rounded border border-gray-200 px-2 py-1 text-[11px]" />
+                      <input key={ci} type="text" value={h} onChange={(e) => updateSection(selectedSec.id, { headers: selectedSec.headers.map((x, i) => (i === ci ? e.target.value : x)) })} className="w-full rounded border border-gray-200 px-2 py-1 text-[0.6875rem]" />
                     ))}
                   </div>
                 </div>
@@ -1001,35 +1001,35 @@ function MasterTemplateBuilder({ initial, project, program, onSave, onSaveAndUse
                 Document Typography &amp; Style
               </div>
               <label className="block">
-                <div className="mb-1 text-[11px] text-gray-500">Description</div>
+                <div className="mb-1 text-[0.6875rem] text-gray-500">Description</div>
                 <textarea rows={2} value={tpl.description || ""} onChange={(e) => setTpl({ ...tpl, description: e.target.value })} placeholder="Shown on the template card…" className="w-full rounded border border-gray-200 p-1.5 text-xs outline-none" />
               </label>
               <label className="block">
-                <div className="mb-1 text-[11px] text-gray-500">Font Family</div>
+                <div className="mb-1 text-[0.6875rem] text-gray-500">Font Family</div>
                 <select value={typo.fontFamily || FONT_FAMILIES[0].value} onChange={(e) => patchTypo({ fontFamily: e.target.value })} className="w-full rounded border border-gray-200 bg-white px-2 py-1 text-xs">
                   {FONT_FAMILIES.map((f) => <option key={f.label} value={f.value}>{f.label}</option>)}
                 </select>
               </label>
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
-                  <div className="mb-1 text-[11px] text-gray-500">Heading Size</div>
+                  <div className="mb-1 text-[0.6875rem] text-gray-500">Heading Size</div>
                   <input type="number" min={11} max={24} value={typo.headingSize ?? 15} onChange={(e) => patchTypo({ headingSize: Number(e.target.value) || 15 })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                 </label>
                 <label className="block">
-                  <div className="mb-1 text-[11px] text-gray-500">Body Size</div>
+                  <div className="mb-1 text-[0.6875rem] text-gray-500">Body Size</div>
                   <input type="number" min={9} max={16} step={0.5} value={typo.bodySize ?? 11.5} onChange={(e) => patchTypo({ bodySize: Number(e.target.value) || 11.5 })} className="w-full rounded border border-gray-200 px-2 py-1 text-xs" />
                 </label>
               </div>
               <div className="flex items-center gap-3">
-                <label className="flex items-center gap-1.5 text-[11px] text-gray-600">Heading <input type="color" value={typo.headingColor || "#111827"} onChange={(e) => patchTypo({ headingColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
-                <label className="flex items-center gap-1.5 text-[11px] text-gray-600">Body <input type="color" value={typo.bodyColor || "#1F2937"} onChange={(e) => patchTypo({ bodyColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
-                <label className="flex items-center gap-1.5 text-[11px] text-gray-600">Accent <input type="color" value={accent} onChange={(e) => patchMaster({ accentColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
+                <label className="flex items-center gap-1.5 text-[0.6875rem] text-gray-600">Heading <input type="color" value={typo.headingColor || "#111827"} onChange={(e) => patchTypo({ headingColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
+                <label className="flex items-center gap-1.5 text-[0.6875rem] text-gray-600">Body <input type="color" value={typo.bodyColor || "#1F2937"} onChange={(e) => patchTypo({ bodyColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
+                <label className="flex items-center gap-1.5 text-[0.6875rem] text-gray-600">Accent <input type="color" value={accent} onChange={(e) => patchMaster({ accentColor: e.target.value })} className="h-5 w-6 cursor-pointer" /></label>
               </div>
               <label className="flex items-center gap-1.5 text-xs text-gray-700 cursor-pointer">
                 <input type="checkbox" checked={typo.headingUnderline !== false} onChange={(e) => patchTypo({ headingUnderline: e.target.checked })} />
                 Accent rule under headings
               </label>
-              <p className="rounded bg-gray-50 p-2.5 text-[11px] text-gray-500 leading-relaxed">
+              <p className="rounded bg-gray-50 p-2.5 text-[0.6875rem] text-gray-500 leading-relaxed">
                 Click the <strong>Header</strong>, <strong>Footer</strong>, or any <strong>Section</strong> directly on the live document to edit its settings.
               </p>
             </div>
@@ -1111,7 +1111,7 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button type="button" onClick={onBack} className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-gray-100" style={{ color: "#4b5563" }}>
-              <ArrowLeft size={14} /> Templates
+              <ArrowLeft size="0.875rem" /> Templates
             </button>
             <span className="text-gray-300">/</span>
             <h2 className="xb-head text-sm text-black truncate">{template.name}</h2>
@@ -1127,15 +1127,15 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
               title="Reporting month ({{month}})"
             />
             <button type="button" onClick={onEditTemplate} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50">
-              <Pencil size={12} /> Customize
+              <Pencil size="0.75rem" /> Customize
             </button>
             {hasAuto && (
               <button type="button" onClick={handleSyncDashboard} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50">
-                <RefreshCw size={12} /> Sync dashboard
+                <RefreshCw size="0.75rem" /> Sync dashboard
               </button>
             )}
             <button type="button" onClick={handleReset} className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50">
-              <RotateCcw size={12} /> Reset
+              <RotateCcw size="0.75rem" /> Reset
             </button>
             <button
               type="button"
@@ -1145,7 +1145,7 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
                 ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 }
                 : { borderColor: "#e5e7eb", background: "#fff", color: "#374151" }}
             >
-              <Eye size={12} /> {showPreview ? "Back to Edit" : "Preview"}
+              <Eye size="0.75rem" /> {showPreview ? "Back to Edit" : "Preview"}
             </button>
             <button
               type="button"
@@ -1154,14 +1154,14 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
               className="flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs xb-head disabled:opacity-50"
               style={{ background: ACCENT, color: "#000" }}
             >
-              <Download size={13} /> {exporting ? "Exporting PDF…" : "Export PDF"}
+              <Download size="0.8125rem" /> {exporting ? "Exporting PDF…" : "Export PDF"}
             </button>
           </div>
         </div>
 
         {notice && (
           <div className={`mt-2.5 flex items-center gap-2 rounded px-3 py-1.5 text-xs ${missingIds.length > 0 ? "bg-red-50 text-red-700" : "bg-[#F1F8E6] text-[#3F6B16]"}`}>
-            {missingIds.length > 0 && <AlertCircle size={13} className="shrink-0" />}
+            {missingIds.length > 0 && <AlertCircle size="0.8125rem" className="shrink-0" />}
             <span>{notice}</span>
           </div>
         )}
@@ -1180,7 +1180,7 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
             {template.sections.map((sec) => {
               if (sec.type === "page_break") {
                 return (
-                  <div key={sec.id} className="flex items-center gap-2 py-1 text-[10px] uppercase tracking-wider text-gray-400">
+                  <div key={sec.id} className="flex items-center gap-2 py-1 text-[0.625rem] uppercase tracking-wider text-gray-400">
                     <div className="flex-1 border-t border-dashed border-gray-300" />
                     <span>Page Break</span>
                     <div className="flex-1 border-t border-dashed border-gray-300" />
@@ -1200,12 +1200,12 @@ function MasterTemplateFiller({ template, project, program, savedValues, onSaveV
                         {sec.required && <span className="ml-1 text-red-500">*</span>}
                       </span>
                       {sec.editable === false && (
-                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">Locked</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-[0.625rem] text-gray-500">Locked</span>
                       )}
                     </div>
                     {sec.autoSource && (
-                      <span className="flex items-center gap-1 rounded bg-[#F1F8E6] px-2 py-0.5 text-[10px] text-[#3F6B16]">
-                        <Sparkles size={10} /> Auto-filled
+                      <span className="flex items-center gap-1 rounded bg-[#F1F8E6] px-2 py-0.5 text-[0.625rem] text-[#3F6B16]">
+                        <Sparkles size="0.625rem" /> Auto-filled
                       </span>
                     )}
                   </div>
@@ -1299,7 +1299,7 @@ function MasterSectionInput({ sec, value, onChange }) {
             {!locked && (
               <div className="absolute right-2 top-2 hidden group-hover:flex gap-1">
                 <button type="button" onClick={() => fileRef.current?.click()} className="rounded bg-black/75 px-2.5 py-1 text-xs" style={{ color: "#fff" }}>Replace</button>
-                <button type="button" onClick={() => onChange({ ...imgObj, src: "" })} className="rounded bg-black/75 p-1" style={{ color: "#fff" }}><X size={13} /></button>
+                <button type="button" onClick={() => onChange({ ...imgObj, src: "" })} className="rounded bg-black/75 p-1" style={{ color: "#fff" }}><X size="0.8125rem" /></button>
               </div>
             )}
           </div>
@@ -1310,7 +1310,7 @@ function MasterSectionInput({ sec, value, onChange }) {
             onClick={() => !locked && fileRef.current?.click()}
             className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-gray-300 py-8 text-center hover:bg-gray-50"
           >
-            <ImageIcon size={20} className="text-gray-400 mb-1" />
+            <ImageIcon size="1.25rem" className="text-gray-400 mb-1" />
             <span className="text-xs text-gray-500">Click or drop image · auto-crops to {dims.label}</span>
           </div>
         )}
@@ -1366,10 +1366,10 @@ function MasterSectionInput({ sec, value, onChange }) {
                       className="absolute right-1.5 top-1.5 rounded bg-black/70 p-1"
                       style={{ color: "#fff" }}
                     >
-                      <X size={11} />
+                      <X size="0.6875rem" />
                     </button>
                   )}
-                  <span className="absolute left-1.5 bottom-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white xb-head">
+                  <span className="absolute left-1.5 bottom-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[0.625rem] text-white xb-head">
                     Figure {i + 1}
                   </span>
                 </div>
@@ -1397,7 +1397,7 @@ function MasterSectionInput({ sec, value, onChange }) {
             onClick={() => fileRef.current?.click()}
             className="flex cursor-pointer items-center justify-center gap-1.5 rounded border border-dashed border-gray-300 py-3 text-xs text-gray-500 hover:bg-gray-50"
           >
-            <Upload size={13} /> Drop or click to add progress photos (auto-cropped to 4:3 grid)
+            <Upload size="0.8125rem" /> Drop or click to add progress photos (auto-cropped to 4:3 grid)
           </div>
         )}
       </div>
@@ -1437,7 +1437,7 @@ function MasterSectionInput({ sec, value, onChange }) {
                 {!locked && (
                   <td className="border border-gray-200 text-center">
                     <button type="button" onClick={() => onChange(rows.filter((_, rIdx) => rIdx !== ri))} style={{ color: "#9ca3af" }}>
-                      <X size={12} />
+                      <X size="0.75rem" />
                     </button>
                   </td>
                 )}
@@ -1451,7 +1451,7 @@ function MasterSectionInput({ sec, value, onChange }) {
             onClick={() => onChange([...rows, headers.map((_, i) => (i === 0 && sec.autoSource === "risks" ? String(rows.length + 1) : ""))])}
             className="flex items-center gap-1 text-xs text-gray-600 hover:text-black"
           >
-            <Plus size={12} /> Add row
+            <Plus size="0.75rem" /> Add row
           </button>
         )}
       </div>
@@ -1495,7 +1495,7 @@ function MasterHeaderView({ master, project, program, month }) {
         )}
         <div className="min-w-0">
           <div className="font-semibold text-sm leading-tight truncate">{title}</div>
-          {sub && <div className="text-[11px] opacity-80">{sub}</div>}
+          {sub && <div className="text-[0.6875rem] opacity-80">{sub}</div>}
         </div>
       </div>
       {m.showLogos !== false && L.client && (
@@ -1520,7 +1520,7 @@ function MasterFooterView({ master, project, month }) {
   const left = resolveMasterTokens(m.footerLeft || "{{project}} · Confidential", { projectName: project?.name, month });
   const right = m.footerRight || "Page {{page}} of {{pages}}";
   return (
-    <div className="mt-4 flex items-center justify-between border-t border-gray-300 pt-2 text-[10px] text-gray-500">
+    <div className="mt-4 flex items-center justify-between border-t border-gray-300 pt-2 text-[0.625rem] text-gray-500">
       <span>{left}</span>
       <span>{right}</span>
     </div>
@@ -1564,7 +1564,7 @@ function PrintableMasterDocument({ template, project, program, values, forExport
           if (sec.type === "page_break") {
             return forExport
               ? <div key={sec.id} data-pdf-block="page-break" />
-              : <div key={sec.id} className="my-4 border-t-2 border-dashed border-gray-300 text-center text-[10px] text-gray-400 pt-1">Page Break</div>;
+              : <div key={sec.id} className="my-4 border-t-2 border-dashed border-gray-300 text-center text-[0.625rem] text-gray-400 pt-1">Page Break</div>;
           }
 
           const val = values[sec.id];
@@ -1618,7 +1618,7 @@ function PrintableMasterDocument({ template, project, program, values, forExport
                 {sec.showHeading && <h2 style={headingStyle}>{sec.heading}</h2>}
                 <img src={src} alt="" className="w-full rounded object-cover" style={{ maxHeight: 340 }} />
                 {val?.caption && (
-                  <p className="mt-1 text-center italic text-[10px] text-gray-500">
+                  <p className="mt-1 text-center italic text-[0.625rem] text-gray-500">
                     Figure {n}: {val.caption}
                   </p>
                 )}
@@ -1648,7 +1648,7 @@ function PrintableMasterDocument({ template, project, program, values, forExport
                           className="w-full rounded object-cover"
                           style={{ maxHeight: isSingle ? 380 : 230 }}
                         />
-                        <figcaption className={`italic text-[10.5px] text-gray-800 ${isSingle ? "text-left" : "text-center"}`}>
+                        <figcaption className={`italic text-[0.6563rem] text-gray-800 ${isSingle ? "text-left" : "text-center"}`}>
                           Figure {n}: {ph.caption || "Site progress photo."}
                         </figcaption>
                       </figure>
@@ -1669,7 +1669,7 @@ function PrintableMasterDocument({ template, project, program, values, forExport
                 {sec.intro && (
                   <p className="mb-2 whitespace-pre-wrap" style={bodyStyle}>{sec.intro}</p>
                 )}
-                <table className="w-full border-collapse text-[10.5px]">
+                <table className="w-full border-collapse text-[0.6563rem]">
                   <thead>
                     <tr style={{ backgroundColor: sec.headerBg || "#111827", color: "#FFFFFF" }}>
                       {headers.map((h, ci) => (

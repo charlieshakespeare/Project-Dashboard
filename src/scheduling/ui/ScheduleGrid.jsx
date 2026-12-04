@@ -226,7 +226,7 @@ export function ScheduleGrid({
 
   return (
     <div className="flex h-full flex-col" onKeyDown={handleRowOpKeyDown} tabIndex={0}>
-      <div className="flex border-b border-gray-200 bg-gray-50 text-[11px] text-gray-400" style={{ height: 24 }}>
+      <div className="flex border-b border-gray-200 bg-gray-50 text-[0.6875rem] text-gray-400" style={{ height: 24 }}>
         {columns.map((c) => (
           <div key={c.key} className="relative shrink-0 border-r border-gray-100 px-1.5 py-1 truncate" style={{ width: widths[c.key] }}>
             {c.label}
@@ -308,17 +308,17 @@ function GridRow({
     <div className={`flex items-center text-xs cursor-default outline-none ${focused ? "ring-1 ring-inset ring-gray-400" : ""}`}
       style={rowStyle} onClick={onClickRow} onDoubleClick={onDoubleClick} tabIndex={-1}>
       <div className={cellClass} style={{ width: widths.indicators }}>
-        {task.constraint_type && <Pencil size={11} className="text-gray-400" title={`Constraint: ${task.constraint_type}`} />}
-        {task.calendar_id && <CalendarIcon size={11} className="text-gray-400" title="Has its own calendar" />}
-        {task.mode === "manual" && <Hand size={11} className="text-amber-500" title="Manually scheduled" />}
-        {task.is_key_milestone && <Flag size={11} className="text-black" title="Key milestone" />}
-        {task.deadline && finish && finish > task.deadline && <AlertTriangle size={11} className="text-red-500" title="Deadline missed" />}
+        {task.constraint_type && <Pencil size="0.6875rem" className="text-gray-400" title={`Constraint: ${task.constraint_type}`} />}
+        {task.calendar_id && <CalendarIcon size="0.6875rem" className="text-gray-400" title="Has its own calendar" />}
+        {task.mode === "manual" && <Hand size="0.6875rem" className="text-amber-500" title="Manually scheduled" />}
+        {task.is_key_milestone && <Flag size="0.6875rem" className="text-black" title="Key milestone" />}
+        {task.deadline && finish && finish > task.deadline && <AlertTriangle size="0.6875rem" className="text-red-500" title="Deadline missed" />}
       </div>
       <div className={cellClass} style={{ width: widths.id }}>{displayId}</div>
       <div className={cellClass} style={{ width: widths.name, paddingLeft: 4 + depth * 14 }} onClick={() => onFocusCell("name")}>
         {isSummary && (
           <button onClick={(e) => { e.stopPropagation(); onToggleCollapse(); }} className="mr-1 shrink-0 text-gray-500">
-            {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+            {collapsed ? <ChevronRight size="0.75rem" /> : <ChevronDown size="0.75rem" />}
           </button>
         )}
         {task.is_milestone && !isSummary && (

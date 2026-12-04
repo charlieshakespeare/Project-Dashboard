@@ -78,7 +78,7 @@ export function ImportDialog({ projectId, onCancel, onImported }) {
                   </tbody>
                 </table>
                 {prepared.agreement.length > 20 && (
-                  <div className="px-2 py-1 text-[11px] text-gray-400">…and {prepared.agreement.length - 20} more.</div>
+                  <div className="px-2 py-1 text-[0.6875rem] text-gray-400">…and {prepared.agreement.length - 20} more.</div>
                 )}
               </div>
             )}

@@ -97,7 +97,7 @@ export function CompareDialog({ state, computedById, calendar, onClose, onShowGh
       <div className="w-full max-w-4xl rounded-lg bg-white p-5 shadow-xl max-h-[90vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Compare</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
 
         <div className="mb-3 flex items-center gap-2 text-xs text-gray-600">
@@ -137,7 +137,7 @@ export function CompareDialog({ state, computedById, calendar, onClose, onShowGh
               </div>
               <div className="flex gap-2">
                 <button onClick={() => downloadCsv(detailsToCsv(filteredDetails), "comparison.csv")} className="flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">
-                  <Download size={12} /> CSV
+                  <Download size="0.75rem" /> CSV
                 </button>
                 {versionA?.kind === "full" && versionB?.kind === "full" && (
                   <button onClick={() => onShowGhostOverlay(toGhostData(versionB))} className="rounded border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50">Show in Gantt</button>

@@ -40,6 +40,30 @@ async function clientDocx() {
 }
 
 describe("docx template import", () => {
+  it("preserves consecutive tables and a following list under the same heading", async () => {
+    const table = (header, value) => new Table({ rows: [header, value].map((text) => new TableRow({ children: [cell(text)] })) });
+    const document = new Document({
+      numbering: { config: [{ reference: "dots", levels: [{ level: 0, format: LevelFormat.BULLET, text: "•" }] }] },
+      sections: [{ children: [
+        new Paragraph("Monthly Report – Riverside Park November 2026"),
+        bold("Delivery summary"),
+        table("Milestone", "Roof on"),
+        table("Risk", "Late supply"),
+        bullet("Confirm delivery."),
+      ] }],
+    });
+    const { template } = await importDocxTemplate(await (await Packer.toBlob(document)).arrayBuffer());
+    expect(template.sections.map(({ kind, heading, columns }) => [kind, heading, columns])).toEqual([
+      ["table", "Delivery summary", ["Milestone"]],
+      ["table", "", ["Risk"]],
+      ["bullets", "", undefined],
+    ]);
+    const [, risk, list] = template.sections;
+    expect(risk.parentHeading).toBe("Delivery summary");
+    expect(template.seed.values[risk.id].rows[0].c0).toBe("Late supply");
+    expect(template.seed.values[list.id].text).toBe("Confirm delivery.");
+  });
+
   it("parses titles into a pattern and a project title", () => {
     expect(parseTitle("Monthly Project Status Report - Thomas Jack Park Project November 2026"))
       .toMatchObject({ pattern: "Monthly Project Status Report - {{projectTitle}} {{month}}", projectTitle: "Thomas Jack Park Project" });

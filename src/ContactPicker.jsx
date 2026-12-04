@@ -226,11 +226,11 @@ export default function ContactPicker({
                     <span className="min-w-0 flex-1 truncate">
                       <span>{c.name}</span>
                       {c.email && (
-                        <span className="ml-1.5 text-[11px] text-gray-400">{c.email}</span>
+                        <span className="ml-1.5 text-[0.6875rem] text-gray-400">{c.email}</span>
                       )}
                     </span>
                     {c.organisation && (
-                      <span className="text-[11px] text-gray-400 truncate max-w-[90px] shrink-0">
+                      <span className="text-[0.6875rem] text-gray-400 truncate max-w-[5.625rem] shrink-0">
                         {c.organisation}
                       </span>
                     )}
@@ -246,7 +246,7 @@ export default function ContactPicker({
                   onClick={() => setAdding(true)}
                   className="flex w-full items-center gap-1 px-2.5 py-1.5 text-left text-gray-600! hover:bg-gray-50 border-t border-gray-100"
                 >
-                  <Plus size={12} /> Add new contact
+                  <Plus size="0.75rem" /> Add new contact
                 </button>
               )}
               {contactId && onClear && (

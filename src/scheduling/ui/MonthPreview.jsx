@@ -20,18 +20,18 @@ export function MonthPreview({ calendar, year, month }) {
 
   return (
     <div className="rounded border border-gray-200 p-2">
-      <div className="mb-1 grid grid-cols-7 gap-0.5 text-center text-[10px] text-gray-400">
+      <div className="mb-1 grid grid-cols-7 gap-0.5 text-center text-[0.625rem] text-gray-400">
         {WEEKDAY_LABELS.map((w, i) => <div key={i}>{w}</div>)}
       </div>
       <div className="grid grid-cols-7 gap-0.5">
         {cells.map((c, i) => (
-          <div key={i} className="flex h-6 items-center justify-center rounded text-[11px]"
+          <div key={i} className="flex h-6 items-center justify-center rounded text-[0.6875rem]"
             style={c == null ? undefined : { background: c.working ? "rgba(146,208,80,0.25)" : "#F3F4F6", color: c.working ? "#000" : "#9CA3AF" }}>
             {c?.day ?? ""}
           </div>
         ))}
       </div>
-      <div className="mt-1.5 flex gap-3 text-[10px] text-gray-400">
+      <div className="mt-1.5 flex gap-3 text-[0.625rem] text-gray-400">
         <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded" style={{ background: "rgba(146,208,80,0.6)" }} /> Working</span>
         <span className="flex items-center gap-1"><span className="inline-block h-2 w-2 rounded bg-gray-200" /> Non-working</span>
       </div>

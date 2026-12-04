@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import * as db from "../db.js";
 import { periodFromDate } from "./psrModel.js";
-import { SECTION_KINDS, newSection, renderTitle, createTemplateContent } from "./templateModel.js";
+import { SECTION_KINDS, MONTHLY_OPTIONS, monthlyOption, newSection, renderTitle, createTemplateContent } from "./templateModel.js";
 import { pageOf } from "./templateLayout.js";
 import { resolveSeedImages, loadTemplateAssets } from "./docxTemplateImport.js";
 import { inputCls, PrimaryBtn, LinkBtn, BackLink } from "./editorParts.jsx";
@@ -20,51 +20,13 @@ const KIND_ICON = { bullets: List, text: AlignLeft, table: Table2, photos: Image
 const ADDABLE = ["bullets", "text", "table", "photos", "image", "heading", "page_break"];
 
 /**
- * "What does this section start with each month?" — one choice standing in
- * for the model's `source` + `carry` pair.
- */
-const MONTHLY = {
-  bullets: [
-    ["none|false", "Empty"],
-    ["suggest|false", "Empty, with suggestions"],
-    ["none|true", "Last month's content"],
-    ["next_focus|false", "Open actions"],
-    ["approvals_completed|false", "Approvals granted"],
-    ["approvals_underway|false", "Approvals in progress"],
-  ],
-  text: [
-    ["none|false", "Empty"],
-    ["none|true", "Last month's content"],
-    ["financial|true", "Standard financial wording"],
-  ],
-  table: [
-    ["none|false", "Empty"],
-    ["none|true", "Last month's content"],
-    ["milestones_achieved|false", "Milestones done last month"],
-    ["milestones_forecast|false", "Milestones due this month"],
-    ["risks|true", "Key risks, then last month's"],
-  ],
-  image: [
-    ["none|true", "Last month's content"],
-    ["none|false", "Empty"],
-  ],
-};
-
-function monthlyKey(sec) {
-  const options = MONTHLY[sec.kind] ?? [];
-  const exact = `${sec.source ?? "none"}|${sec.carry !== false}`;
-  if (options.some(([k]) => k === exact)) return exact;
-  return options.find(([k]) => k.startsWith(`${sec.source ?? "none"}|`))?.[0] ?? options[0]?.[0];
-}
-
-/**
  * @param {object} props
  * @param {object} props.template   template being edited (draft from import, or saved)
  * @param {Uint8Array} [props.base] base .docx bytes — only for a fresh import (not yet uploaded)
  * @param {Map} [props.seedImages]  seed image blobs from the import
  * @param {string[]} [props.warnings]
  */
-export default function TemplateBuilder({ template: initial, base, seedImages, warnings = [], project, onSaved, onCancel, onDelete, notify }) {
+export default function TemplateBuilder({ template: initial, base, seedImages, warnings = [], importNote, suggestedSettings, project, onSaved, onCancel, onDelete, notify }) {
   const [tpl, setTpl] = useState(initial);
   const [saving, setSaving] = useState(false);
   const isNew = !initial.basePath;
@@ -149,7 +111,7 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
   };
 
   return (
-    <div className="max-w-[1280px]">
+    <div className="max-w-[80rem]">
       <BackLink onClick={onCancel}>{isNew ? "Choose a different file" : "Back to the report list"}</BackLink>
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
         <div>
@@ -161,15 +123,16 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
           </p>
         </div>
         <div className="flex items-center gap-4">
-          {!isNew && onDelete && <LinkBtn onClick={onDelete} danger><Trash2 size={13} /> Delete template</LinkBtn>}
+          {!isNew && onDelete && <LinkBtn onClick={onDelete} danger><Trash2 size="0.8125rem" /> Delete template</LinkBtn>}
           <PrimaryBtn onClick={save} busy={saving}>{isNew ? "Save template" : "Save changes"}</PrimaryBtn>
         </div>
       </div>
 
       <div className="flex items-start gap-6">
         <div className="min-w-0 flex-1 space-y-5">
+          {importNote && <p role="status" className="mb-2 text-xs text-gray-600">{importNote}</p>}
           {warnings.map((w) => (
-            <p key={w} className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"><AlertTriangle size={13} className="mt-0.5 shrink-0" />{w}</p>
+            <p key={w} className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"><AlertTriangle size="0.8125rem" className="mt-0.5 shrink-0" />{w}</p>
           ))}
 
           <section className="grid gap-4 rounded-lg border border-gray-200 bg-white p-5 md:grid-cols-2">
@@ -180,7 +143,7 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
             <label className="block">
               <span className="xb-head mb-1 block text-xs text-gray-700">Report title</span>
               <input value={tpl.title?.pattern ?? ""} onChange={(e) => set({ title: { ...tpl.title, pattern: e.target.value } })} className={inputCls} />
-              <span className="mt-1 block text-[11px] leading-snug text-gray-400">
+              <span className="mt-1 block text-[0.6875rem] leading-snug text-gray-400">
                 <code className="text-gray-500">{"{{projectTitle}}"}</code> and <code className="text-gray-500">{"{{month}}"}</code> are filled in for you, e.g. “{renderTitle(tpl, previewContent, period)}”
               </span>
             </label>
@@ -189,11 +152,12 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
           <section className="rounded-lg border border-gray-200 bg-white">
             <div className="flex items-baseline justify-between gap-3 border-b border-gray-100 px-5 py-3">
               <h2 className="xb-head text-sm text-gray-900">Sections</h2>
-              <span className="w-[210px] text-xs text-gray-500 mr-[104px]">Each month it starts with</span>
+              <span className="w-[13.125rem] text-xs text-gray-500 mr-[6.5rem]">Each month it starts with</span>
             </div>
             <ul>
               {tpl.sections.map((sec, i) => (
                 <SectionRow key={sec.id} sec={sec} first={i === 0} last={i === tpl.sections.length - 1}
+                  suggestedSetting={suggestedSettings?.[sec.id]}
                   onChange={(p) => setSec(sec.id, p)} onKind={(k) => changeKind(sec, k)} onMove={(d) => move(i, d)} onRemove={() => remove(sec.id)} />
               ))}
             </ul>
@@ -201,7 +165,7 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
               <span className="text-xs text-gray-500">Add a section:</span>
               {ADDABLE.map((k) => {
                 const Icon = KIND_ICON[k];
-                return <LinkBtn key={k} onClick={() => add(k)}><Icon size={13} /> {SECTION_KINDS[k].label}</LinkBtn>;
+                return <LinkBtn key={k} onClick={() => add(k)}><Icon size="0.8125rem" /> {SECTION_KINDS[k].label}</LinkBtn>;
               })}
             </div>
           </section>
@@ -214,7 +178,7 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
           )}
         </div>
 
-        <aside className="sticky top-4 hidden max-h-[calc(100vh-40px)] w-[410px] shrink-0 overflow-y-auto pr-1 lg:block" aria-label="Page preview">
+        <aside className="sticky top-4 hidden max-h-[calc(100vh-2.5rem)] w-[25.625rem] shrink-0 overflow-y-auto pr-1 lg:block" aria-label="Page preview">
           <FramesPreview render={renderPreview} deps={[tpl, assets, previewContent]} pageW={pg.w} pageH={pg.h} note="showing the document's own content" />
         </aside>
       </div>
@@ -222,10 +186,11 @@ export default function TemplateBuilder({ template: initial, base, seedImages, w
   );
 }
 
-function SectionRow({ sec, first, last, onChange, onKind, onMove, onRemove }) {
+function SectionRow({ sec, first, last, suggestedSetting, onChange, onKind, onMove, onRemove }) {
   const Icon = KIND_ICON[sec.kind] ?? List;
   const structural = sec.kind === "page_break" || sec.kind === "cover";
-  const monthly = MONTHLY[sec.kind];
+  const monthly = MONTHLY_OPTIONS[sec.kind];
+  const currentSetting = monthlyOption(sec);
   const sub = sec.level === 2;
   const canIndent = !structural && sec.kind !== "heading";
 
@@ -233,31 +198,34 @@ function SectionRow({ sec, first, last, onChange, onKind, onMove, onRemove }) {
     <li className={`group border-b border-gray-50 py-2.5 pr-3 last:border-b-0 hover:bg-gray-50/60 ${sub ? "pl-11" : "pl-5"} ${sec.kind === "heading" ? "bg-gray-50/40" : ""}`}>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative flex shrink-0 items-center" title="Section type">
-          <Icon size={14} className="pointer-events-none absolute left-2 text-gray-500" />
+          <Icon size="0.875rem" className="pointer-events-none absolute left-2 text-gray-500" />
           <select value={sec.kind} onChange={(e) => onKind(e.target.value)} aria-label="Section type"
-            className="w-[132px] appearance-none rounded-md border border-transparent bg-transparent py-1 pr-2 pl-7 text-xs text-gray-600 outline-none hover:border-gray-200 focus:border-gray-300">
+            className="w-[8.25rem] appearance-none rounded-md border border-transparent bg-transparent py-1 pr-2 pl-7 text-xs text-gray-600 outline-none hover:border-gray-200 focus:border-gray-300">
             {Object.entries(SECTION_KINDS).filter(([k]) => k !== "title").map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
           </select>
         </label>
 
         {structural ? (
-          <span className="min-w-[160px] flex-1 text-sm text-gray-400">{sec.kind === "cover" ? "Full-width picture on the first page" : "Next section starts on a new page"}</span>
+          <span className="min-w-[10rem] flex-1 text-sm text-gray-400">{sec.kind === "cover" ? "Full-width picture on the first page" : "Next section starts on a new page"}</span>
         ) : (
           <input value={sec.heading ?? ""} onChange={(e) => onChange({ heading: e.target.value })} aria-label="Heading"
-            className={`min-w-[160px] flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm text-gray-900 outline-none hover:border-gray-200 focus:border-gray-300 focus:bg-white ${sec.kind === "heading" ? "xb-head" : ""}`}
+            className={`min-w-[10rem] flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-sm text-gray-900 outline-none hover:border-gray-200 focus:border-gray-300 focus:bg-white ${sec.kind === "heading" ? "xb-head" : ""}`}
             placeholder="No heading" />
         )}
 
         {monthly && (
-          <select value={monthlyKey(sec)} aria-label="Each month"
-            onChange={(e) => { const [source, carry] = e.target.value.split("|"); onChange({ source, carry: carry === "true" }); }}
-            className="w-[210px] rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 outline-none focus:border-gray-400">
-            {monthly.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-          </select>
+          <div className="w-[13.125rem]">
+            <select value={currentSetting} aria-label="Each month"
+              onChange={(e) => { const [source, carry] = e.target.value.split("|"); onChange({ source, carry: carry === "true" }); }}
+              className="w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 outline-none focus:border-gray-400">
+              {monthly.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+            {suggestedSetting === currentSetting && <span className="mt-0.5 block text-xs text-gray-500">AI suggestion</span>}
+          </div>
         )}
         {sec.kind === "photos" && (
           <select value={sec.perRow ?? 2} onChange={(e) => onChange({ perRow: Number(e.target.value) })} aria-label="Photo layout"
-            className="w-[210px] rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 outline-none focus:border-gray-400">
+            className="w-[13.125rem] rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 outline-none focus:border-gray-400">
             <option value={2}>New photos, 2 per row</option>
             <option value={1}>New photos, full width</option>
           </select>
@@ -267,17 +235,17 @@ function SectionRow({ sec, first, last, onChange, onKind, onMove, onRemove }) {
           {canIndent && (
             <button type="button" onClick={() => onChange({ level: sub ? 1 : 2 })} className="rounded p-1 hover:text-gray-900!"
               title={sub ? "Make this a main section" : "Make this a sub-section of the heading above"} aria-label={sub ? "Outdent" : "Indent"}>
-              {sub ? <IndentDecrease size={14} /> : <IndentIncrease size={14} />}
+              {sub ? <IndentDecrease size="0.875rem" /> : <IndentIncrease size="0.875rem" />}
             </button>
           )}
-          <button type="button" disabled={first} onClick={() => onMove(-1)} className="rounded p-1 hover:text-gray-900! disabled:opacity-30" aria-label="Move up" title="Move up"><ChevronUp size={14} /></button>
-          <button type="button" disabled={last} onClick={() => onMove(1)} className="rounded p-1 hover:text-gray-900! disabled:opacity-30" aria-label="Move down" title="Move down"><ChevronDown size={14} /></button>
-          <button type="button" onClick={onRemove} className="rounded p-1 hover:text-red-600!" aria-label="Remove section" title="Remove section"><Trash2 size={13} /></button>
+          <button type="button" disabled={first} onClick={() => onMove(-1)} className="rounded p-1 hover:text-gray-900! disabled:opacity-30" aria-label="Move up" title="Move up"><ChevronUp size="0.875rem" /></button>
+          <button type="button" disabled={last} onClick={() => onMove(1)} className="rounded p-1 hover:text-gray-900! disabled:opacity-30" aria-label="Move down" title="Move down"><ChevronDown size="0.875rem" /></button>
+          <button type="button" onClick={onRemove} className="rounded p-1 hover:text-red-600!" aria-label="Remove section" title="Remove section"><Trash2 size="0.8125rem" /></button>
         </div>
       </div>
 
       {sec.kind === "table" && (
-        <div className="mt-1.5 flex items-center gap-2 pl-[140px] text-xs text-gray-500">
+        <div className="mt-1.5 flex items-center gap-2 pl-[8.75rem] text-xs text-gray-500">
           <span className="shrink-0">Columns</span>
           <input key={(sec.columns ?? []).join("|")} defaultValue={(sec.columns ?? []).join(" | ")}
             className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-2 py-1 text-xs text-gray-700 outline-none focus:border-gray-400"

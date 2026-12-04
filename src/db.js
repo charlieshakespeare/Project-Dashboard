@@ -1075,6 +1075,30 @@ async function functionsErrorMessage(error, fallback) {
   }
 }
 
+export async function suggestReportTemplate({ projectId, provider, apiKey, sections }) {
+  const { data } = await supabase.auth.getSession();
+  const token = data?.session?.access_token;
+  if (!token) throw new Error("Sign in again to use AI import.");
+  let response;
+  try {
+    response = await fetch("/api/report-template-ai", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId, provider, apiKey, sections }),
+      signal: AbortSignal.timeout(65_000),
+      redirect: "error",
+    });
+  } catch {
+    throw new Error("Couldn't reach the dashboard's AI import endpoint. Try again or import without AI.");
+  }
+  if (response.status === 404 || !response.headers.get("content-type")?.includes("application/json")) {
+    throw new Error("AI import is unavailable on this dashboard version. Restart the local dashboard or redeploy it to Vercel.");
+  }
+  const result = await response.json();
+  if (!response.ok) throw new Error(result?.error || "AI import failed. Try again or import without AI.");
+  return result?.suggestions;
+}
+
 // Both call the admin-password-account Edge Function — the RPC-style PermissionError
 // wrapping here just mirrors every other admin write in this module; the function
 // itself (not this wrapper) is what actually enforces admin-only via is_app_admin().

@@ -144,7 +144,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
           className="flex items-center gap-1.5 rounded-md px-3.5 py-2 text-xs xb-head shadow-2xs"
           style={{ background: ACCENT, color: "#000" }}
         >
-          <Plus size={15} /> New template
+          <Plus size="0.9375rem" /> New template
         </button>
       </div>
 
@@ -165,7 +165,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
                     className="grid h-9 w-9 shrink-0 place-items-center rounded-md"
                     style={{ background: "#F1F8E6", color: "#4F7A1F" }}
                   >
-                    <FileText size={18} />
+                    <FileText size="1.125rem" />
                   </div>
                   <div className="flex items-center gap-1 opacity-70 group-hover:opacity-100">
                     <button
@@ -175,7 +175,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
                       className="rounded p-1.5 hover:bg-gray-100"
                       style={{ color: "#4b5563" }}
                     >
-                      <Pencil size={13} />
+                      <Pencil size="0.8125rem" />
                     </button>
                     {templates.length > 1 && (
                       <button
@@ -185,7 +185,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
                         className="rounded p-1.5 hover:bg-red-50"
                         style={{ color: "#9ca3af" }}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size="0.8125rem" />
                       </button>
                     )}
                   </div>
@@ -199,7 +199,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
                 )}
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-3 text-[11px] text-gray-500">
+              <div className="mt-4 flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-3 text-[0.6875rem] text-gray-500">
                 <span className="rounded bg-gray-100 px-2 py-0.5">
                   {tpl.fields?.length ?? 0} field{(tpl.fields?.length ?? 0) === 1 ? "" : "s"}
                 </span>
@@ -214,7 +214,7 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
                   </span>
                 )}
                 {hasDraft && (
-                  <span className="ml-auto text-[10px] text-gray-400">Draft saved</span>
+                  <span className="ml-auto text-[0.625rem] text-gray-400">Draft saved</span>
                 )}
               </div>
             </div>
@@ -225,13 +225,13 @@ export default function ReportTemplatesHub({ project, program, onUpdateTemplates
         <button
           type="button"
           onClick={openBuilderNew}
-          className="flex min-h-[180px] flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-6 text-center transition-colors hover:border-[#92D050] hover:bg-[#F1F8E6]/40"
+          className="flex min-h-[11.25rem] flex-col items-center justify-center rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-6 text-center transition-colors hover:border-[#92D050] hover:bg-[#F1F8E6]/40"
         >
           <div className="grid h-9 w-9 place-items-center rounded-full bg-white border border-gray-200 mb-2">
-            <Plus size={18} style={{ color: "#4F7A1F" }} />
+            <Plus size="1.125rem" style={{ color: "#4F7A1F" }} />
           </div>
           <span className="xb-head text-xs text-gray-700">Create new template</span>
-          <span className="mt-0.5 text-[11px] text-gray-400">Add custom text fields, photos &amp; auto sections</span>
+          <span className="mt-0.5 text-[0.6875rem] text-gray-400">Add custom text fields, photos &amp; auto sections</span>
         </button>
       </div>
     </div>
@@ -323,7 +323,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
             className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-gray-100"
             style={{ color: "#4b5563" }}
           >
-            <ArrowLeft size={14} /> Templates
+            <ArrowLeft size="0.875rem" /> Templates
           </button>
           <span className="text-gray-300">/</span>
           <span className="xb-head text-sm text-black">
@@ -344,7 +344,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
             className="flex items-center gap-1 rounded px-3.5 py-1.5 text-xs xb-head"
             style={{ background: ACCENT, color: "#000" }}
           >
-            <Check size={13} /> Save &amp; Use
+            <Check size="0.8125rem" /> Save &amp; Use
           </button>
         </div>
       </div>
@@ -363,7 +363,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
               placeholder="e.g. Monthly Client Status Report"
               className="w-full rounded border border-gray-200 px-2.5 py-1.5 text-xs outline-none focus:border-gray-400"
             />
-            {nameError && <p className="mt-1 text-[11px] text-red-600">{nameError}</p>}
+            {nameError && <p className="mt-1 text-[0.6875rem] text-red-600">{nameError}</p>}
           </label>
           <label className="block">
             <div className="mb-1 text-xs font-medium text-gray-700">PDF Header Title</div>
@@ -374,7 +374,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
               placeholder="Monthly Project Status Report - {{project}}"
               className="w-full rounded border border-gray-200 px-2.5 py-1.5 text-xs outline-none focus:border-gray-400"
             />
-            <p className="mt-0.5 text-[10px] text-gray-400">
+            <p className="mt-0.5 text-[0.625rem] text-gray-400">
               Tokens: <code>{"{{project}}"}</code>, <code>{"{{month}}"}</code>, <code>{"{{template}}"}</code>
             </p>
           </label>
@@ -397,7 +397,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
           <span className="xb-head text-xs uppercase tracking-wide text-gray-700">
             Template Fields &amp; Sections ({tpl.fields.length})
           </span>
-          <span className="text-[11px] text-gray-400">Fields appear in this exact order when filling &amp; exporting</span>
+          <span className="text-[0.6875rem] text-gray-400">Fields appear in this exact order when filling &amp; exporting</span>
         </div>
 
         {tpl.fields.length === 0 ? (
@@ -412,7 +412,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                 <div key={field.id} className="rounded-md border border-gray-200 bg-gray-50/50 p-3">
                   <div className="grid grid-cols-12 gap-2 items-center">
                     <div className="col-span-5">
-                      <div className="mb-0.5 text-[10px] text-gray-400">Field / Section Label</div>
+                      <div className="mb-0.5 text-[0.625rem] text-gray-400">Field / Section Label</div>
                       <input
                         type="text"
                         value={field.label}
@@ -422,7 +422,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                       />
                     </div>
                     <div className="col-span-4">
-                      <div className="mb-0.5 text-[10px] text-gray-400">Field Type</div>
+                      <div className="mb-0.5 text-[0.625rem] text-gray-400">Field Type</div>
                       <select
                         value={field.type}
                         onChange={(e) => updateField(field.id, { type: e.target.value })}
@@ -451,7 +451,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                         className="rounded p-1 hover:bg-gray-200 disabled:opacity-30"
                         style={{ color: "#4b5563" }}
                       >
-                        <ArrowUp size={12} />
+                        <ArrowUp size="0.75rem" />
                       </button>
                       <button
                         type="button"
@@ -460,7 +460,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                         className="rounded p-1 hover:bg-gray-200 disabled:opacity-30"
                         style={{ color: "#4b5563" }}
                       >
-                        <ArrowDown size={12} />
+                        <ArrowDown size="0.75rem" />
                       </button>
                       <button
                         type="button"
@@ -468,7 +468,7 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                         className="rounded p-1 hover:bg-red-100"
                         style={{ color: "#9ca3af" }}
                       >
-                        <X size={13} />
+                        <X size="0.8125rem" />
                       </button>
                     </div>
                   </div>
@@ -480,14 +480,14 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
                         value={field.placeholder || ""}
                         onChange={(e) => updateField(field.id, { placeholder: e.target.value })}
                         placeholder="Placeholder hint (optional)"
-                        className="rounded border border-gray-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-gray-400"
+                        className="rounded border border-gray-200 bg-white px-2 py-1 text-[0.6875rem] outline-none focus:border-gray-400"
                       />
                       <input
                         type="text"
                         value={field.defaultValue || ""}
                         onChange={(e) => updateField(field.id, { defaultValue: e.target.value })}
                         placeholder="Default value (optional, supports {{month}} / {{financial}})"
-                        className="rounded border border-gray-200 bg-white px-2 py-1 text-[11px] outline-none focus:border-gray-400"
+                        className="rounded border border-gray-200 bg-white px-2 py-1 text-[0.6875rem] outline-none focus:border-gray-400"
                       />
                     </div>
                   )}
@@ -499,16 +499,16 @@ function TemplateBuilder({ initial, onSave, onSaveAndUse, onCancel }) {
 
         {/* Quick-add field buttons */}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-3">
-          <span className="text-[11px] text-gray-500 mr-1">Add field:</span>
+          <span className="text-[0.6875rem] text-gray-500 mr-1">Add field:</span>
           {FIELD_TYPES.map((ft) => (
             <button
               key={ft.key}
               type="button"
               onClick={() => addField(ft.key)}
               title={ft.desc}
-              className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1 text-[11px] hover:border-[#92D050] hover:bg-[#F1F8E6]/50"
+              className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1 text-[0.6875rem] hover:border-[#92D050] hover:bg-[#F1F8E6]/50"
             >
-              <Plus size={11} /> {ft.label}
+              <Plus size="0.6875rem" /> {ft.label}
             </button>
           ))}
         </div>
@@ -595,7 +595,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
               className="flex items-center gap-1 rounded px-2 py-1 text-xs hover:bg-gray-100"
               style={{ color: "#4b5563" }}
             >
-              <ArrowLeft size={14} /> Templates
+              <ArrowLeft size="0.875rem" /> Templates
             </button>
             <span className="text-gray-300">/</span>
             <h2 className="xb-head text-sm text-black truncate">{template.name}</h2>
@@ -607,7 +607,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
               onClick={onEditTemplate}
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50"
             >
-              <Pencil size={12} /> Customize
+              <Pencil size="0.75rem" /> Customize
             </button>
             {hasAutoFields && (
               <button
@@ -616,7 +616,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
                 className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50"
                 title="Refresh auto-filled risks, milestones, approvals and actions from dashboard"
               >
-                <RefreshCw size={12} /> Sync dashboard
+                <RefreshCw size="0.75rem" /> Sync dashboard
               </button>
             )}
             <button
@@ -625,7 +625,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
               className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50"
               title="Reset draft to template defaults"
             >
-              <RotateCcw size={12} /> Reset
+              <RotateCcw size="0.75rem" /> Reset
             </button>
             <button
               type="button"
@@ -635,7 +635,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
                 ? { borderColor: ACCENT, background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 }
                 : { borderColor: "#e5e7eb", background: "#fff", color: "#374151" }}
             >
-              <Eye size={12} /> {showPreview ? "Back to Form" : "Preview PDF"}
+              <Eye size="0.75rem" /> {showPreview ? "Back to Form" : "Preview PDF"}
             </button>
             <button
               type="button"
@@ -644,7 +644,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
               className="flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs xb-head disabled:opacity-50"
               style={{ background: ACCENT, color: "#000" }}
             >
-              <Download size={13} /> {exporting ? "Exporting PDF…" : "Export PDF"}
+              <Download size="0.8125rem" /> {exporting ? "Exporting PDF…" : "Export PDF"}
             </button>
           </div>
         </div>
@@ -655,7 +655,7 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
               missingIds.length > 0 ? "bg-red-50 text-red-700" : "bg-[#F1F8E6] text-[#3F6B16]"
             }`}
           >
-            {missingIds.length > 0 && <AlertCircle size={13} className="shrink-0" />}
+            {missingIds.length > 0 && <AlertCircle size="0.8125rem" className="shrink-0" />}
             <span>{notice}</span>
           </div>
         )}
@@ -679,12 +679,12 @@ function TemplateFiller({ template, project, program, savedValues, onSaveValues,
                     {field.required && <span className="ml-1 text-red-500">*</span>}
                   </label>
                   {isAutoField(field.type) && (
-                    <span className="flex items-center gap-1 rounded bg-[#F1F8E6] px-2 py-0.5 text-[10px] text-[#3F6B16]">
-                      <Sparkles size={10} /> Auto-filled from dashboard
+                    <span className="flex items-center gap-1 rounded bg-[#F1F8E6] px-2 py-0.5 text-[0.625rem] text-[#3F6B16]">
+                      <Sparkles size="0.625rem" /> Auto-filled from dashboard
                     </span>
                   )}
                   {field.type === "bullets" && (
-                    <span className="text-[11px] text-gray-400">One bullet per line</span>
+                    <span className="text-[0.6875rem] text-gray-400">One bullet per line</span>
                   )}
                 </div>
 
@@ -791,7 +791,7 @@ function FieldInput({ field, value, onChange }) {
             onClick={() => inputRef.current?.click()}
             className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-gray-300 py-6 text-center hover:bg-gray-50"
           >
-            <ImageIcon size={18} className="text-gray-400 mb-1" />
+            <ImageIcon size="1.125rem" className="text-gray-400 mb-1" />
             <span className="text-xs text-gray-500">{field.placeholder || "Drop images here or click to upload"}</span>
           </div>
         ) : (
@@ -807,7 +807,7 @@ function FieldInput({ field, value, onChange }) {
                       className="absolute right-1.5 top-1.5 rounded bg-black/60 p-1 hover:bg-red-600"
                       style={{ color: "#fff" }}
                     >
-                      <X size={11} />
+                      <X size="0.6875rem" />
                     </button>
                   </div>
                   {!field.hideCaption && (
@@ -830,7 +830,7 @@ function FieldInput({ field, value, onChange }) {
                 onClick={() => inputRef.current?.click()}
                 className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1 text-xs hover:bg-gray-50"
               >
-                <Upload size={12} /> Add more photos
+                <Upload size="0.75rem" /> Add more photos
               </button>
             )}
           </div>
@@ -845,14 +845,14 @@ function FieldInput({ field, value, onChange }) {
     return (
       <div className="space-y-3 text-xs">
         <div>
-          <div className="mb-1 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="mb-1 flex items-center justify-between text-[0.6875rem] text-gray-500">
             <span>Achieved this period</span>
             <button
               type="button"
               onClick={() => onChange({ ...value, achieved: [...achieved, { id: crypto.randomUUID(), milestone: "", startDate: "", completionStatus: "" }] })}
               className="flex items-center gap-0.5 hover:text-black"
             >
-              <Plus size={11} /> Add
+              <Plus size="0.6875rem" /> Add
             </button>
           </div>
           <div className="space-y-1">
@@ -861,20 +861,20 @@ function FieldInput({ field, value, onChange }) {
                 <input value={m.milestone} onChange={(e) => onChange({ ...value, achieved: achieved.map((x) => (x.id === m.id ? { ...x, milestone: e.target.value } : x)) })} placeholder="Milestone" className="col-span-5 rounded border border-gray-200 px-2 py-1 text-xs" />
                 <input value={m.startDate} onChange={(e) => onChange({ ...value, achieved: achieved.map((x) => (x.id === m.id ? { ...x, startDate: e.target.value } : x)) })} placeholder="Start date" className="col-span-2 rounded border border-gray-200 px-2 py-1 text-xs" />
                 <input value={m.completionStatus} onChange={(e) => onChange({ ...value, achieved: achieved.map((x) => (x.id === m.id ? { ...x, completionStatus: e.target.value } : x)) })} placeholder="Completion status" className="col-span-4 rounded border border-gray-200 px-2 py-1 text-xs" />
-                <button type="button" onClick={() => onChange({ ...value, achieved: achieved.filter((x) => x.id !== m.id) })} className="col-span-1 justify-self-end" style={{ color: "#9ca3af" }}><X size={12} /></button>
+                <button type="button" onClick={() => onChange({ ...value, achieved: achieved.filter((x) => x.id !== m.id) })} className="col-span-1 justify-self-end" style={{ color: "#9ca3af" }}><X size="0.75rem" /></button>
               </div>
             ))}
           </div>
         </div>
         <div>
-          <div className="mb-1 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="mb-1 flex items-center justify-between text-[0.6875rem] text-gray-500">
             <span>Forecast upcoming</span>
             <button
               type="button"
               onClick={() => onChange({ ...value, forecast: [...forecast, { id: crypto.randomUUID(), milestone: "", forecastDate: "" }] })}
               className="flex items-center gap-0.5 hover:text-black"
             >
-              <Plus size={11} /> Add
+              <Plus size="0.6875rem" /> Add
             </button>
           </div>
           <div className="space-y-1">
@@ -882,7 +882,7 @@ function FieldInput({ field, value, onChange }) {
               <div key={m.id} className="grid grid-cols-12 gap-1.5">
                 <input value={m.milestone} onChange={(e) => onChange({ ...value, forecast: forecast.map((x) => (x.id === m.id ? { ...x, milestone: e.target.value } : x)) })} placeholder="Forecast milestone" className="col-span-8 rounded border border-gray-200 px-2 py-1 text-xs" />
                 <input value={m.forecastDate} onChange={(e) => onChange({ ...value, forecast: forecast.map((x) => (x.id === m.id ? { ...x, forecastDate: e.target.value } : x)) })} placeholder="Forecast date" className="col-span-3 rounded border border-gray-200 px-2 py-1 text-xs" />
-                <button type="button" onClick={() => onChange({ ...value, forecast: forecast.filter((x) => x.id !== m.id) })} className="col-span-1 justify-self-end" style={{ color: "#9ca3af" }}><X size={12} /></button>
+                <button type="button" onClick={() => onChange({ ...value, forecast: forecast.filter((x) => x.id !== m.id) })} className="col-span-1 justify-self-end" style={{ color: "#9ca3af" }}><X size="0.75rem" /></button>
               </div>
             ))}
           </div>
@@ -899,9 +899,9 @@ function FieldInput({ field, value, onChange }) {
           <div key={r.id} className="grid grid-cols-12 gap-1.5 items-start rounded border border-gray-100 bg-gray-50/50 p-2">
             <input value={r.description} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, description: e.target.value } : x)))} placeholder={`Risk #${i + 1}`} className="col-span-4 rounded border border-gray-200 bg-white px-2 py-1 text-xs" />
             <input value={r.controls} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, controls: e.target.value } : x)))} placeholder="Control measures" className="col-span-4 rounded border border-gray-200 bg-white px-2 py-1 text-xs" />
-            <select value={r.rating || "High"} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, rating: e.target.value } : x)))} className="col-span-1 rounded border border-gray-200 bg-white px-1 py-1 text-[11px]"><option>High</option><option>Medium</option><option>Low</option></select>
-            <select value={r.residualRisk || "Medium"} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, residualRisk: e.target.value } : x)))} className="col-span-2 rounded border border-gray-200 bg-white px-1 py-1 text-[11px]"><option>High</option><option>Medium</option><option>Low</option></select>
-            <button type="button" onClick={() => onChange(list.filter((x) => x.id !== r.id))} className="col-span-1 justify-self-end pt-1" style={{ color: "#9ca3af" }}><X size={12} /></button>
+            <select value={r.rating || "High"} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, rating: e.target.value } : x)))} className="col-span-1 rounded border border-gray-200 bg-white px-1 py-1 text-[0.6875rem]"><option>High</option><option>Medium</option><option>Low</option></select>
+            <select value={r.residualRisk || "Medium"} onChange={(e) => onChange(list.map((x) => (x.id === r.id ? { ...x, residualRisk: e.target.value } : x)))} className="col-span-2 rounded border border-gray-200 bg-white px-1 py-1 text-[0.6875rem]"><option>High</option><option>Medium</option><option>Low</option></select>
+            <button type="button" onClick={() => onChange(list.filter((x) => x.id !== r.id))} className="col-span-1 justify-self-end pt-1" style={{ color: "#9ca3af" }}><X size="0.75rem" /></button>
           </div>
         ))}
         <button
@@ -909,7 +909,7 @@ function FieldInput({ field, value, onChange }) {
           onClick={() => onChange([...list, { id: crypto.randomUUID(), description: "", rating: "High", controls: "", residualRisk: "Medium", acceptable: "Yes" }])}
           className="flex items-center gap-1 text-xs text-gray-600 hover:text-black"
         >
-          <Plus size={12} /> Add risk row
+          <Plus size="0.75rem" /> Add risk row
         </button>
       </div>
     );
@@ -919,7 +919,7 @@ function FieldInput({ field, value, onChange }) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div>
-          <div className="mb-1 text-[11px] text-gray-500">Completed (one per line)</div>
+          <div className="mb-1 text-[0.6875rem] text-gray-500">Completed (one per line)</div>
           <textarea
             rows={3}
             value={value?.completed ?? ""}
@@ -928,7 +928,7 @@ function FieldInput({ field, value, onChange }) {
           />
         </div>
         <div>
-          <div className="mb-1 text-[11px] text-gray-500">Underway (one per line)</div>
+          <div className="mb-1 text-[0.6875rem] text-gray-500">Underway (one per line)</div>
           <textarea
             rows={3}
             value={value?.underway ?? ""}
@@ -972,7 +972,7 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
           : <span className="inline-grid h-6 w-6 place-items-center rounded text-xs xb-head" style={{ background: ACCENT, color: "#000" }}>XB</span>}
         <div>
           <div className="xb-head text-xs text-black">{title}</div>
-          <div className="text-[10px] text-gray-500">{program?.name} · {periodText}</div>
+          <div className="text-[0.625rem] text-gray-500">{program?.name} · {periodText}</div>
         </div>
       </div>
       {L.client && <img src={L.client} alt="" className="h-6 object-contain" />}
@@ -1049,7 +1049,7 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
                     return (
                       <figure key={img.id} className="space-y-1">
                         <img src={img.dataUrl} alt="" className="w-full max-h-56 rounded border border-gray-200 object-cover" />
-                        <figcaption className="text-[10px] italic text-gray-500 text-center">
+                        <figcaption className="text-[0.625rem] italic text-gray-500 text-center">
                           Figure {n}: {img.caption || "Progress photo."}
                         </figcaption>
                       </figure>
@@ -1071,8 +1071,8 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
                 </h2>
                 {achieved.length > 0 && (
                   <div>
-                    <div className="xb-head text-[11px] text-gray-600 mb-1">Milestones / Activities achieved this period</div>
-                    <table className="w-full border-collapse text-[11px]">
+                    <div className="xb-head text-[0.6875rem] text-gray-600 mb-1">Milestones / Activities achieved this period</div>
+                    <table className="w-full border-collapse text-[0.6875rem]">
                       <thead>
                         <tr className="bg-gray-900 text-white text-left">
                           <th className="border border-gray-300 px-2 py-1">Milestone</th>
@@ -1094,8 +1094,8 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
                 )}
                 {forecast.length > 0 && (
                   <div>
-                    <div className="xb-head text-[11px] text-gray-600 mb-1">Forecast Milestones / Activities</div>
-                    <table className="w-full border-collapse text-[11px]">
+                    <div className="xb-head text-[0.6875rem] text-gray-600 mb-1">Forecast Milestones / Activities</div>
+                    <table className="w-full border-collapse text-[0.6875rem]">
                       <thead>
                         <tr className="bg-gray-900 text-white text-left">
                           <th className="border border-gray-300 px-2 py-1">Milestone</th>
@@ -1125,7 +1125,7 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
                 <h2 data-pdf-group-label className="xb-head text-sm text-black border-b pb-1 mb-2" style={{ borderColor: ACCENT }}>
                   {field.label}
                 </h2>
-                <table className="w-full border-collapse text-[11px]">
+                <table className="w-full border-collapse text-[0.6875rem]">
                   <thead>
                     <tr className="bg-gray-900 text-white text-left">
                       <th className="border border-gray-300 px-1.5 py-1 w-7 text-center">No</th>
@@ -1166,13 +1166,13 @@ function PrintableTemplateDocument({ template, project, program, values, forExpo
                 </h2>
                 {done.length > 0 && (
                   <div className="mb-1.5">
-                    <div className="xb-head text-[11px] text-gray-600">Completed</div>
+                    <div className="xb-head text-[0.6875rem] text-gray-600">Completed</div>
                     <ul className="list-disc pl-5 text-xs text-gray-800">{done.map((a, i) => <li key={i}>{a}</li>)}</ul>
                   </div>
                 )}
                 {underway.length > 0 && (
                   <div>
-                    <div className="xb-head text-[11px] text-gray-600">Underway</div>
+                    <div className="xb-head text-[0.6875rem] text-gray-600">Underway</div>
                     <ul className="list-disc pl-5 text-xs text-gray-800">{underway.map((a, i) => <li key={i}>{a}</li>)}</ul>
                   </div>
                 )}

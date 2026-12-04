@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Scale the whole UI with screen width: 16px up to a 1600px-wide window, then
+   grows with it (1920px → 19.2px), capped at 24px. UI sizes are in rem so they
+   follow. PDF export pins this back to 16px (exportPdf.js) so output is identical
+   on any screen; paginated report markup (*Document.jsx) uses inline px. */
+html {
+  font-size: clamp(16px, 1vw, 24px);
+}
+
 body {
   background: #f3f4f6;
 }

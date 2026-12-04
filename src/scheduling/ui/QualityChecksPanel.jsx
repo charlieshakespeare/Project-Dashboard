@@ -26,7 +26,7 @@ export function QualityChecksPanel({ state, computedById, orderInfo, calendar, o
 
   return (
     <div className="h-full overflow-y-auto p-3">
-      <div className="mb-3 flex flex-wrap items-center gap-3 rounded border border-gray-200 bg-gray-50 p-2 text-[11px] text-gray-600">
+      <div className="mb-3 flex flex-wrap items-center gap-3 rounded border border-gray-200 bg-gray-50 p-2 text-[0.6875rem] text-gray-600">
         <span className="xb-head text-gray-500">Thresholds</span>
         <ThresholdInput label="Large lag (days)" value={thresholds.largeLagDays} onChange={(v) => setThresholds((t) => ({ ...t, largeLagDays: v }))} />
         <ThresholdInput label="High float (days)" value={thresholds.highFloatDays} onChange={(v) => setThresholds((t) => ({ ...t, highFloatDays: v }))} />
@@ -38,7 +38,7 @@ export function QualityChecksPanel({ state, computedById, orderInfo, calendar, o
           <div key={r.key} className="rounded border border-gray-200">
             <button onClick={() => setOpen(open === r.key ? null : r.key)} className="flex w-full items-center justify-between px-2 py-1.5 text-xs">
               <span className="flex items-center gap-1.5 text-gray-700">
-                {open === r.key ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                {open === r.key ? <ChevronDown size="0.75rem" /> : <ChevronRight size="0.75rem" />}
                 {LABELS[r.key]}
               </span>
               <span className="xb-head" style={{ color: r.count > 0 ? "#B45309" : "#4F7A1F" }}>
@@ -48,9 +48,9 @@ export function QualityChecksPanel({ state, computedById, orderInfo, calendar, o
             {open === r.key && (
               <div className="border-t border-gray-100 px-2 py-1.5">
                 {r.taskIds.length === 0 ? (
-                  <p className="text-[11px] text-gray-300">None.</p>
+                  <p className="text-[0.6875rem] text-gray-300">None.</p>
                 ) : r.taskIds.map((id, i) => (
-                  <button key={`${id}-${i}`} onClick={() => onSelectTask(id)} className="block w-full truncate text-left text-[11px] text-gray-600 hover:text-black hover:underline py-0.5">
+                  <button key={`${id}-${i}`} onClick={() => onSelectTask(id)} className="block w-full truncate text-left text-[0.6875rem] text-gray-600 hover:text-black hover:underline py-0.5">
                     {state.tasks[id]?.name ?? id}
                   </button>
                 ))}

@@ -40,12 +40,12 @@ export function BaselineDialog({ state, orderInfo, selectedIds, dispatch, onToas
       <div className="w-full max-w-sm rounded-lg bg-white p-5 shadow-xl">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Set baseline</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
 
         <div className="space-y-3">
           <label className="block">
-            <span className="text-[11px] text-gray-400">Baseline number</span>
+            <span className="text-[0.6875rem] text-gray-400">Baseline number</span>
             <select value={number} onChange={(e) => selectNumber(Number(e.target.value))} className="mt-1 w-full rounded border border-gray-200 bg-white px-2 py-1.5 text-sm outline-none">
               {NUMBERS.map((n) => {
                 const b = findBaselineByNumber(state, n);
@@ -55,20 +55,20 @@ export function BaselineDialog({ state, orderInfo, selectedIds, dispatch, onToas
           </label>
 
           <label className="block">
-            <span className="text-[11px] text-gray-400">Name (optional)</span>
+            <span className="text-[0.6875rem] text-gray-400">Name (optional)</span>
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Tender baseline"
               className="mt-1 w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none" />
           </label>
 
           <div>
-            <span className="text-[11px] text-gray-400">Scope</span>
+            <span className="text-[0.6875rem] text-gray-400">Scope</span>
             <div className="mt-1 flex gap-4 text-sm text-gray-700">
               <label className="flex items-center gap-1.5"><input type="radio" checked={scope === "all"} onChange={() => setScope("all")} /> Entire schedule</label>
               <label className="flex items-center gap-1.5">
                 <input type="radio" checked={scope === "selection"} disabled={!selectedIds.size} onChange={() => setScope("selection")} /> Selected tasks only
               </label>
             </div>
-            {scope === "selection" && <p className="mt-1 text-[11px] text-gray-400">{selectedIds.size} task{selectedIds.size === 1 ? "" : "s"} selected — merges into this baseline's existing data.</p>}
+            {scope === "selection" && <p className="mt-1 text-[0.6875rem] text-gray-400">{selectedIds.size} task{selectedIds.size === 1 ? "" : "s"} selected — merges into this baseline's existing data.</p>}
           </div>
         </div>
 

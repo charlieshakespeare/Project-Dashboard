@@ -591,6 +591,12 @@ export async function exportPdf(reportEl, fileName, presetArg = EXPORT_PRESETS.c
     width:    `${CONTENT_PX}px`,
   });
 
+  // index.css scales the root font size with screen width; pin it to the 16px
+  // the report layout (and CONTENT_H_PX pagination) is designed against.
+  const rootEl = document.documentElement;
+  const prevRootFontSize = rootEl.style.fontSize;
+  rootEl.style.fontSize = "16px";
+
   let clone = null;
   const removeExportTextFixes = injectExportTextFixes();
   try {
@@ -681,6 +687,7 @@ export async function exportPdf(reportEl, fileName, presetArg = EXPORT_PRESETS.c
     if (clone && clone.parentNode) clone.parentNode.removeChild(clone);
     removeExportTextFixes();
     Object.assign(reportEl.style, prev);
+    rootEl.style.fontSize = prevRootFontSize;
   }
 }
 

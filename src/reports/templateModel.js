@@ -41,6 +41,42 @@ export const SOURCES = {
   risks: { label: "Key risks", kinds: ["table"] },
 };
 
+/** The same monthly choices are available to reviewers and AI import. */
+export const MONTHLY_OPTIONS = {
+  bullets: [
+    ["none|false", "Empty"],
+    ["suggest|false", "Empty, with suggestions"],
+    ["none|true", "Last month's content"],
+    ["next_focus|false", "Open actions"],
+    ["approvals_completed|false", "Approvals granted"],
+    ["approvals_underway|false", "Approvals in progress"],
+  ],
+  text: [
+    ["none|false", "Empty"],
+    ["none|true", "Last month's content"],
+    ["financial|true", "Standard financial wording"],
+  ],
+  table: [
+    ["none|false", "Empty"],
+    ["none|true", "Last month's content"],
+    ["milestones_achieved|false", "Milestones done last month"],
+    ["milestones_forecast|false", "Milestones due this month"],
+    ["risks|true", "Key risks, then last month's"],
+  ],
+  image: [
+    ["none|true", "Last month's content"],
+    ["none|false", "Empty"],
+  ],
+};
+
+export function monthlyOption(section) {
+  const options = MONTHLY_OPTIONS[section.kind] ?? [];
+  const source = section.source ?? "none";
+  const exact = `${source}|${section.carry !== false}`;
+  if (options.some(([option]) => option === exact)) return exact;
+  return options.find(([option]) => option.startsWith(`${source}|`))?.[0] ?? options[0]?.[0];
+}
+
 /* ---------- table column ↔ dashboard field mapping ---------- */
 
 const FIELD_PATTERNS = [

@@ -119,11 +119,11 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
         {/* Modal header */}
         <div className="flex items-center justify-between border-b border-gray-200 px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <AlertTriangle size={16} className="text-red-500" />
+            <AlertTriangle size="1rem" className="text-red-500" />
             <h2 className="xb-head text-sm text-black">Sync high risks to Key risks / issues</h2>
           </div>
           <button type="button" onClick={onClose} className="rounded p-1 hover:bg-gray-100" style={{ color: "#6b7280" }}>
-            <X size={16} />
+            <X size="1rem" />
           </button>
         </div>
 
@@ -131,7 +131,7 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
         <div className="border-b border-gray-200 bg-gray-50/70 px-5 py-3 space-y-2.5 text-xs">
           <div className="grid grid-cols-12 gap-2.5">
             <label className="col-span-8">
-              <div className="mb-1 text-[11px] text-gray-500">Sheet</div>
+              <div className="mb-1 text-[0.6875rem] text-gray-500">Sheet</div>
               <select
                 value={sheetIdx}
                 onChange={(e) => handleSheetChange(Number(e.target.value))}
@@ -143,7 +143,7 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
               </select>
             </label>
             <label className="col-span-4">
-              <div className="mb-1 text-[11px] text-gray-500">Header row #</div>
+              <div className="mb-1 text-[0.6875rem] text-gray-500">Header row #</div>
               <input
                 type="number"
                 min={1}
@@ -166,7 +166,7 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
               { key: "treatment", label: "Treatment column" },
             ].map(({ key, label }) => (
               <label key={key}>
-                <div className="mb-1 text-[11px] text-gray-500">{label}</div>
+                <div className="mb-1 text-[0.6875rem] text-gray-500">{label}</div>
                 <select
                   value={columns[key]}
                   onChange={(e) => setColumns((prev) => ({ ...prev, [key]: Number(e.target.value) }))}
@@ -184,7 +184,7 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
           {/* Risk level filter pills */}
           {distinctLevels.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="text-[11px] text-gray-500 mr-1">Include levels:</span>
+              <span className="text-[0.6875rem] text-gray-500 mr-1">Include levels:</span>
               {distinctLevels.map((lv) => {
                 const active = selectedLevels.has(lv.key);
                 return (
@@ -192,12 +192,12 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
                     key={lv.key}
                     type="button"
                     onClick={() => toggleLevel(lv.key)}
-                    className="flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px]"
+                    className="flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[0.6875rem]"
                     style={active
                       ? { borderColor: "#ef4444", background: "#FEF2F2", color: "#b91c1c", fontWeight: 600 }
                       : { borderColor: "#e5e7eb", background: "#fff", color: "#6b7280" }}
                   >
-                    {active && <Check size={10} />}
+                    {active && <Check size="0.625rem" />}
                     {lv.label} ({lv.count})
                   </button>
                 );
@@ -218,7 +218,7 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
             </p>
           ) : (
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] text-gray-500 pb-1">
+              <div className="flex items-center justify-between text-[0.6875rem] text-gray-500 pb-1">
                 <span>
                   Found <strong>{matched.length}</strong> matching risk{matched.length === 1 ? "" : "s"} ·{" "}
                   <strong>{checkedItems.length}</strong> selected to add
@@ -260,20 +260,20 @@ export default function SyncHighRisksModal({ register, existingKeyRisks, onSync,
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] xb-head text-red-700">
+                        <span className="rounded bg-red-100 px-1.5 py-0.5 text-[0.625rem] xb-head text-red-700">
                           {m.level}
                         </span>
-                        <span className="text-[10px] text-gray-400">Row {m.rowIndex + 1}</span>
-                        {m.owner && <span className="text-[11px] text-gray-500">· {m.owner}</span>}
+                        <span className="text-[0.625rem] text-gray-400">Row {m.rowIndex + 1}</span>
+                        {m.owner && <span className="text-[0.6875rem] text-gray-500">· {m.owner}</span>}
                         {m.alreadyExists && (
-                          <span className="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500">
+                          <span className="ml-auto rounded bg-gray-100 px-1.5 py-0.5 text-[0.625rem] text-gray-500">
                             Already in Key risks
                           </span>
                         )}
                       </div>
                       <p className="mt-1 text-gray-900">{m.item}</p>
                       {m.treatment && (
-                        <p className="mt-0.5 text-[11px] text-gray-500 line-clamp-2">
+                        <p className="mt-0.5 text-[0.6875rem] text-gray-500 line-clamp-2">
                           <span className="font-medium text-gray-600">Treatment:</span> {m.treatment}
                         </p>
                       )}

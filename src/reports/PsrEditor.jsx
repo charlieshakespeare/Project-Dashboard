@@ -164,8 +164,8 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
         <>
           <ExportMenu onExport={runExport} exporting={exporting} disabled={uploading > 0} />
           {locked
-            ? <SmallBtn onClick={() => setReportStatus("draft")}><Unlock size={13} /> Reopen</SmallBtn>
-            : <PrimaryBtn onClick={() => setReportStatus("issued")} title="Lock this report once it has been sent"><Lock size={13} /> Mark as issued</PrimaryBtn>}
+            ? <SmallBtn onClick={() => setReportStatus("draft")}><Unlock size="0.8125rem" /> Reopen</SmallBtn>
+            : <PrimaryBtn onClick={() => setReportStatus("issued")} title="Lock this report once it has been sent"><Lock size="0.8125rem" /> Mark as issued</PrimaryBtn>}
         </>
       )}
       preview={<PsrPreview content={content} period={period} urls={urls} />}
@@ -210,9 +210,9 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
                 </div>
                 {!locked && (
                   <div className="flex flex-col text-gray-400">
-                    <button type="button" onClick={() => movePhoto(i, -1)} className="p-0.5 hover:text-black!"><ChevronUp size={14} /></button>
-                    <button type="button" onClick={() => movePhoto(i, 1)} className="p-0.5 hover:text-black!"><ChevronDown size={14} /></button>
-                    <button type="button" onClick={() => update((c) => ({ ...c, photos: { ...c.photos, items: c.photos.items.filter((x) => x.id !== p.id) } }))} className="p-0.5 hover:text-red-500!"><Trash2 size={13} /></button>
+                    <button type="button" onClick={() => movePhoto(i, -1)} className="p-0.5 hover:text-black!"><ChevronUp size="0.875rem" /></button>
+                    <button type="button" onClick={() => movePhoto(i, 1)} className="p-0.5 hover:text-black!"><ChevronDown size="0.875rem" /></button>
+                    <button type="button" onClick={() => update((c) => ({ ...c, photos: { ...c.photos, items: c.photos.items.filter((x) => x.id !== p.id) } }))} className="p-0.5 hover:text-red-500!"><Trash2 size="0.8125rem" /></button>
                   </div>
                 )}
               </div>
@@ -223,7 +223,7 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
                 onDrop={(e) => { e.preventDefault(); addPhotos([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); }}
                 onClick={() => photoInput.current?.click()}
                 className="cursor-pointer rounded border-2 border-dashed border-gray-200 px-3 py-4 text-center text-xs text-gray-400 hover:border-gray-300">
-                <ImagePlus size={16} className="mx-auto mb-1" /> Drop site photos here or click to choose (several at once is fine)
+                <ImagePlus size="1rem" className="mx-auto mb-1" /> Drop site photos here or click to choose (several at once is fine)
                 <input ref={photoInput} type="file" accept="image/*" multiple className="hidden"
                   onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ""; addPhotos(fs); }} />
               </div>
@@ -253,7 +253,7 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
                     onChange={(e) => update((c) => ({ ...c, progress: c.progress.map((x) => (x.id === p.id ? { ...x, heading: e.target.value } : x)) }))} />
                   {!locked && (
                     <button type="button" title="Remove sub-heading" className="text-gray-300! hover:text-red-500!"
-                      onClick={() => update((c) => ({ ...c, progress: c.progress.filter((x) => x.id !== p.id) }))}><X size={14} /></button>
+                      onClick={() => update((c) => ({ ...c, progress: c.progress.filter((x) => x.id !== p.id) }))}><X size="0.875rem" /></button>
                   )}
                 </div>
                 <LinesField value={p.text} disabled={locked}
@@ -267,20 +267,20 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
             {!locked && (
               <div className="flex flex-wrap gap-4">
                 {["Detailed Design", "Construction & Delivery"].filter((h) => !(content.progress ?? []).some((p) => p.heading === h)).map((h) => (
-                  <LinkBtn key={h} onClick={() => update((c) => ({ ...c, progress: [...(c.progress ?? []), { id: makeId("prog"), heading: h, text: "" }] }))}><Plus size={13} /> {h}</LinkBtn>
+                  <LinkBtn key={h} onClick={() => update((c) => ({ ...c, progress: [...(c.progress ?? []), { id: makeId("prog"), heading: h, text: "" }] }))}><Plus size="0.8125rem" /> {h}</LinkBtn>
                 ))}
-                <LinkBtn onClick={() => update((c) => ({ ...c, progress: [...(c.progress ?? []), { id: makeId("prog"), heading: "New sub-heading", text: "" }] }))}><Plus size={13} /> Another sub-heading</LinkBtn>
+                <LinkBtn onClick={() => update((c) => ({ ...c, progress: [...(c.progress ?? []), { id: makeId("prog"), heading: "New sub-heading", text: "" }] }))}><Plus size="0.8125rem" /> Another sub-heading</LinkBtn>
               </div>
             )}
             <div className="pt-1">
-              <div className="xb-head mb-1 text-[13px] text-gray-800">Stakeholder Engagement</div>
+              <div className="xb-head mb-1 text-[0.8125rem] text-gray-800">Stakeholder Engagement</div>
               <LinesField value={content.stakeholder} onChange={(v) => update({ stakeholder: v })} disabled={locked} minRows={2}
                 placeholder="A communication letter was issued to nearby neighbours…" />
             </div>
           </Card>
 
           <Card id="psr-achieved" title="Milestones/Activities achieved this period" hint={`Completed milestones dated ${periodLabel(activityPeriod(period))}, plus last month's forecast to confirm.`}
-            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, achieved: mergeRows(c.achieved ?? [], dashboardAchieved(project, period), "milestone") }))}><RefreshCw size={12} /> Refill from dashboard</LinkBtn>}>
+            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, achieved: mergeRows(c.achieved ?? [], dashboardAchieved(project, period), "milestone") }))}><RefreshCw size="0.75rem" /> Refill from dashboard</LinkBtn>}>
             <RowsTable rows={content.achieved ?? []} onChange={(rows) => update({ achieved: rows })} disabled={locked}
               newRow={() => ({ id: makeId("ach"), milestone: "", start: "", status: "" })}
               columns={[
@@ -291,7 +291,7 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
           </Card>
 
           <Card id="psr-forecast" title="Forecast milestones/activities" hint="Incomplete milestones due by the end of this reporting month."
-            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, forecast: mergeRows(c.forecast ?? [], dashboardForecast(project, period), "milestone") }))}><RefreshCw size={12} /> Refill from dashboard</LinkBtn>}>
+            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, forecast: mergeRows(c.forecast ?? [], dashboardForecast(project, period), "milestone") }))}><RefreshCw size="0.75rem" /> Refill from dashboard</LinkBtn>}>
             <RowsTable rows={content.forecast ?? []} onChange={(rows) => update({ forecast: rows })} disabled={locked}
               newRow={() => ({ id: makeId("fc"), milestone: "", date: periodLabel(period) })}
               columns={[
@@ -303,7 +303,7 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
           <Card id="psr-financial" title="Financial status" hint="Carried forward — edit what's changed."
             right={(
               <>
-                {!locked && content.financial?.enabled && <LinkBtn onClick={() => setIn("financial", { text: defaultFinancialText(project) })} title="Replace with standard wording for the current budget status"><RefreshCw size={12} /> Use standard wording</LinkBtn>}
+                {!locked && content.financial?.enabled && <LinkBtn onClick={() => setIn("financial", { text: defaultFinancialText(project) })} title="Replace with standard wording for the current budget status"><RefreshCw size="0.75rem" /> Use standard wording</LinkBtn>}
                 <Toggle checked={content.financial?.enabled} onChange={(v) => setIn("financial", { enabled: v })} label="Include" disabled={locked} />
               </>
             )}>
@@ -313,7 +313,7 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
           <Card id="psr-risks" title="Key risk & focus areas" hint="Carried forward — update ratings and controls after the monthly risk workshop."
             right={(
               <>
-                {!locked && <LinkBtn onClick={() => setIn("risks", { rows: mergeRows(content.risks?.rows ?? [], dashboardRisks(project), "description").slice(0, 8) })} title="Add the project's key risks from the Risks page"><RefreshCw size={12} /> Refill from dashboard</LinkBtn>}
+                {!locked && <LinkBtn onClick={() => setIn("risks", { rows: mergeRows(content.risks?.rows ?? [], dashboardRisks(project), "description").slice(0, 8) })} title="Add the project's key risks from the Risks page"><RefreshCw size="0.75rem" /> Refill from dashboard</LinkBtn>}
                 <Toggle checked={content.pageBreakBeforeRisks} onChange={(v) => update({ pageBreakBeforeRisks: v })} label="New page" disabled={locked} />
               </>
             )}>
@@ -339,16 +339,16 @@ export default function PsrEditor({ project, report, onBack, onSaved, notify }) 
                   completed: [...lines(c.approvals?.completed), ...d.completed].filter((v, i, a) => a.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === i).join("\n"),
                   underway: d.underway.length ? d.underway.join("\n") : c.approvals?.underway ?? "",
                 } }));
-              }}><RefreshCw size={12} /> Refill from dashboard</LinkBtn>
+              }}><RefreshCw size="0.75rem" /> Refill from dashboard</LinkBtn>
             )}>
             <div className="grid gap-3 md:grid-cols-2">
-              <div><div className="text-[11px] text-gray-500 mb-1">Completed</div><LinesField value={content.approvals?.completed} onChange={(v) => setIn("approvals", { completed: v })} disabled={locked} minRows={3} /></div>
-              <div><div className="text-[11px] text-gray-500 mb-1">Underway</div><LinesField value={content.approvals?.underway} onChange={(v) => setIn("approvals", { underway: v })} disabled={locked} minRows={3} /></div>
+              <div><div className="text-[0.6875rem] text-gray-500 mb-1">Completed</div><LinesField value={content.approvals?.completed} onChange={(v) => setIn("approvals", { completed: v })} disabled={locked} minRows={3} /></div>
+              <div><div className="text-[0.6875rem] text-gray-500 mb-1">Underway</div><LinesField value={content.approvals?.underway} onChange={(v) => setIn("approvals", { underway: v })} disabled={locked} minRows={3} /></div>
             </div>
           </Card>
 
           <Card id="psr-next" title="Next reporting period focus" hint="Prefilled from open actions due this month or marked high/critical urgency."
-            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, nextFocus: [...new Set([...lines(c.nextFocus), ...dashboardNextFocus(project, period)])].join("\n") }))}><RefreshCw size={12} /> Refill from dashboard</LinkBtn>}>
+            right={!locked && <LinkBtn onClick={() => update((c) => ({ ...c, nextFocus: [...new Set([...lines(c.nextFocus), ...dashboardNextFocus(project, period)])].join("\n") }))}><RefreshCw size="0.75rem" /> Refill from dashboard</LinkBtn>}>
             <LinesField value={content.nextFocus} onChange={(v) => update({ nextFocus: v })} disabled={locked} minRows={4} />
           </Card>
     </EditorShell>

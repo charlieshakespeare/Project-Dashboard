@@ -70,38 +70,15 @@ export function parseA1Range(ref) {
   };
 }
 
-function extractCellText(cell) {
-  const val = cell?.value;
-  if (val === null || val === undefined) return "";
-  if (typeof val === "string") return val;
-  if (typeof val === "number" || typeof val === "boolean") {
-    // Prefer ExcelJS formatted text when available (e.g. percentages/currency)
-    try {
-      if (cell.text && cell.text !== "[object Object]") return cell.text;
-    } catch { /* fall through */ }
-    return String(val);
-  }
-  if (val instanceof Date) {
-    try {
-      if (cell.text && !cell.text.includes("GMT")) return cell.text;
-    } catch { /* fall through */ }
-    return val.toISOString().slice(0, 10);
-  }
-  if (typeof val === "object") {
-    if (Array.isArray(val.richText)) {
-      return val.richText.map((part) => part?.text ?? "").join("");
-    }
-    if ("text" in val && typeof val.text === "string") return val.text;
-    if ("result" in val) {
-      const res = val.result;
-      if (res === null || res === undefined) return "";
-      if (res instanceof Date) return res.toISOString().slice(0, 10);
-      if (typeof res === "object" && "error" in res) return String(res.error);
-      return String(res);
-    }
-    if ("error" in val) return String(val.error);
-  }
-  return String(val);
+function excelValueToText(value) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (value instanceof Date && Number.isFinite(value.getTime())) return value.toISOString().slice(0, 10);
+  if (Array.isArray(value?.richText)) return value.richText.map((part) => part.text).join("");
+  if (typeof value?.text === "string") return value.text;
+  if (typeof value?.hyperlink === "string") return value.hyperlink;
+  if (typeof value?.error === "string") return value.error;
+  return "";
 }
 
 function extractCellStyle(cell) {
@@ -209,7 +186,9 @@ export async function importExcelFile(arrayBuffer, fileName) {
           if (cell.isMerged && cell.master && cell.master !== cell) {
             rows[r][c] = "";
           } else {
-            rows[r][c] = extractCellText(cell);
+            // ExcelJS exposes falsy cached formula results through cell.result.
+            const value = cell.type === ExcelJS.ValueType.Formula ? cell.result : cell.value;
+            rows[r][c] = excelValueToText(value);
           }
           const st = extractCellStyle(cell);
           if (st) styles[`${r},${c}`] = st;
@@ -260,7 +239,7 @@ export async function importExcelFile(arrayBuffer, fileName) {
     const aoa = ws ? XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false }) : [[""]];
     const maxCols = Math.max(1, aoa.reduce((m, r) => Math.max(m, Array.isArray(r) ? r.length : 0), 0));
     const rows = (aoa.length ? aoa : [[""]]).map((r) =>
-      Array.from({ length: maxCols }, (_, c) => (r?.[c] === null || r?.[c] === undefined ? "" : String(r[c])))
+      Array.from({ length: maxCols }, (_, c) => excelValueToText(r?.[c]))
     );
     const explicitWidths = {};
     (ws?.["!cols"] ?? []).forEach((meta, c) => {

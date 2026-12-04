@@ -90,7 +90,7 @@ export function ImportUpdateDialog({ state, computedById, scheduleId, expectedVe
       <div className="w-full max-w-2xl rounded-lg bg-white p-5 shadow-xl max-h-[88vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Import update</span>
-          <button onClick={onCancel} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onCancel} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
 
         {step === "pick-file" && (
@@ -151,7 +151,7 @@ export function ImportUpdateDialog({ state, computedById, scheduleId, expectedVe
               </div>
             )}
 
-            {pendingAmbiguous.length > 0 && <p className="text-[11px] text-gray-400">{pendingAmbiguous.length} possible match{pendingAmbiguous.length === 1 ? "" : "es"} still need a decision — anything left unconfirmed is treated as removed/added, not matched.</p>}
+            {pendingAmbiguous.length > 0 && <p className="text-[0.6875rem] text-gray-400">{pendingAmbiguous.length} possible match{pendingAmbiguous.length === 1 ? "" : "es"} still need a decision — anything left unconfirmed is treated as removed/added, not matched.</p>}
             {error && <p className="text-xs text-red-500">{error}</p>}
           </div>
         )}
@@ -166,7 +166,7 @@ export function ImportUpdateDialog({ state, computedById, scheduleId, expectedVe
               <MetricCard label="Removed" value={comparison.removedUids.length} />
               <MetricCard label="New constraints" value={comparison.metrics.newConstraintsAdded.count} bad={comparison.metrics.newConstraintsAdded.count > 0} />
             </div>
-            <p className="text-[11px] text-gray-400">{comparison.details.length} task{comparison.details.length === 1 ? "" : "s"} changed. Full detail table available from the Compare toolbar button after this update is committed.</p>
+            <p className="text-[0.6875rem] text-gray-400">{comparison.details.length} task{comparison.details.length === 1 ? "" : "s"} changed. Full detail table available from the Compare toolbar button after this update is committed.</p>
             {error && <p className="text-xs text-red-500">{error}</p>}
           </div>
         )}

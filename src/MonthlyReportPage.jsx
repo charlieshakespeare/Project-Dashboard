@@ -176,11 +176,11 @@ export default function MonthlyReportPage({ project, onChange }) {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="grid h-8 w-8 place-items-center rounded-md" style={{ background: "#F1F8E6", color: "#4F7A1F" }}>
-              <FileText size={16} />
+              <FileText size="1rem" />
             </div>
             <div>
               <h2 className="xb-head text-sm text-black">Monthly Project Status Report</h2>
-              <p className="text-[11px] text-gray-500">
+              <p className="text-[0.6875rem] text-gray-500">
                 Auto-populates risks, milestones, approvals &amp; focus items from this project — just add this month&apos;s highlights &amp; photos.
               </p>
             </div>
@@ -201,7 +201,7 @@ export default function MonthlyReportPage({ project, onChange }) {
               className="flex items-center gap-1.5 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50"
               title="Refresh risks, milestones, approvals, financial status and open actions from live dashboard data"
             >
-              <RefreshCw size={12} /> Sync from dashboard
+              <RefreshCw size="0.75rem" /> Sync from dashboard
             </button>
             {!confirmNewMonth ? (
               <button
@@ -210,7 +210,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 className="flex items-center gap-1.5 rounded border border-gray-200 bg-white px-2.5 py-1.5 text-xs hover:bg-gray-50"
                 title="Clear last month's photos & notes while keeping Hero image, Site Map, and re-syncing dashboard data"
               >
-                <CalendarPlus size={12} /> New month
+                <CalendarPlus size="0.75rem" /> New month
               </button>
             ) : (
               <span className="flex items-center gap-1.5 rounded border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs">
@@ -226,7 +226,7 @@ export default function MonthlyReportPage({ project, onChange }) {
               className="flex items-center gap-1.5 rounded px-3 py-1.5 text-xs xb-head disabled:opacity-50"
               style={{ background: ACCENT, color: "#000" }}
             >
-              <Download size={13} /> {exporting ? "Generating…" : "Download Word (.docx)"}
+              <Download size="0.8125rem" /> {exporting ? "Generating…" : "Download Word (.docx)"}
             </button>
           </div>
         </div>
@@ -247,7 +247,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 ? { background: "#F1F8E6", color: "#3F6B16", fontWeight: 600 }
                 : { color: "#4b5563" }}
             >
-              <Icon size={13} /> {label}
+              <Icon size="0.8125rem" /> {label}
             </button>
           ))}
         </div>
@@ -268,7 +268,7 @@ export default function MonthlyReportPage({ project, onChange }) {
               <label className="xb-head text-xs uppercase tracking-wide text-gray-700">
                 Project Snapshot &amp; Key Highlights
               </label>
-              <span className="text-[11px] text-gray-400">One bullet per line</span>
+              <span className="text-[0.6875rem] text-gray-400">One bullet per line</span>
             </div>
             <textarea
               rows={5}
@@ -284,14 +284,14 @@ export default function MonthlyReportPage({ project, onChange }) {
             <div className="flex items-center justify-between gap-2 mb-2">
               <div>
                 <span className="xb-head text-xs uppercase tracking-wide text-gray-700">Site Images</span>
-                <span className="ml-2 text-[11px] text-gray-400">Auto-numbered as Figure 1, Figure 2…</span>
+                <span className="ml-2 text-[0.6875rem] text-gray-400">Auto-numbered as Figure 1, Figure 2…</span>
               </div>
               <button
                 type="button"
                 onClick={() => photosInputRef.current?.click()}
                 className="flex items-center gap-1 rounded border border-gray-200 bg-white px-2.5 py-1 text-xs hover:bg-gray-50"
               >
-                <Upload size={12} /> Add photos
+                <Upload size="0.75rem" /> Add photos
               </button>
             </div>
             <input
@@ -309,7 +309,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 onClick={() => photosInputRef.current?.click()}
                 className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-gray-300 py-8 text-center hover:bg-gray-50"
               >
-                <ImageIcon size={20} className="text-gray-400 mb-1.5" />
+                <ImageIcon size="1.25rem" className="text-gray-400 mb-1.5" />
                 <p className="text-xs text-gray-600">Drop site progress photos here, or click to select multiple</p>
               </div>
             ) : (
@@ -331,7 +331,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                             style={{ color: "#fff" }}
                             title="Move earlier"
                           >
-                            <ArrowUp size={11} />
+                            <ArrowUp size="0.6875rem" />
                           </button>
                         )}
                         {idx < (report.siteImages ?? []).length - 1 && (
@@ -342,7 +342,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                             style={{ color: "#fff" }}
                             title="Move later"
                           >
-                            <ArrowDown size={11} />
+                            <ArrowDown size="0.6875rem" />
                           </button>
                         )}
                         <button
@@ -352,10 +352,10 @@ export default function MonthlyReportPage({ project, onChange }) {
                           style={{ color: "#fff" }}
                           title="Remove photo"
                         >
-                          <X size={11} />
+                          <X size="0.6875rem" />
                         </button>
                       </div>
-                      <span className="absolute left-1.5 bottom-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[10px] text-white xb-head">
+                      <span className="absolute left-1.5 bottom-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[0.625rem] text-white xb-head">
                         Figure {idx + 1}
                       </span>
                     </div>
@@ -392,7 +392,7 @@ export default function MonthlyReportPage({ project, onChange }) {
 
             {report.includeDetailedDesign && (
               <div>
-                <div className="mb-1 text-[11px] font-medium text-gray-600">Detailed Design (one bullet per line)</div>
+                <div className="mb-1 text-[0.6875rem] font-medium text-gray-600">Detailed Design (one bullet per line)</div>
                 <textarea
                   rows={3}
                   value={arrayToLines(report.progressDesign)}
@@ -404,7 +404,7 @@ export default function MonthlyReportPage({ project, onChange }) {
             )}
 
             <div>
-              <div className="mb-1 text-[11px] font-medium text-gray-600">Construction &amp; Delivery (one bullet per line)</div>
+              <div className="mb-1 text-[0.6875rem] font-medium text-gray-600">Construction &amp; Delivery (one bullet per line)</div>
               <textarea
                 rows={4}
                 value={arrayToLines(report.progressConstruction)}
@@ -415,7 +415,7 @@ export default function MonthlyReportPage({ project, onChange }) {
             </div>
 
             <div>
-              <div className="mb-1 text-[11px] font-medium text-gray-600">Stakeholder Engagement (one bullet per line)</div>
+              <div className="mb-1 text-[0.6875rem] font-medium text-gray-600">Stakeholder Engagement (one bullet per line)</div>
               <textarea
                 rows={3}
                 value={arrayToLines(report.progressStakeholder)}
@@ -434,10 +434,10 @@ export default function MonthlyReportPage({ project, onChange }) {
               className="flex w-full items-center justify-between px-4 py-2.5 text-left hover:bg-gray-50"
             >
               <span className="flex items-center gap-2 text-xs xb-head text-gray-700">
-                {showStandingAssets ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {showStandingAssets ? <ChevronDown size="0.875rem" /> : <ChevronRight size="0.875rem" />}
                 Standing Project Images (Cover Render &amp; Site Map — saved once, reused every month)
               </span>
-              <span className="text-[11px] text-gray-400">
+              <span className="text-[0.6875rem] text-gray-400">
                 {report.heroImage ? "Cover set" : "No cover"} · {report.includeSiteMap && report.siteMapImage ? "Site map on" : "Site map off"}
               </span>
             </button>
@@ -451,7 +451,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                       <button
                         type="button"
                         onClick={() => heroInputRef.current?.click()}
-                        className="rounded border border-gray-200 px-2 py-0.5 text-[11px] hover:bg-gray-50"
+                        className="rounded border border-gray-200 px-2 py-0.5 text-[0.6875rem] hover:bg-gray-50"
                       >
                         {report.heroImage ? "Replace" : "Upload"}
                       </button>
@@ -462,7 +462,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                           className="rounded p-0.5 hover:bg-red-50"
                           style={{ color: "#9ca3af" }}
                         >
-                          <X size={12} />
+                          <X size="0.75rem" />
                         </button>
                       )}
                     </div>
@@ -495,7 +495,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                         <button
                           type="button"
                           onClick={() => siteMapInputRef.current?.click()}
-                          className="rounded border border-gray-200 px-2 py-0.5 text-[11px] hover:bg-gray-50"
+                          className="rounded border border-gray-200 px-2 py-0.5 text-[0.6875rem] hover:bg-gray-50"
                         >
                           {report.siteMapImage ? "Replace" : "Upload"}
                         </button>
@@ -506,7 +506,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                             className="rounded p-0.5 hover:bg-red-50"
                             style={{ color: "#9ca3af" }}
                           >
-                            <X size={12} />
+                            <X size="0.75rem" />
                           </button>
                         )}
                       </div>
@@ -529,7 +529,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                         value={report.siteMapZones || ""}
                         onChange={(e) => patchReport({ siteMapZones: e.target.value })}
                         placeholder={"Optional zone legend (one per line):\nZone A – Library and art gallery\nZone B – Pavilion"}
-                        className="w-full rounded border border-gray-200 p-1.5 text-[11px] outline-none focus:border-gray-400"
+                        className="w-full rounded border border-gray-200 p-1.5 text-[0.6875rem] outline-none focus:border-gray-400"
                       />
                     </div>
                   )}
@@ -559,7 +559,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 })}
                 className="flex items-center gap-1 text-xs text-gray-600 hover:text-black"
               >
-                <Plus size={12} /> Add row
+                <Plus size="0.75rem" /> Add row
               </button>
             </div>
             <div className="space-y-1.5">
@@ -598,7 +598,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                     className="col-span-1 justify-self-end rounded p-1 hover:bg-red-50"
                     style={{ color: "#9ca3af" }}
                   >
-                    <X size={12} />
+                    <X size="0.75rem" />
                   </button>
                 </div>
               ))}
@@ -621,7 +621,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 })}
                 className="flex items-center gap-1 text-xs text-gray-600 hover:text-black"
               >
-                <Plus size={12} /> Add row
+                <Plus size="0.75rem" /> Add row
               </button>
             </div>
             <div className="space-y-1.5">
@@ -651,7 +651,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                     className="col-span-1 justify-self-end rounded p-1 hover:bg-red-50"
                     style={{ color: "#9ca3af" }}
                   >
-                    <X size={12} />
+                    <X size="0.75rem" />
                   </button>
                 </div>
               ))}
@@ -669,7 +669,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                 />
                 Financial Status
               </label>
-              <span className="text-[11px] text-gray-400">Auto-drafted from Budget health</span>
+              <span className="text-[0.6875rem] text-gray-400">Auto-drafted from Budget health</span>
             </div>
             {report.includeFinancial && (
               <textarea
@@ -697,14 +697,14 @@ export default function MonthlyReportPage({ project, onChange }) {
                 })}
                 className="flex items-center gap-1 text-xs text-gray-600 hover:text-black"
               >
-                <Plus size={12} /> Add risk
+                <Plus size="0.75rem" /> Add risk
               </button>
             </div>
             <div className="space-y-2">
               {(report.topRisks ?? []).map((r, i) => (
                 <div key={r.id} className="grid grid-cols-12 gap-2 items-start rounded border border-gray-100 bg-gray-50/50 p-2">
                   <div className="col-span-4">
-                    <div className="text-[10px] text-gray-400 mb-0.5">#{i + 1} Risk Description</div>
+                    <div className="text-[0.625rem] text-gray-400 mb-0.5">#{i + 1} Risk Description</div>
                     <textarea
                       rows={2}
                       value={r.description}
@@ -715,7 +715,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                     />
                   </div>
                   <div className="col-span-4">
-                    <div className="text-[10px] text-gray-400 mb-0.5">Control Measures</div>
+                    <div className="text-[0.625rem] text-gray-400 mb-0.5">Control Measures</div>
                     <textarea
                       rows={2}
                       value={r.controls}
@@ -727,37 +727,37 @@ export default function MonthlyReportPage({ project, onChange }) {
                   </div>
                   <div className="col-span-3 grid grid-cols-3 gap-1">
                     <div>
-                      <div className="text-[10px] text-gray-400 mb-0.5">Rating</div>
+                      <div className="text-[0.625rem] text-gray-400 mb-0.5">Rating</div>
                       <select
                         value={r.rating || "High"}
                         onChange={(e) => patchReport({
                           topRisks: report.topRisks.map((x) => (x.id === r.id ? { ...x, rating: e.target.value } : x)),
                         })}
-                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[11px]"
+                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[0.6875rem]"
                       >
                         <option>High</option><option>Medium</option><option>Low</option>
                       </select>
                     </div>
                     <div>
-                      <div className="text-[10px] text-gray-400 mb-0.5">Residual</div>
+                      <div className="text-[0.625rem] text-gray-400 mb-0.5">Residual</div>
                       <select
                         value={r.residualRisk || "Medium"}
                         onChange={(e) => patchReport({
                           topRisks: report.topRisks.map((x) => (x.id === r.id ? { ...x, residualRisk: e.target.value } : x)),
                         })}
-                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[11px]"
+                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[0.6875rem]"
                       >
                         <option>High</option><option>Medium</option><option>Low</option>
                       </select>
                     </div>
                     <div>
-                      <div className="text-[10px] text-gray-400 mb-0.5">Accept?</div>
+                      <div className="text-[0.625rem] text-gray-400 mb-0.5">Accept?</div>
                       <select
                         value={r.acceptable || "Yes"}
                         onChange={(e) => patchReport({
                           topRisks: report.topRisks.map((x) => (x.id === r.id ? { ...x, acceptable: e.target.value } : x)),
                         })}
-                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[11px]"
+                        className="w-full rounded border border-gray-200 bg-white px-1 py-1 text-[0.6875rem]"
                       >
                         <option>Yes</option><option>No</option>
                       </select>
@@ -769,7 +769,7 @@ export default function MonthlyReportPage({ project, onChange }) {
                     className="col-span-1 justify-self-end mt-4 rounded p-1 hover:bg-red-50"
                     style={{ color: "#9ca3af" }}
                   >
-                    <X size={12} />
+                    <X size="0.75rem" />
                   </button>
                 </div>
               ))}
@@ -811,7 +811,7 @@ export default function MonthlyReportPage({ project, onChange }) {
           <div className="rounded-lg border border-gray-200 bg-white p-4">
             <div className="flex items-center justify-between mb-1.5">
               <span className="xb-head text-xs uppercase tracking-wide text-gray-700">Next Reporting Period Focus</span>
-              <span className="text-[11px] text-gray-400">Auto-pulled from open Actions · one bullet per line</span>
+              <span className="text-[0.6875rem] text-gray-400">Auto-pulled from open Actions · one bullet per line</span>
             </div>
             <textarea
               rows={5}

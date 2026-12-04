@@ -106,7 +106,7 @@ function PasswordFields({ password, setPassword, confirm, setConfirm }) {
         <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required
           className="w-full rounded border border-gray-200 px-2 py-1.5 text-sm outline-none focus:ring-1" style={{ outlineColor: ACCENT }} />
       </label>
-      <p className="mt-1 text-[11px] text-gray-400 text-left">At least {MIN_PASSWORD_LEN} characters.</p>
+      <p className="mt-1 text-[0.6875rem] text-gray-400 text-left">At least {MIN_PASSWORD_LEN} characters.</p>
     </>
   );
 }
@@ -296,7 +296,7 @@ function LoginScreen() {
               style={{ background: ACCENT, fontFamily: "'Segoe UI Semibold','Segoe UI',system-ui,sans-serif", fontWeight: 600 }}>
               {busy ? "Signing in…" : "Sign in"}
             </button>
-            <p className="mt-2 text-[11px] text-gray-400">Forgotten your password? Contact your XBURO administrator.</p>
+            <p className="mt-2 text-[0.6875rem] text-gray-400">Forgotten your password? Contact your XBURO administrator.</p>
           </form>
         )}
         {error && <p className="mt-2 text-xs text-red-500">{error}</p>}

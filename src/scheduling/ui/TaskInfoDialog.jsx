@@ -116,12 +116,12 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
       <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl max-h-[85vh] overflow-y-auto">
         <div className="mb-3 flex items-center justify-between">
           <span className="xb-head text-sm text-black">Task information</span>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size="1rem" /></button>
         </div>
 
         <div className="space-y-3">
           {contractorLocked && (
-            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] text-amber-700">
+            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-[0.6875rem] text-amber-700">
               This is a contractor schedule — logic, durations and progress come from the contractor's file and can't be edited here. Only the dashboard fields below are yours to set.
             </p>
           )}
@@ -165,15 +165,15 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
                   <option value="">Schedule default</option>
                   {calendars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                {onManageCalendars && <button type="button" onClick={onManageCalendars} className="shrink-0 whitespace-nowrap text-[11px] text-gray-400 hover:text-gray-700 hover:underline">Manage…</button>}
+                {onManageCalendars && <button type="button" onClick={onManageCalendars} className="shrink-0 whitespace-nowrap text-[0.6875rem] text-gray-400 hover:text-gray-700 hover:underline">Manage…</button>}
               </div>
             </Field>
           </div>
 
           <div className="rounded border border-gray-100 p-2">
-            <div className="mb-1.5 text-[11px] font-medium text-gray-500">Progress</div>
+            <div className="mb-1.5 text-[0.6875rem] font-medium text-gray-500">Progress</div>
             {isSummary ? (
-              <p className="text-[11px] text-gray-400">% Complete is rolled up from this group's tasks — edit it on the tasks themselves.</p>
+              <p className="text-[0.6875rem] text-gray-400">% Complete is rolled up from this group's tasks — edit it on the tasks themselves.</p>
             ) : (
               <>
                 <div className="grid grid-cols-2 gap-2">
@@ -221,7 +221,7 @@ export function TaskInfoDialog({ task, isSummary, calendars, predecessors, succe
 function Field({ label, children }) {
   return (
     <label className="block">
-      <span className="text-[11px] text-gray-400">{label}</span>
+      <span className="text-[0.6875rem] text-gray-400">{label}</span>
       <div className="mt-1">{children}</div>
     </label>
   );
@@ -251,7 +251,7 @@ function PredecessorEditor({ drafts, onChange, taskOptions }) {
     <div className="rounded border border-gray-200">
       <div className="flex items-center justify-between border-b border-gray-100 px-2 py-1 text-gray-400">
         Predecessors
-        {canAddMore && <button type="button" onClick={add} className="text-gray-400 hover:text-black"><Plus size={12} /></button>}
+        {canAddMore && <button type="button" onClick={add} className="text-gray-400 hover:text-black"><Plus size="0.75rem" /></button>}
       </div>
       {drafts.length === 0 ? (
         <div className="px-2 py-1 text-gray-300">{taskOptions.length === 0 ? "No other tasks to link to yet." : "None"}</div>
@@ -272,7 +272,7 @@ function PredecessorEditor({ drafts, onChange, taskOptions }) {
               </select>
               <input type="number" value={d.lagMin} onChange={(e) => update(i, { lagMin: Number(e.target.value) || 0 })} title="Lag (minutes)"
                 className="w-14 shrink-0 rounded border border-gray-200 px-1 py-0.5 text-gray-600 outline-none" />
-              <button type="button" onClick={() => remove(i)} className="shrink-0 text-gray-300 hover:text-red-500"><X size={12} /></button>
+              <button type="button" onClick={() => remove(i)} className="shrink-0 text-gray-300 hover:text-red-500"><X size="0.75rem" /></button>
             </div>
           );
         })
